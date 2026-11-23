@@ -24,7 +24,7 @@ function run({ input, cwd, tools, onOutput, onExit }) {
                                 ? module.args
                                 : module.value;
 
-                        const result = await tool.run(args, { cwd });
+                        const result = await tool.run(args, { cwd, validCodeBlock: module.validCodeBlock });
 
                         if (result !== undefined && result !== null) onOutput(String(result));
                     }
@@ -61,3 +61,4 @@ function stop() {
 }
 
 module.exports = { run, stop };
+

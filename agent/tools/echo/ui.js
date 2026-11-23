@@ -22,9 +22,28 @@
         content.append(textarea);
         element.append(header, content);
 
+        header.setAttribute("role", "button");
+        header.setAttribute("tabindex", "0");
+        header.setAttribute("aria-expanded", "false");
+        content.hidden = true;
+
+        const toggle = () => {
+            content.hidden = !content.hidden;
+            header.setAttribute("aria-expanded", String(!content.hidden));
+        };
+
+        header.addEventListener("click", toggle);
+        header.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                toggle();
+            }
+        });
+
         return {
             element,
             getModule: () => ({ type: "echo", value: textarea.value })
         };
     }
 };
+

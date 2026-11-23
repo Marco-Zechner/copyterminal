@@ -400,3 +400,18 @@
     border-color: #657da8;
 }
 
+
+.agent-tool-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 4px 0 12px;
+    color: #aebbd0;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.agent-tool-checkbox input {
+    accent-color: #657da8;
+}
+

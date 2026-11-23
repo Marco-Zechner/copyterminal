@@ -26,12 +26,6 @@ function getToolHeader(line) {
     return { type: match[1].toLowerCase(), rawArgs: match[2] ?? "" };
 }
 
-function stripCodeFence(content) {
-    const match = content.match(/^(?:[ \t]*\r?\n)*[ \t]*```[^\r\n]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*(?:\r?\n)?$/);
-
-    return match ? match[1] : content;
-}
-
 function parseSection(value) {
     const lines = value.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)?.filter(x => x.length > 0) ?? [];
     const result = [];
@@ -56,29 +50,52 @@ function parseSection(value) {
         flushUnknown();
         i++;
 
+        const args = parseArgs(header.rawArgs);
+
         if (header.type === "write") {
+            while (i < lines.length && /^[ \t]*(?:\r\n|\r|\n)$/.test(lines[i])) i++;
+
+            const opening = lines[i]?.replace(/(?:\r\n|\r|\n)$/, "");
+
+            if (!opening || !/^[ \t]*```[^\r\n]*$/.test(opening)) {
+                result.push({ type: "write", args, value: "", validCodeBlock: false });
+                continue;
+            }
+
+            i++;
             let content = "";
+            let closed = false;
 
             while (i < lines.length) {
-                const nextLine = lines[i].replace(/(?:\r\n|\r|\n)$/, "");
-                if (getToolHeader(nextLine)) break;
+                const current = lines[i].replace(/(?:\r\n|\r|\n)$/, "");
+
+                if (/^[ \t]*```[ \t]*$/.test(current)) {
+                    closed = true;
+                    i++;
+                    break;
+                }
+
                 content += lines[i++];
             }
 
-            result.push({
-                type: "write",
-                args: parseArgs(header.rawArgs),
-                value: stripCodeFence(content)
-            });
-        } else {
-            const args = parseArgs(header.rawArgs);
+            // Remove only the line ending belonging to the closing fence.
+            if (closed) content = content.replace(/(?:\r\n|\r|\n)$/, "");
 
             result.push({
-                type: header.type,
+                type: "write",
                 args,
-                value: header.type === "echo" ? header.rawArgs : header.rawArgs
+                value: content,
+                validCodeBlock: closed
             });
+
+            continue;
         }
+
+        result.push({
+            type: header.type,
+            args,
+            value: header.rawArgs
+        });
     }
 
     flushUnknown();
@@ -86,9 +103,7 @@ function parseSection(value) {
 }
 
 function parse(input) {
-    if (typeof input !== "string") {
-        return { ok: false, error: "Invalid input.", line: 1, column: 1 };
-    }
+    if (typeof input !== "string") return { ok: false, error: "Invalid input.", line: 1, column: 1 };
 
     const starts = Array.from(input.matchAll(/^@agent-start[ \t]*\r?$/gm));
     const ends = Array.from(input.matchAll(/^@agent-end[ \t]*\r?$/gm));
@@ -142,4 +157,3 @@ function run({ input, cwd, onOutput, onExit }) {
 }
 
 module.exports = { parse, run, stop: textProcessor.stop };
-
