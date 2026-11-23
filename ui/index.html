@@ -61,7 +61,21 @@
                 </div>
             </div>
 
-            <textarea id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
+            <div class="output-extra">
+    <div class="output-extra-header" id="beforeOutputToggle" role="button" tabindex="0" aria-expanded="false">
+        Before output
+    </div>
+    <textarea id="beforeOutput" class="output-extra-text" spellcheck="false" placeholder="Text added before every output..." hidden></textarea>
+</div>
+
+<textarea id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
+
+<div class="output-extra">
+    <div class="output-extra-header" id="afterOutputToggle" role="button" tabindex="0" aria-expanded="false">
+        After output
+    </div>
+    <textarea id="afterOutput" class="output-extra-text" spellcheck="false" placeholder="Text added after every output..." hidden></textarea>
+</div>
         </section>
     </main>
 
@@ -71,5 +85,6 @@
 <script src="ui.js"></script>
 </body>
 </html>
+
 
 

@@ -1,5 +1,9 @@
 ﻿const input = document.getElementById("inputText");
         const output = document.getElementById("outputText");
+        const beforeOutput = document.getElementById("beforeOutput");
+        const afterOutput = document.getElementById("afterOutput");
+        const beforeOutputToggle = document.getElementById("beforeOutputToggle");
+        const afterOutputToggle = document.getElementById("afterOutputToggle");
         const rootFolder = document.getElementById("rootFolder");
         const runButton = document.getElementById("runButton");
         const stopButton = document.getElementById("stopButton");
@@ -21,6 +25,12 @@
         }
 
         let isRunning = false;
+        let runOutputSuffix = "";
+
+        function finishRunOutput() {
+            if (runOutputSuffix) appendOutput(runOutputSuffix);
+            runOutputSuffix = "";
+        }
 
         function setRunning(running) {
             isRunning = running;
@@ -40,6 +50,24 @@
             document.getElementById("agentInputArea").hidden = mode !== "agent";
         }
 
+        function setupOutputFoldout(header, textarea) {
+            const toggle = () => {
+                textarea.hidden = !textarea.hidden;
+                header.setAttribute("aria-expanded", String(!textarea.hidden));
+            };
+
+            header.addEventListener("click", toggle);
+            header.addEventListener("keydown", event => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    toggle();
+                }
+            });
+        }
+
+        setupOutputFoldout(beforeOutputToggle, beforeOutput);
+        setupOutputFoldout(afterOutputToggle, afterOutput);
+
         function updateOutputCount() {
             const value = output.value;
             const chars = value.length;
@@ -57,6 +85,7 @@
         copyTerminal.onOutput(appendOutput);
 
         copyTerminal.onExit(({ code, signal }) => {
+            finishRunOutput();
             setRunning(false);
 
             if (stopRequested) {
@@ -124,6 +153,9 @@
             output.value = "";
             updateOutputCount();
 
+            runOutputSuffix = afterOutput.value;
+            appendOutput(beforeOutput.value);
+
             stopRequested = false;
             setRunning(true);
             setStatus("Running...", "running");
@@ -132,11 +164,13 @@
                 const result = await copyTerminal.start(mode, script, cwd);
 
                 if (!result.ok) {
+                    finishRunOutput();
                     appendOutput(`[Error] ${result.error}\r\n`);
                     setRunning(false);
                     setStatus("Ready", "error");
                 }
             } catch (error) {
+                finishRunOutput();
                 appendOutput(`[Error] ${error.message}\r\n`);
                 setRunning(false);
                 setStatus("Failed", "error");
@@ -181,6 +215,7 @@
             updateOutputCount();
             setStatus("Input and output cleared");
         });
+
 
 
 
