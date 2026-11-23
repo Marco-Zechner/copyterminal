@@ -1,5 +1,6 @@
-﻿const { app, BrowserWindow, dialog, ipcMain, clipboard } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, clipboard } = require("electron");
 const path = require("node:path");
+const APP_STARTED_AT = new Date().toLocaleString();
 
 const modules = {
     shell: require("./shell"),
@@ -52,6 +53,7 @@ ipcMain.handle("copy-text", (_event, value) => {
 });
 
 ipcMain.handle("read-text", () => clipboard.readText());
+ipcMain.handle("app:info", () => ({ version: app.getVersion(), startedAt: APP_STARTED_AT }));
 ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
 
 ipcMain.handle("terminal:start", (event, request) => {
@@ -78,6 +80,8 @@ ipcMain.handle("terminal:start", (event, request) => {
         const result = modules[mode].run({
             input: request.input,
             cwd: request.cwd,
+            appVersion: app.getVersion(),
+            appStartedAt: APP_STARTED_AT,
             onOutput: value => {
                 if (activeMode === mode && activeSender && !activeSender.isDestroyed()) {
                     activeSender.send("terminal:output", value);

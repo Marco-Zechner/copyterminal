@@ -61,3 +61,4 @@ spec/fixtures/logo.png
 .agent/
 .worktrees/
 mock/
+/default.gitignore

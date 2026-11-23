@@ -3,7 +3,7 @@ const os = require("node:os");
 
 let activeRun = null;
 
-function run({ input, cwd, tools, onOutput, onExit }) {
+function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", onOutput, onExit }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
@@ -68,6 +68,8 @@ function run({ input, cwd, tools, onOutput, onExit }) {
 
     emit([
         "========== RUN PREFIX ==========",
+        `app-version: ${appVersion}`,
+        `app-process-started: ${appStartedAt}`,
         `Root folder: ${rootFolder}`,
         `Available tools: ${availableTools.join(", ") || "(none)"}`,
         `Tool calls requested: ${stats.requestedToolCalls}`,

@@ -16,6 +16,7 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
         const agentModeButton = document.getElementById("agentMode");
         const outputCount = document.getElementById("outputCount");
         const status = document.getElementById("status");
+        const appInfoPromise = copyTerminal.getAppInfo().catch(() => ({ version: "unknown", startedAt: "unknown" }));
 
         let mode = "shell";
         let stopRequested = false;
@@ -186,6 +187,8 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
             window.LineEditor.refresh(output);
             updateOutputCount();
 
+            const appInfo = await appInfoPromise;
+
             runOutputSuffix = afterOutput.value;
             appendOutput(beforeOutput.value);
 
@@ -199,6 +202,8 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
                 appendOutput([
                     "========== RUN PREFIX ==========",
                     "Mode: Shell",
+                    `app-version: ${appInfo.version}`,
+                    `app-process-started: ${appInfo.startedAt}`,
                     `Working directory: ${workingDirectory}`,
                     `Started: ${new Date(startedAt).toLocaleString()}`,
                     "========== RUN OUTPUT ==========",

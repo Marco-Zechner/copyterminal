@@ -190,8 +190,8 @@ function parse(input) {
     return { ok: true, modules, cleanedInput: input };
 }
 
-function run({ input, cwd, onOutput, onExit }) {
-    return textProcessor.run({ input, cwd, tools, onOutput, onExit });
+function run({ input, cwd, appVersion, appStartedAt, onOutput, onExit }) {
+    return textProcessor.run({ input, cwd, tools, appVersion, appStartedAt, onOutput, onExit });
 }
 
 module.exports = { parse, run, stop: textProcessor.stop };
