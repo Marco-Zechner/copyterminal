@@ -1,5 +1,6 @@
 const { spawn, execFile } = require("node:child_process");
 const { toolCall } = require("../file-utils");
+const { createPowerShellRun } = require("../../../shell/powershell");
 let child = null;
 function run(command, context) {
     command = String(command ?? "").trim();
@@ -14,23 +15,18 @@ function run(command, context) {
         return Promise.reject(new Error("Another Git command is already running."));
     }
     const cwd = context.cwd?.trim() || "C:\\Users\\marco";
+    const powerShellRun = createPowerShellRun(`git ${command}\r\n`);
     return new Promise(resolve => {
         let current;
         try {
-            current = spawn("powershell.exe", [
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                "-"
-            ], {
+            current = spawn("powershell.exe", powerShellRun.args, {
                 cwd,
+                env: powerShellRun.env,
                 windowsHide: true,
                 stdio: ["pipe", "pipe", "pipe"]
             });
         } catch (error) {
+            powerShellRun.cleanup();
             context.onOutput(`[git error] ${error.message}\r\n`);
             resolve();
             return;
@@ -43,6 +39,7 @@ function run(command, context) {
         });
         current.on("close", (code, signal) => {
             if (child === current) child = null;
+            powerShellRun.cleanup();
             context.onOutput(`[git exit ${code ?? signal ?? "unknown"}]\r\n`);
             // Resolving here ensures the Agent processor cannot start
             // the next tool until this Git process has actually exited.
@@ -53,7 +50,7 @@ function run(command, context) {
                 context.onOutput(`[git input error] ${error.message}\r\n`);
             }
         });
-        current.stdin.end(`git ${command}\r\n`);
+        current.stdin.end();
     });
 }
 function stop() {

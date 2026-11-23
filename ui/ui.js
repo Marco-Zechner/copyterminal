@@ -27,6 +27,29 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
 
         let isRunning = false;
         let runOutputSuffix = "";
+        let shellRun = null;
+
+        function finishShellRun({ code, signal }) {
+            if (!shellRun) return;
+
+            const run = shellRun;
+            shellRun = null;
+
+            const finishedAt = Date.now();
+            const duration = ((finishedAt - run.startedAt) / 1000).toFixed(2);
+
+            appendOutput([
+                "",
+                "========== RUN SUFFIX ==========",
+                `Exit code: ${code ?? "n/a"}`,
+                `Signal: ${signal ?? "none"}`,
+                `Duration: ${duration} seconds`,
+                `Run output: ${run.outputChars.toLocaleString()} characters`,
+                `Finished: ${new Date(finishedAt).toLocaleString()}`,
+                "========== END RUN ==========",
+                ""
+            ].join("\r\n"));
+        }
 
         function finishRunOutput() {
             if (runOutputSuffix) appendOutput(runOutputSuffix);
@@ -85,9 +108,13 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
             output.scrollTop = output.scrollHeight;
         }
 
-        copyTerminal.onOutput(appendOutput);
+        copyTerminal.onOutput(value => {
+            if (shellRun) shellRun.outputChars += String(value ?? "").length;
+            appendOutput(value);
+        });
 
         copyTerminal.onExit(({ code, signal }) => {
+            finishShellRun({ code, signal });
             finishRunOutput();
             setRunning(false);
 
@@ -162,6 +189,23 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
             runOutputSuffix = afterOutput.value;
             appendOutput(beforeOutput.value);
 
+            shellRun = null;
+
+            if (mode === "shell") {
+                const startedAt = Date.now();
+                const workingDirectory = cwd || "C:\\Users\\marco";
+                shellRun = { startedAt, outputChars: 0 };
+
+                appendOutput([
+                    "========== RUN PREFIX ==========",
+                    "Mode: Shell",
+                    `Working directory: ${workingDirectory}`,
+                    `Started: ${new Date(startedAt).toLocaleString()}`,
+                    "========== RUN OUTPUT ==========",
+                    ""
+                ].join("\r\n"));
+            }
+
             stopRequested = false;
             setRunning(true);
             setStatus("Running...", "running");
@@ -170,16 +214,18 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
                 const result = await copyTerminal.start(mode, script, cwd);
 
                 if (!result.ok) {
-                    finishRunOutput();
                     appendOutput(`[Error] ${result.error}\r\n`);
+                    finishShellRun({ code: null, signal: "start-failed" });
+                    finishRunOutput();
                     setRunning(false);
                     setStatus("Ready", "error");
                 }
             } catch (error) {
-                finishRunOutput();
-                appendOutput(`[Error] ${error.message}\r\n`);
-                setRunning(false);
-                setStatus("Failed", "error");
+                    appendOutput(`[Error] ${error.message}\r\n`);
+                    finishShellRun({ code: null, signal: "start-error" });
+                    finishRunOutput();
+                    setRunning(false);
+                    setStatus("Failed", "error");
             }
         });
 

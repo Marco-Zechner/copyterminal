@@ -1,5 +1,6 @@
 ﻿const { spawn, execFile } = require("node:child_process");
 const fs = require("node:fs");
+const { createPowerShellRun } = require("./powershell");
 
 const DEFAULT_CWD = "C:\\Users\\marco";
 
@@ -30,19 +31,20 @@ function run({ input, cwd, onOutput, onExit }) {
         return { ok: false, error: `Root folder does not exist: ${workingDirectory}` };
     }
 
-    const childProcess = spawn("powershell.exe", [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        "-"
-    ], {
-        cwd: workingDirectory,
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"]
-    });
+    const powerShellRun = createPowerShellRun(input);
+    let childProcess;
+
+    try {
+        childProcess = spawn("powershell.exe", powerShellRun.args, {
+            cwd: workingDirectory,
+            env: powerShellRun.env,
+            windowsHide: true,
+            stdio: ["pipe", "pipe", "pipe"]
+        });
+    } catch (error) {
+        powerShellRun.cleanup();
+        return { ok: false, error: error.message };
+    }
 
     child = childProcess;
     exitCallback = onExit;
@@ -51,13 +53,16 @@ function run({ input, cwd, onOutput, onExit }) {
     childProcess.stderr.on("data", chunk => onOutput(chunk.toString("utf8")));
 
     childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`));
-    childProcess.on("close", (code, signal) => finish(childProcess, { code, signal }));
+    childProcess.on("close", (code, signal) => {
+        powerShellRun.cleanup();
+        finish(childProcess, { code, signal });
+    });
 
     childProcess.stdin.on("error", error => {
         if (error.code !== "EPIPE") onOutput(`\r\n[Input error] ${error.message}\r\n`);
     });
 
-    childProcess.stdin.end(input);
+    childProcess.stdin.end();
 
     return { ok: true };
 }

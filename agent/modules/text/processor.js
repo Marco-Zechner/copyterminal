@@ -1,68 +1,155 @@
-﻿let activeRun = null;
+const path = require("node:path");
+const os = require("node:os");
+
+let activeRun = null;
 
 function run({ input, cwd, tools, onOutput, onExit }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
-    const state = { stopped: false, onExit, activeTool: null };
+    const startedAt = Date.now();
+    const rootFolder = path.resolve(cwd || os.homedir());
+    const availableTools = Object.keys(tools);
+
+    const stats = {
+        requestedToolCalls: input.filter(module => module && module.type !== "text" && module.type !== "unknown" && Object.hasOwn(tools, module.type)).length,
+        startedToolCalls: 0,
+        returnedToolCalls: 0,
+        failedToolCalls: 0,
+        unknownBlocks: 0,
+        outputChars: 0
+    };
+
+    const state = { stopped: false, onExit, activeTool: null, finished: false, finish: null };
+
+    function emit(value, countAsOutput = true) {
+        const text = String(value ?? "");
+        if (!text) return;
+
+        if (countAsOutput) stats.outputChars += text.length;
+        onOutput(text);
+    }
+
+    function finish(code, signal, error = null) {
+        if (state.finished) return;
+        state.finished = true;
+
+        if (error) {
+            stats.failedToolCalls++;
+            emit(`\r\n[Agent error] ${error.message ?? String(error)}\r\n`);
+        }
+
+        const finishedAt = Date.now();
+        const duration = ((finishedAt - startedAt) / 1000).toFixed(2);
+
+        emit([
+            "",
+            "========== RUN SUFFIX ==========",
+            `Exit code: ${code ?? "n/a"}`,
+            `Signal: ${signal ?? "none"}`,
+            `Duration: ${duration} seconds`,
+            `Tool calls requested: ${stats.requestedToolCalls}`,
+            `Tool calls started: ${stats.startedToolCalls}`,
+            `Tool calls returned: ${stats.returnedToolCalls}`,
+            `Tool execution failures (thrown/structured): ${stats.failedToolCalls}`,
+            `Unknown content blocks: ${stats.unknownBlocks}`,
+            `Run output: ${stats.outputChars.toLocaleString()} characters`,
+            `Finished: ${new Date(finishedAt).toLocaleString()}`,
+            "========== END RUN ==========",
+            ""
+        ].join("\r\n"), false);
+
+        if (activeRun === state) activeRun = null;
+        state.onExit({ code, signal });
+    }
+
+    state.finish = finish;
     activeRun = state;
+
+    emit([
+        "========== RUN PREFIX ==========",
+        `Root folder: ${rootFolder}`,
+        `Available tools: ${availableTools.join(", ") || "(none)"}`,
+        `Tool calls requested: ${stats.requestedToolCalls}`,
+        `Started: ${new Date(startedAt).toLocaleString()}`,
+        "========== RUN OUTPUT ==========",
+        ""
+    ].join("\r\n"), false);
 
     void (async () => {
         try {
             for (const module of input) {
                 if (activeRun !== state || state.stopped) return;
+                if (!module || module.type === "text") continue;
 
                 if (module.type === "unknown") {
+                    const value = String(module.value ?? "");
+
+                    if (!value.trim()) continue;
+
+                    stats.unknownBlocks++;
+
                     const { toolCall, ensureNewline } = require("../../tools/file-utils");
-                    onOutput(toolCall("unknown") + ensureNewline(module.value));
-                } else if (module.type === "text") {
-                    onOutput(module.value);
+                    emit(toolCall("unknown") + ensureNewline(value));
                 } else {
                     const tool = tools[module.type];
 
-                    if (tool) {
-                        state.activeTool = tool;
+                    if (!tool) throw new Error(`Unknown tool: ${module.type}`);
 
-                        let args;
+                    state.activeTool = tool;
+                    stats.startedToolCalls++;
 
-                        switch (module.type) {
-                            case "write":
-                                args = { ...module.args, content: module.value };
-                                break;
-                            case "replace":
-                                args = { ...module.args, oldContent: module.oldContent, newContent: module.newContent };
-                                break;
-                            case "overwrite-lines":
-                                args = { ...module.args, content: module.value };
-                                break;
-                            case "pwsh":
-                                args = { script: module.value };
-                                break;
-                            case "read":
-                            case "delete":
-                            case "tree":
-                            case "search":
-                                args = module.args;
-                                break;
-                            case "git":
-                                args = module.value;
-                                break;
-                            default:
-                                args = module.value;
-                                break;
+                    let args;
+
+                    switch (module.type) {
+                        case "write":
+                            args = { ...module.args, content: module.value };
+                            break;
+                        case "replace":
+                            args = { ...module.args, oldContent: module.oldContent, newContent: module.newContent };
+                            break;
+                        case "overwrite-lines":
+                            args = { ...module.args, content: module.value };
+                            break;
+                        case "pwsh":
+                            args = { script: module.value };
+                            break;
+                        case "read":
+                        case "delete":
+                        case "tree":
+                        case "search":
+                            args = module.args;
+                            break;
+                        case "git":
+                            args = module.value;
+                            break;
+                        default:
+                            args = module.value;
+                            break;
+                    }
+
+                    const result = await tool.run(args, {
+                        cwd,
+                        validCodeBlock: module.validCodeBlock,
+                        onOutput: value => emit(value)
+                    });
+
+                    state.activeTool = null;
+
+                    if (activeRun !== state || state.stopped) return;
+
+                    if (result && typeof result === "object" && Object.hasOwn(result, "ok")) {
+                        if (result.output !== undefined && result.output !== null) emit(result.output);
+
+                        if (result.ok) {
+                            stats.returnedToolCalls++;
+                        } else {
+                            stats.failedToolCalls++;
+                            if (result.error) emit(`[Tool error] ${result.error}\r\n`);
                         }
-
-                        const result = await tool.run(args, {
-                            cwd,
-                            validCodeBlock: module.validCodeBlock,
-                            onOutput
-                        });
-
-                        state.activeTool = null;
-
-                        if (activeRun !== state || state.stopped) return;
-
-                        if (result !== undefined && result !== null) onOutput(String(result));
+                    } else {
+                        stats.returnedToolCalls++;
+                        if (result !== undefined && result !== null) emit(String(result));
                     }
                 }
 
@@ -71,14 +158,12 @@ function run({ input, cwd, tools, onOutput, onExit }) {
 
             if (activeRun !== state) return;
 
-            activeRun = null;
-            state.onExit({ code: 0, signal: null });
+            finish(stats.failedToolCalls > 0 ? 1 : 0, null);
         } catch (error) {
             if (activeRun !== state) return;
 
-            activeRun = null;
-            onOutput(`\r\n[Agent error] ${error.message}\r\n`);
-            state.onExit({ code: 1, signal: null });
+            state.activeTool = null;
+            finish(1, null, error);
         }
     })();
 
@@ -90,14 +175,14 @@ function stop() {
 
     const state = activeRun;
     state.stopped = true;
-    activeRun = null;
 
-    state.activeTool?.stop?.();
-    state.onExit({ code: null, signal: "stopped" });
+    try {
+        state.activeTool?.stop?.();
+    } catch {}
+
+    state.finish?.(null, "stopped");
 
     return { ok: true };
 }
 
 module.exports = { run, stop };
-
-

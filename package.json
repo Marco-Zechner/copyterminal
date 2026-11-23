@@ -8,5 +8,8 @@
   },
   "devDependencies": {
     "electron": "^45.4.1"
+  },
+  "dependencies": {
+    "ignore": "^7.0.16"
   }
 }

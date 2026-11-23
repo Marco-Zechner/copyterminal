@@ -48,23 +48,18 @@ function parseFence(lines, index, baseIndex) {
     while (index < lines.length && /^[ \t]*(?:\r\n|\r|\n)$/.test(lines[index])) index++;
 
     const opening = lineText(lines[index] ?? "");
-    const openingMatch = opening.match(/^[ \t]*(`{3,}|~{3,})(.*)$/);
 
-    if (!openingMatch) {
+    if (!/^[ \t]*```[^\r\n]*$/.test(opening)) {
         throw { agentParseError: true, index: baseIndex + lines.slice(0, index).join("").length, message: "Missing opening code fence." };
     }
-
-    const fenceChar = openingMatch[1][0];
-    const fenceLength = openingMatch[1].length;
 
     index++;
     let content = "";
 
     while (index < lines.length) {
         const current = lineText(lines[index]);
-        const closingMatch = current.match(/^[ \t]*(`+|~+)[ \t]*$/);
 
-        if (closingMatch && closingMatch[1][0] === fenceChar && closingMatch[1].length >= fenceLength) {
+        if (/^[ \t]*```[ \t]*$/.test(current)) {
             content = content.replace(/(?:\r\n|\r|\n)$/, "");
             return { content, nextIndex: index + 1 };
         }
@@ -74,16 +69,17 @@ function parseFence(lines, index, baseIndex) {
 
     throw { agentParseError: true, index: baseIndex + lines.join("").length, message: "Missing closing code fence." };
 }
+
 function parseSection(value, baseIndex = 0) {
     const lines = splitLines(value);
     const result = [];
     let unknown = "";
 
     function flushUnknown() {
-        if (unknown.length) {
+        if (unknown.trim().length > 0) {
             result.push({ type: "unknown", value: unknown });
-            unknown = "";
         }
+        unknown = "";
     }
 
     for (let i = 0; i < lines.length;) {

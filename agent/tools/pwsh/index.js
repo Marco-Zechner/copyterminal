@@ -1,5 +1,6 @@
 ﻿const { spawn, execFile } = require("node:child_process");
 const { toolCall } = require("../file-utils");
+const { createPowerShellRun } = require("../../../shell/powershell");
 
 let child = null;
 
@@ -11,19 +12,20 @@ function run(args, context) {
 
     context.onOutput(toolCall("pwsh") + `${script.split(/\r\n|\r|\n/).length} lines - ${script.length} char\r\n`);
 
-    const current = spawn("powershell.exe", [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        "-"
-    ], {
-        cwd,
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"]
-    });
+    const powerShellRun = createPowerShellRun(script);
+    let current;
+
+    try {
+        current = spawn("powershell.exe", powerShellRun.args, {
+            cwd,
+            env: powerShellRun.env,
+            windowsHide: true,
+            stdio: ["pipe", "pipe", "pipe"]
+        });
+    } catch (error) {
+        powerShellRun.cleanup();
+        throw error;
+    }
 
     child = current;
 
@@ -38,6 +40,7 @@ function run(args, context) {
 
         current.on("close", (code, signal) => {
             if (child === current) child = null;
+            powerShellRun.cleanup();
             context.onOutput(`[pwsh exit ${code ?? signal ?? "unknown"}]\r\n`);
             resolve();
         });
@@ -46,7 +49,7 @@ function run(args, context) {
             if (error.code !== "EPIPE") context.onOutput(`[pwsh input error] ${error.message}\r\n`);
         });
 
-        current.stdin.end(script);
+        current.stdin.end();
     });
 }
 
