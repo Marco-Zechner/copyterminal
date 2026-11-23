@@ -1,0 +1,17 @@
+This is the output of your shell command block
+
+We're iteratively refining our inspection commands to reduce conversation context usage.
+
+Your task:
+1. Analyze what information from this output is actually relevant to the current task.
+2. Identify what we now know and don't need to retrieve again.
+3. Write an improved PowerShell inspection script that READS THE ORIGINAL SOURCE FILES AGAIN, but skips irrelevant information based on what you've learned.
+4. Preserve all relevant code, dependencies, surrounding context and line numbers. Don't over-filter potentially important information.
+
+Important:
+- Don't modify any project files.
+- Don't implement anything yet.
+- Don't filter the previous output. The new script must independently retrieve the necessary information from the project.
+- Output a complete, runnable PowerShell script that I can execute.
+
+The goal is to progressively narrow down the inspection until you have everything needed to implement the requested changes, without wasting context on information we've already established.
