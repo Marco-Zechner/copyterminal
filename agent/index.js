@@ -4,7 +4,10 @@ const tools = {
     echo: require("./tools/echo"),
     write: require("./tools/write"),
     read: require("./tools/read"),
-    delete: require("./tools/delete")
+    delete: require("./tools/delete"),
+    replace: require("./tools/replace"),
+    "overwrite-lines": require("./tools/overwrite-lines"),
+    pwsh: require("./tools/pwsh")
 };
 
 function parseArgs(raw) {
@@ -20,14 +23,57 @@ function parseArgs(raw) {
 }
 
 function getToolHeader(line) {
-    const match = line.match(/^:([a-zA-Z][\w-]*)(?:[ \t]+`([^`]*)`)?[ \t]*$/);
-    if (!match || !Object.hasOwn(tools, match[1].toLowerCase())) return null;
+    const match = line.match(/^:([a-zA-Z][\w-]*)(?:[ \t]+(.+?))?[ \t]*$/);
+    if (!match) return null;
 
-    return { type: match[1].toLowerCase(), rawArgs: match[2] ?? "" };
+    const type = match[1].toLowerCase();
+    if (!Object.hasOwn(tools, type)) return null;
+
+    let rawArgs = match[2] ?? "";
+
+    if (rawArgs.startsWith("`") && rawArgs.endsWith("`")) {
+        rawArgs = rawArgs.slice(1, -1);
+    }
+
+    return { type, rawArgs };
+}
+
+function splitLines(value) {
+    return value.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)?.filter(Boolean) ?? [];
+}
+
+function lineText(line) {
+    return line.replace(/(?:\r\n|\r|\n)$/, "");
+}
+
+function parseFence(lines, index, baseIndex) {
+    while (index < lines.length && /^[ \t]*(?:\r\n|\r|\n)$/.test(lines[index])) index++;
+
+    const opening = lineText(lines[index] ?? "");
+
+    if (!/^[ \t]*```[^\r\n]*$/.test(opening)) {
+        throw { agentParseError: true, index: baseIndex + lines.slice(0, index).join("").length, message: "Missing opening code fence." };
+    }
+
+    index++;
+    let content = "";
+
+    while (index < lines.length) {
+        const current = lineText(lines[index]);
+
+        if (/^[ \t]*```[ \t]*$/.test(current)) {
+            content = content.replace(/(?:\r\n|\r|\n)$/, "");
+            return { content, nextIndex: index + 1 };
+        }
+
+        content += lines[index++];
+    }
+
+    throw { agentParseError: true, index: baseIndex + lines.join("").length, message: "Missing closing code fence." };
 }
 
 function parseSection(value, baseIndex = 0) {
-    const lines = value.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)?.filter(x => x.length > 0) ?? [];
+    const lines = splitLines(value);
     const result = [];
     let unknown = "";
 
@@ -39,8 +85,7 @@ function parseSection(value, baseIndex = 0) {
     }
 
     for (let i = 0; i < lines.length;) {
-        const line = lines[i].replace(/(?:\r\n|\r|\n)$/, "");
-        const header = getToolHeader(line);
+        const header = getToolHeader(lineText(lines[i]));
 
         if (!header) {
             unknown += lines[i++];
@@ -54,60 +99,30 @@ function parseSection(value, baseIndex = 0) {
         const args = parseArgs(header.rawArgs);
 
         if (header.type === "write") {
-            while (i < lines.length && /^[ \t]*(?:\r\n|\r|\n)$/.test(lines[i])) i++;
-
-            const opening = lines[i]?.replace(/(?:\r\n|\r|\n)$/, "");
-
-            if (!opening || !/^[ \t]*```[^\r\n]*$/.test(opening)) {
-                throw {
-                    agentParseError: true,
-                    index: baseIndex + toolOffset,
-                    message: "Invalid write tool: missing opening code fence."
-                };
-            }
-
-            i++;
-            let content = "";
-            let closed = false;
-
-            while (i < lines.length) {
-                const current = lines[i].replace(/(?:\r\n|\r|\n)$/, "");
-
-                if (/^[ \t]*```[ \t]*$/.test(current)) {
-                    closed = true;
-                    i++;
-                    break;
-                }
-
-                content += lines[i++];
-            }
-
-            if (!closed) {
-                throw {
-                    agentParseError: true,
-                    index: baseIndex + toolOffset,
-                    message: "Invalid write tool: missing closing code fence."
-                };
-            }
-
-            // Remove only the line ending belonging to the closing fence.
-            content = content.replace(/(?:\r\n|\r|\n)$/, "");
-
-            result.push({
-                type: "write",
-                args,
-                value: content,
-                validCodeBlock: closed
-            });
-
+            const block = parseFence(lines, i, baseIndex + toolOffset);
+            i = block.nextIndex;
+            result.push({ type: "write", args, value: block.content, validCodeBlock: true });
             continue;
         }
 
-        result.push({
-            type: header.type,
-            args,
-            value: header.rawArgs
-        });
+        if (header.type === "replace") {
+            const oldBlock = parseFence(lines, i, baseIndex + toolOffset);
+            const newBlock = parseFence(lines, oldBlock.nextIndex, baseIndex + toolOffset);
+
+            i = newBlock.nextIndex;
+            result.push({ type: "replace", args, oldContent: oldBlock.content, newContent: newBlock.content });
+            continue;
+        }
+
+        if (header.type === "overwrite-lines" || header.type === "pwsh") {
+            const block = parseFence(lines, i, baseIndex + toolOffset);
+            i = block.nextIndex;
+
+            result.push({ type: header.type, args, value: block.content });
+            continue;
+        }
+
+        result.push({ type: header.type, args, value: header.rawArgs });
     }
 
     flushUnknown();
@@ -158,12 +173,14 @@ function parse(input) {
     const after = input.slice(afterEnd);
 
     if (before.length) modules.push({ type: "text", value: before });
+
     try {
         modules.push(...parseSection(inside, contentStart));
     } catch (error) {
         if (error.agentParseError) return fail(error.index, error.message);
         throw error;
     }
+
     if (after.length) modules.push({ type: "text", value: after });
 
     return { ok: true, modules };
@@ -174,4 +191,3 @@ function run({ input, cwd, onOutput, onExit }) {
 }
 
 module.exports = { parse, run, stop: textProcessor.stop };
-

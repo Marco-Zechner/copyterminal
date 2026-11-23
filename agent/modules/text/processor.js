@@ -1,12 +1,10 @@
-﻿const { toolCall, ensureNewline } = require("../../tools/file-utils");
-
-let activeRun = null;
+﻿let activeRun = null;
 
 function run({ input, cwd, tools, onOutput, onExit }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
-    const state = { stopped: false, onExit };
+    const state = { stopped: false, onExit, activeTool: null };
     activeRun = state;
 
     void (async () => {
@@ -15,6 +13,7 @@ function run({ input, cwd, tools, onOutput, onExit }) {
                 if (activeRun !== state || state.stopped) return;
 
                 if (module.type === "unknown") {
+                    const { toolCall, ensureNewline } = require("../../tools/file-utils");
                     onOutput(toolCall("unknown") + ensureNewline(module.value));
                 } else if (module.type === "text") {
                     onOutput(module.value);
@@ -22,13 +21,41 @@ function run({ input, cwd, tools, onOutput, onExit }) {
                     const tool = tools[module.type];
 
                     if (tool) {
-                        const args = module.type === "write"
-                            ? { ...module.args, content: module.value }
-                            : module.type === "read" || module.type === "delete"
-                                ? module.args
-                                : module.value;
+                        state.activeTool = tool;
 
-                        const result = await tool.run(args, { cwd, validCodeBlock: module.validCodeBlock });
+                        let args;
+
+                        switch (module.type) {
+                            case "write":
+                                args = { ...module.args, content: module.value };
+                                break;
+                            case "replace":
+                                args = { ...module.args, oldContent: module.oldContent, newContent: module.newContent };
+                                break;
+                            case "overwrite-lines":
+                                args = { ...module.args, content: module.value };
+                                break;
+                            case "pwsh":
+                                args = { script: module.value };
+                                break;
+                            case "read":
+                            case "delete":
+                                args = module.args;
+                                break;
+                            default:
+                                args = module.value;
+                                break;
+                        }
+
+                        const result = await tool.run(args, {
+                            cwd,
+                            validCodeBlock: module.validCodeBlock,
+                            onOutput
+                        });
+
+                        state.activeTool = null;
+
+                        if (activeRun !== state || state.stopped) return;
 
                         if (result !== undefined && result !== null) onOutput(String(result));
                     }
@@ -57,8 +84,10 @@ function stop() {
     if (!activeRun) return { ok: false, error: "No agent process is running." };
 
     const state = activeRun;
-    activeRun = null;
     state.stopped = true;
+    activeRun = null;
+
+    state.activeTool?.stop?.();
     state.onExit({ code: null, signal: "stopped" });
 
     return { ok: true };
