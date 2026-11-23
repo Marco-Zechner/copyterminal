@@ -27,10 +27,7 @@
         border-bottom: 1px solid #30333b;
     }
 
-    .brand {
-        font-weight: 600;
-        white-space: nowrap;
-    }
+    .brand { font-weight: 600; white-space: nowrap; }
 
     .root-picker {
         display: flex;
@@ -100,15 +97,40 @@
         gap: 8px;
     }
 
+    .heading-left, .actions, .output-heading-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
     h2 {
         margin: 0;
         text-transform: uppercase;
     }
 
-    .actions {
+    .mode-toggle {
         display: flex;
         align-items: center;
-        gap: 6px;
+        border: 1px solid #424752;
+        border-radius: 5px;
+        overflow: hidden;
+        background: #292d36;
+        gap: 0;
+    }
+
+    .mode-toggle button {
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: #9299a6;
+        padding: 6px 13px;
+    }
+
+    .mode-toggle button:hover { background: #383e4a; }
+
+    .mode-toggle button.selected {
+        background: #c5c7cc;
+        color: #17191e;
     }
 
     button {
@@ -141,6 +163,14 @@
 
     button.danger:hover:not(:disabled) { background: #793b44; }
 
+    #outputCount {
+        color: #9299a6;
+        font-family: Consolas, monospace;
+        font-size: 11px;
+        white-space: nowrap;
+        margin-left: 6px;
+    }
+
     textarea {
         flex: 1;
         width: 100%;
@@ -161,7 +191,7 @@
     textarea:focus { border-color: #657da8; }
     textarea[readonly] { color: #aebbd0; }
 
-    @media (max-width: 700px) {
+    @media (max-width: 800px) {
         header { flex-wrap: wrap; padding: 10px 12px; }
         .root-picker { flex-basis: 100%; }
         main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
@@ -185,21 +215,34 @@
     <main>
         <section>
             <div class="panel-heading">
-                <h2>Input</h2>
+                <div class="heading-left">
+                    <h2>Input</h2>
+                    <div class="mode-toggle" role="group" aria-label="Execution mode">
+                        <button id="shellMode" class="selected" aria-pressed="true">Shell</button>
+                        <button id="agentMode" aria-pressed="false">Agent</button>
+                    </div>
+                </div>
+
                 <div class="actions">
+                    <button id="pasteButton">Paste</button>
                     <button id="runButton" class="primary">Run</button>
                     <button id="stopButton" class="danger" disabled>Stop</button>
                 </div>
             </div>
 
-            <textarea id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
+            <textarea id="inputText" spellcheck="false" placeholder="Enter commands..."></textarea>
         </section>
 
         <section>
             <div class="panel-heading">
                 <h2>Output</h2>
-                <div class="actions">
-                    <button id="copyButton">Copy</button>
+
+                <div class="output-heading-right">
+                    <div class="actions">
+                        <button id="copyButton">Copy</button>
+                        <button id="clearButton">Clear</button>
+                    </div>
+                    <div id="outputCount">0 chars · 0 lines</div>
                 </div>
             </div>
 
@@ -213,10 +256,16 @@
         const rootFolder = document.getElementById("rootFolder");
         const runButton = document.getElementById("runButton");
         const stopButton = document.getElementById("stopButton");
+        const pasteButton = document.getElementById("pasteButton");
         const copyButton = document.getElementById("copyButton");
+        const clearButton = document.getElementById("clearButton");
         const browseButton = document.getElementById("browseButton");
+        const shellModeButton = document.getElementById("shellMode");
+        const agentModeButton = document.getElementById("agentMode");
+        const outputCount = document.getElementById("outputCount");
         const status = document.getElementById("status");
 
+        let mode = "shell";
         let stopRequested = false;
 
         function setStatus(message, state = "") {
@@ -229,8 +278,27 @@
             stopButton.disabled = !running;
         }
 
+        function setMode(newMode) {
+            mode = newMode;
+
+            shellModeButton.classList.toggle("selected", mode === "shell");
+            agentModeButton.classList.toggle("selected", mode === "agent");
+
+            shellModeButton.setAttribute("aria-pressed", mode === "shell");
+            agentModeButton.setAttribute("aria-pressed", mode === "agent");
+        }
+
+        function updateOutputCount() {
+            const value = output.value;
+            const chars = value.length;
+            const lines = value.length ? value.split(/\r\n|\r|\n/).length : 0;
+
+            outputCount.textContent = `${chars.toLocaleString()} chars · ${lines.toLocaleString()} lines`;
+        }
+
         function appendOutput(value) {
             output.value += value;
+            updateOutputCount();
             output.scrollTop = output.scrollHeight;
         }
 
@@ -250,16 +318,41 @@
             stopRequested = false;
         });
 
+        shellModeButton.addEventListener("click", () => setMode("shell"));
+        agentModeButton.addEventListener("click", () => setMode("agent"));
+
         browseButton.addEventListener("click", async () => {
             try {
                 const folder = await copyTerminal.chooseRootFolder();
                 if (folder) rootFolder.value = folder;
-            } catch (error) {
+            } catch {
                 setStatus("Folder selection failed", "error");
             }
         });
 
+        pasteButton.addEventListener("click", async () => {
+            try {
+                const text = await copyTerminal.readClipboard();
+
+                if (!text) {
+                    setStatus("Clipboard is empty");
+                    return;
+                }
+
+                input.focus();
+                input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+                setStatus("Pasted", "success");
+            } catch {
+                setStatus("Paste failed", "error");
+            }
+        });
+
         runButton.addEventListener("click", async () => {
+            if (mode === "agent") {
+                setStatus("Agent mode not implemented yet", "error");
+                return;
+            }
+
             const script = input.value;
             const cwd = rootFolder.value.trim();
 
@@ -274,6 +367,8 @@
             }
 
             output.value = "";
+            updateOutputCount();
+
             stopRequested = false;
             setRunning(true);
             setStatus("Running...", "running");
@@ -304,7 +399,7 @@
                     stopRequested = false;
                     setStatus(result.error, "error");
                 }
-            } catch (error) {
+            } catch {
                 stopRequested = false;
                 setStatus("Stop failed", "error");
             }
@@ -319,9 +414,15 @@
             try {
                 await copyTerminal.copy(output.value);
                 setStatus("Output copied", "success");
-            } catch (error) {
+            } catch {
                 setStatus("Copy failed", "error");
             }
+        });
+
+        clearButton.addEventListener("click", () => {
+            output.value = "";
+            updateOutputCount();
+            setStatus("Output cleared");
         });
     </script>
 </body>

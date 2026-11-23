@@ -52,6 +52,8 @@ ipcMain.handle("copy-text", (_event, value) => {
     return { ok: true };
 });
 
+ipcMain.handle("read-text", () => clipboard.readText());
+
 ipcMain.handle("terminal:start", (event, request) => {
     if (terminalProcess) return { ok: false, error: "A process is already running." };
 

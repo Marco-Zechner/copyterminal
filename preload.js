@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     start: (script, cwd) => ipcRenderer.invoke("terminal:start", { script, cwd }),
     stop: () => ipcRenderer.invoke("terminal:stop"),
     copy: text => ipcRenderer.invoke("copy-text", text),
+    readClipboard: () => ipcRenderer.invoke("read-text"),
 
     onOutput: callback => {
         const listener = (_event, value) => callback(value);
