@@ -26,7 +26,7 @@ function getToolHeader(line) {
     return { type: match[1].toLowerCase(), rawArgs: match[2] ?? "" };
 }
 
-function parseSection(value) {
+function parseSection(value, baseIndex = 0) {
     const lines = value.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)?.filter(x => x.length > 0) ?? [];
     const result = [];
     let unknown = "";
@@ -47,6 +47,7 @@ function parseSection(value) {
             continue;
         }
 
+        const toolOffset = lines.slice(0, i).join("").length;
         flushUnknown();
         i++;
 
@@ -58,8 +59,11 @@ function parseSection(value) {
             const opening = lines[i]?.replace(/(?:\r\n|\r|\n)$/, "");
 
             if (!opening || !/^[ \t]*```[^\r\n]*$/.test(opening)) {
-                result.push({ type: "write", args, value: "", validCodeBlock: false });
-                continue;
+                throw {
+                    agentParseError: true,
+                    index: baseIndex + toolOffset,
+                    message: "Invalid write tool: missing opening code fence."
+                };
             }
 
             i++;
@@ -78,8 +82,16 @@ function parseSection(value) {
                 content += lines[i++];
             }
 
+            if (!closed) {
+                throw {
+                    agentParseError: true,
+                    index: baseIndex + toolOffset,
+                    message: "Invalid write tool: missing closing code fence."
+                };
+            }
+
             // Remove only the line ending belonging to the closing fence.
-            if (closed) content = content.replace(/(?:\r\n|\r|\n)$/, "");
+            content = content.replace(/(?:\r\n|\r|\n)$/, "");
 
             result.push({
                 type: "write",
@@ -146,7 +158,12 @@ function parse(input) {
     const after = input.slice(afterEnd);
 
     if (before.length) modules.push({ type: "text", value: before });
-    modules.push(...parseSection(inside));
+    try {
+        modules.push(...parseSection(inside, contentStart));
+    } catch (error) {
+        if (error.agentParseError) return fail(error.index, error.message);
+        throw error;
+    }
     if (after.length) modules.push({ type: "text", value: after });
 
     return { ok: true, modules };
@@ -157,3 +174,4 @@ function run({ input, cwd, onOutput, onExit }) {
 }
 
 module.exports = { parse, run, stop: textProcessor.stop };
+
