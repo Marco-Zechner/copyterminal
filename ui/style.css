@@ -182,6 +182,14 @@
 
     textarea:focus { border-color: #657da8; }
     textarea[readonly] { color: #aebbd0; }
+    #outputText {
+    resize: vertical;
+    flex: 0 0 auto;
+    height: 300px;
+    min-height: 120px;
+    max-height: none;
+    overflow: auto;
+}
 
     [hidden] { display: none !important; }
 
@@ -367,4 +375,7 @@
     border-top: 1px solid #353a44;
     border-radius: 0;
 }
+
+
+
 
