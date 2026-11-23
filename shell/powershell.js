@@ -25,7 +25,7 @@ function createPowerShellRun(script) {
         "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)",
         "$OutputEncoding = [Console]::OutputEncoding",
         "try {",
-        "    & $args[0]",
+        "    & $args[0] | Out-Default",
         "} catch {",
         "    [Console]::Error.WriteLine($_.ToString())",
         "    exit 1",
