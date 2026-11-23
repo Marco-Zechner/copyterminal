@@ -1,4 +1,4 @@
-﻿const textProcessor = require("./modules/text/processor");
+const textProcessor = require("./modules/text/processor");
 
 const tools = {
     echo: require("./tools/echo"),
@@ -8,7 +8,9 @@ const tools = {
     replace: require("./tools/replace"),
     "overwrite-lines": require("./tools/overwrite-lines"),
     pwsh: require("./tools/pwsh"),
-    tree: require("./tools/tree")
+    tree: require("./tools/tree"),
+    git: require("./tools/git"),
+    search: require("./tools/search")
 };
 
 function parseArgs(raw) {
@@ -46,18 +48,23 @@ function parseFence(lines, index, baseIndex) {
     while (index < lines.length && /^[ \t]*(?:\r\n|\r|\n)$/.test(lines[index])) index++;
 
     const opening = lineText(lines[index] ?? "");
+    const openingMatch = opening.match(/^[ \t]*(`{3,}|~{3,})(.*)$/);
 
-    if (!/^[ \t]*```[^\r\n]*$/.test(opening)) {
+    if (!openingMatch) {
         throw { agentParseError: true, index: baseIndex + lines.slice(0, index).join("").length, message: "Missing opening code fence." };
     }
+
+    const fenceChar = openingMatch[1][0];
+    const fenceLength = openingMatch[1].length;
 
     index++;
     let content = "";
 
     while (index < lines.length) {
         const current = lineText(lines[index]);
+        const closingMatch = current.match(/^[ \t]*(`+|~+)[ \t]*$/);
 
-        if (/^[ \t]*```[ \t]*$/.test(current)) {
+        if (closingMatch && closingMatch[1][0] === fenceChar && closingMatch[1].length >= fenceLength) {
             content = content.replace(/(?:\r\n|\r|\n)$/, "");
             return { content, nextIndex: index + 1 };
         }
@@ -67,7 +74,6 @@ function parseFence(lines, index, baseIndex) {
 
     throw { agentParseError: true, index: baseIndex + lines.join("").length, message: "Missing closing code fence." };
 }
-
 function parseSection(value, baseIndex = 0) {
     const lines = splitLines(value);
     const result = [];
@@ -125,8 +131,14 @@ function parseSection(value, baseIndex = 0) {
     return result;
 }
 
+function cleanInput(input) {
+    return input.replace(/\\+[ \t]*(?=\r\n|\r|\n|$)/g, "");
+}
+
 function parse(input) {
     if (typeof input !== "string") return { ok: false, error: "Invalid input.", line: 1, column: 1 };
+
+    input = cleanInput(input);
 
     const starts = Array.from(input.matchAll(/^@agent-start[ \t]*\r?$/gm));
     const ends = Array.from(input.matchAll(/^@agent-end[ \t]*\r?$/gm));
@@ -137,7 +149,7 @@ function parse(input) {
     }
 
     function fail(index, error) {
-        return { ok: false, error, ...position(index) };
+        return { ok: false, error, ...position(index), cleanedInput: input };
     }
 
     if (!starts.length) {
@@ -179,7 +191,7 @@ function parse(input) {
 
     if (after.length) modules.push({ type: "text", value: after });
 
-    return { ok: true, modules };
+    return { ok: true, modules, cleanedInput: input };
 }
 
 function run({ input, cwd, onOutput, onExit }) {
@@ -187,4 +199,5 @@ function run({ input, cwd, onOutput, onExit }) {
 }
 
 module.exports = { parse, run, stop: textProcessor.stop };
+
 

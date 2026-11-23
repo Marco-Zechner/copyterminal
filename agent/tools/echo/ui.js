@@ -1,4 +1,4 @@
-﻿window.AgentToolUI.echo = {
+window.AgentToolUI.echo = {
     render(module) {
         const element = document.createElement("div");
         element.className = "agent-module agent-text-module";
@@ -20,6 +20,7 @@
         });
 
         content.append(textarea);
+        window.LineEditor.attach(textarea);
         element.append(header, content);
 
         header.setAttribute("role", "button");

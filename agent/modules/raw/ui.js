@@ -1,4 +1,4 @@
-﻿window.AgentModuleUI = window.AgentModuleUI || {};
+window.AgentModuleUI = window.AgentModuleUI || {};
 
 window.AgentModuleUI.raw = {
     render(value, type = "unknown") {
@@ -27,6 +27,7 @@ window.AgentModuleUI.raw = {
         textarea.rows = Math.max(1, Math.min(lineCount, 20));
 
         content.append(textarea);
+        window.LineEditor.attach(textarea);
         element.append(header, content);
 
         const toggle = () => {

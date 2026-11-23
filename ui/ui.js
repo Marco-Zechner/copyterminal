@@ -1,4 +1,5 @@
-﻿const input = document.getElementById("inputText");
+const input = document.getElementById("inputText");
+document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.attach(textarea));
         const output = document.getElementById("outputText");
         const beforeOutput = document.getElementById("beforeOutput");
         const afterOutput = document.getElementById("afterOutput");
@@ -51,9 +52,10 @@
         }
 
         function setupOutputFoldout(header, textarea) {
+            const editor = window.LineEditor.getContainer(textarea);
             const toggle = () => {
-                textarea.hidden = !textarea.hidden;
-                header.setAttribute("aria-expanded", String(!textarea.hidden));
+                editor.hidden = !editor.hidden;
+                header.setAttribute("aria-expanded", String(!editor.hidden));
             };
 
             header.addEventListener("click", toggle);
@@ -78,6 +80,7 @@
 
         function appendOutput(value) {
             output.value += value;
+            window.LineEditor.refresh(output);
             updateOutputCount();
             output.scrollTop = output.scrollHeight;
         }
@@ -134,9 +137,11 @@
 
                 input.focus();
                 input.value = text;
+                window.LineEditor.refresh(input);
                 setStatus("Pasted", "success");
-            } catch {
-                setStatus("Paste failed", "error");
+            } catch (error) {
+                console.error("Paste failed:", error);
+                setStatus(`Paste failed: ${error?.message ?? error}`, "error");
             }
         });
 
@@ -151,6 +156,7 @@
 
 
             output.value = "";
+            window.LineEditor.refresh(output);
             updateOutputCount();
 
             runOutputSuffix = afterOutput.value;
@@ -210,8 +216,10 @@
 
         clearButton.addEventListener("click", () => {
             input.value = "";
+            window.LineEditor.refresh(input);
             window.AgentUI.clear();
             output.value = "";
+            window.LineEditor.refresh(output);
             updateOutputCount();
             setStatus("Input and output cleared");
         });

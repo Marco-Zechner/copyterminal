@@ -1,4 +1,4 @@
-﻿window.AgentToolUI.replace = {
+window.AgentToolUI.replace = {
     render(module) {
         const element = document.createElement("div");
         element.className = "agent-module";

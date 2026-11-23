@@ -1,4 +1,4 @@
-﻿window.AgentToolUI["overwrite-lines"] = {
+window.AgentToolUI["overwrite-lines"] = {
     render(module) {
         const element = document.createElement("div");
         element.className = "agent-module";

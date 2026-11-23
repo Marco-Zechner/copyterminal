@@ -1,4 +1,4 @@
-﻿window.AgentToolUI.write = {
+window.AgentToolUI.write = {
     render(module) {
         const element = document.createElement("div");
         element.className = "agent-module agent-text-module";

@@ -1,4 +1,4 @@
-﻿window.AgentToolUI.pwsh = {
+window.AgentToolUI.pwsh = {
     render(module) {
         const element = document.createElement("div");
         element.className = "agent-module";

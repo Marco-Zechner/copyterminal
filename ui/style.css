@@ -1,4 +1,4 @@
-﻿* { box-sizing: border-box; }
+* { box-sizing: border-box; }
 
     body {
         margin: 0;
@@ -415,3 +415,139 @@
     accent-color: #657da8;
 }
 
+
+/* Shared line-numbered editors */
+.line-editor {
+    display: flex;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid #353a44;
+    border-radius: 5px;
+    background: #111318;
+}
+.line-editor:focus-within {
+    border-color: #657da8;
+}
+.line-editor-gutter {
+    flex: 0 0 auto;
+    width: 38px;
+    padding: 12px 7px 12px 0;
+    overflow: hidden;
+    border-right: 1px solid #303540;
+    background: #191c23;
+    color: #687386;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: right;
+    white-space: pre;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: none;
+}
+.line-editor-numbers {
+    white-space: pre;
+}
+.line-editor > textarea {
+    display: block;
+    flex: 1 1 auto;
+    width: 0;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    padding: 12px;
+    border: 0;
+    border-radius: 0;
+    resize: none;
+    background: transparent;
+    color: #d8dee9;
+    outline: none;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 14px;
+    line-height: 1.5;
+    tab-size: 4;
+    overflow: auto;
+}
+.line-editor > textarea:focus {
+    border: 0;
+    outline: none;
+}
+.line-editor-output {
+    flex: 0 0 auto;
+    height: 300px;
+    min-height: 120px;
+    max-height: none;
+    resize: vertical;
+    overflow: auto;
+}
+.line-editor > textarea#outputText {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    resize: none;
+}
+.shell-input-area > .line-editor {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.line-editor.output-extra-text {
+    flex: none;
+    height: 90px;
+    min-height: 50px;
+    resize: vertical;
+    overflow: auto;
+    border: 0;
+    border-top: 1px solid #353a44;
+    border-radius: 0;
+}
+.line-editor > textarea.output-extra-text {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+    resize: none;
+}
+.line-editor.agent-module-editor {
+    flex: none;
+    height: 180px;
+    min-height: 120px;
+    resize: vertical;
+    overflow: auto;
+}
+.line-editor.agent-module-textarea:not(.agent-module-editor) {
+    flex: none;
+    min-height: 36px;
+    resize: vertical;
+    overflow: auto;
+}
+.line-editor.agent-fallback-input {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.line-editor > textarea.agent-fallback-input {
+    resize: none;
+}
+/* Search tool checkbox layout */
+.agent-tool-checkbox {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    align-self: flex-start;
+    width: fit-content;
+    gap: 7px;
+}
+.agent-tool-checkbox-input {
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    margin: 0;
+    padding: 0;
+    accent-color: #657da8;
+    cursor: pointer;
+}

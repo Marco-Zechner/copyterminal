@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
     const container = document.getElementById("agentInputArea");
     let modules = [];
 
@@ -17,9 +17,10 @@
             const textarea = document.createElement("textarea");
             textarea.className = "agent-fallback-input";
             textarea.spellcheck = false;
-            textarea.value = rawInput;
+            textarea.value = parsed.cleanedInput ?? rawInput;
             textarea.placeholder = "Invalid Agent input.";
             container.replaceChildren(textarea);
+            window.LineEditor.attach(textarea);
             modules = [{ type: "unknown", getModule: () => ({ type: "unknown", value: textarea.value }) }];
             return parsed;
         }

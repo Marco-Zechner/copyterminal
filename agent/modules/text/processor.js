@@ -41,7 +41,11 @@ function run({ input, cwd, tools, onOutput, onExit }) {
                             case "read":
                             case "delete":
                             case "tree":
+                            case "search":
                                 args = module.args;
+                                break;
+                            case "git":
+                                args = module.value;
                                 break;
                             default:
                                 args = module.value;
@@ -95,4 +99,5 @@ function stop() {
 }
 
 module.exports = { run, stop };
+
 
