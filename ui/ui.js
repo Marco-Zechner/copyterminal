@@ -104,7 +104,7 @@
                 }
 
                 input.focus();
-                input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+                input.value = text;
                 setStatus("Pasted", "success");
             } catch {
                 setStatus("Paste failed", "error");
@@ -181,6 +181,7 @@
             updateOutputCount();
             setStatus("Input and output cleared");
         });
+
 
 
 
