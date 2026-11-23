@@ -63,8 +63,12 @@ ipcMain.handle("terminal:start", (event, request) => {
         return { ok: false, error: "Unknown execution mode." };
     }
 
-    if (typeof request.input !== "string" || !request.input.trim()) {
-        return { ok: false, error: "Input is empty." };
+    if (mode === "agent") {
+        if (!Array.isArray(request.input)) return { ok: false, error: "Invalid Agent module list." };
+    } else {
+        if (typeof request.input !== "string" || !request.input.trim()) {
+            return { ok: false, error: "Input is empty." };
+        }
     }
 
     activeMode = mode;
@@ -122,4 +126,5 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
 });
+
 

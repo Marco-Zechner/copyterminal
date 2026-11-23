@@ -1,58 +1,103 @@
 ﻿const textProcessor = require("./modules/text/processor");
+const tools = {
+    echo: require("./tools/echo")
+};
 
-function getPosition(input, index) {
-    const lines = input.slice(0, index).split(/\r\n|\r|\n/);
-    return { line: lines.length, column: Array.from(lines[lines.length - 1]).length + 1 };
+function linesWithEndings(value) {
+    return value.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)?.filter(x => x.length > 0) ?? [];
 }
 
-function fail(input, index, error) {
-    return { ok: false, error, ...getPosition(input, index) };
+function makeTextModule(type, value) {
+    return { type, value };
 }
 
-function skipLineEnding(input, index) {
-    if (input.startsWith("\r\n", index)) return index + 2;
-    if (input[index] === "\r" || input[index] === "\n") return index + 1;
-    return index;
+function parseSection(value) {
+    const result = [];
+    let unknown = "";
+
+    function flushUnknown() {
+        if (unknown.length > 0) {
+            result.push(makeTextModule("unknown", unknown));
+            unknown = "";
+        }
+    }
+
+    for (const line of linesWithEndings(value)) {
+        const match = line.match(/^:([a-zA-Z][\w-]*)(?:[ \t]+(.*?))?(\r\n|\r|\n)?$/);
+        const name = match?.[1]?.toLowerCase();
+
+        if (match && Object.hasOwn(tools, name)) {
+            flushUnknown();
+
+            let args = match[2] ?? "";
+            args = args.replace(/`(["'].*["'])`$/, "$1");
+
+            result.push({ type: name, value: args, tool: name });
+        } else {
+            unknown += line;
+        }
+    }
+
+    flushUnknown();
+    return result;
 }
 
 function parse(input) {
-    if (typeof input !== "string") return { ok: false, error: "Invalid input.", line: 1, column: 1 };
+    if (typeof input !== "string") {
+        return { ok: false, error: "Invalid input.", line: 1, column: 1 };
+    }
 
     const starts = Array.from(input.matchAll(/^@agent-start[ \t]*\r?$/gm));
     const ends = Array.from(input.matchAll(/^@agent-end[ \t]*\r?$/gm));
 
-    if (starts.length === 0) {
-        if (ends.length > 0) return fail(input, ends[0].index, "@agent-end appears before @agent-start");
-        return fail(input, input.length, "Missing @agent-start marker");
+    function position(index) {
+        const parts = input.slice(0, index).split(/\r\n|\r|\n/);
+        return { line: parts.length, column: Array.from(parts.at(-1)).length + 1 };
     }
 
-    if (starts.length > 1) return fail(input, starts[1].index, "Duplicate @agent-start marker");
+    function fail(index, error) {
+        return { ok: false, error, ...position(index) };
+    }
 
-    if (ends.length === 0) return fail(input, input.length, "Missing @agent-end marker");
+    if (starts.length === 0) {
+        if (ends.length) return fail(ends[0].index, "@agent-end appears before @agent-start");
+        return fail(input.length, "Missing @agent-start marker");
+    }
 
-    if (ends.length > 1) return fail(input, ends[1].index, "Duplicate @agent-end marker");
+    if (starts.length > 1) return fail(starts[1].index, "Duplicate @agent-start marker");
+    if (ends.length === 0) return fail(input.length, "Missing @agent-end marker");
+    if (ends.length > 1) return fail(ends[1].index, "Duplicate @agent-end marker");
 
     const start = starts[0];
     const end = ends[0];
 
-    if (end.index <= start.index) {
-        return fail(input, end.index, "@agent-end appears before @agent-start");
+    if (end.index <= start.index) return fail(end.index, "@agent-end appears before @agent-start");
+
+    function skipEnding(index) {
+        if (input.startsWith("\r\n", index)) return index + 2;
+        if (input[index] === "\r" || input[index] === "\n") return index + 1;
+        return index;
     }
 
-    const contentStart = skipLineEnding(input, start.index + start[0].length);
+    const contentStart = skipEnding(start.index + start[0].length);
     const contentEnd = end.index;
-    const afterEnd = skipLineEnding(input, end.index + end[0].length);
+    const afterEnd = skipEnding(end.index + end[0].length);
 
-    return {
-        ok: true,
-        rawBefore: input.slice(0, start.index),
-        agentContent: input.slice(contentStart, contentEnd),
-        rawAfter: input.slice(afterEnd)
-    };
+    const modules = [];
+
+    const before = input.slice(0, start.index);
+    if (before.length) modules.push(makeTextModule("text", before));
+
+    modules.push(...parseSection(input.slice(contentStart, contentEnd)));
+
+    const after = input.slice(afterEnd);
+    if (after.length) modules.push(makeTextModule("text", after));
+
+    return { ok: true, modules };
 }
 
-module.exports = {
-    parse,
-    run: textProcessor.run,
-    stop: textProcessor.stop
-};
+function run({ input, onOutput, onExit }) {
+    return textProcessor.run({ input, tools, onOutput, onExit });
+}
+
+module.exports = { parse, run, stop: textProcessor.stop };

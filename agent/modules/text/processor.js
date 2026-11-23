@@ -1,29 +1,42 @@
 ﻿let activeRun = null;
 
-function run({ input, onOutput, onExit }) {
+function run({ input, tools, onOutput, onExit }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
+    if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
     const state = { stopped: false, onExit };
     activeRun = state;
 
-    // Preserve line endings so the output matches the original text.
-    const lines = input.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)?.filter(line => line.length > 0) ?? [];
-
     void (async () => {
-        for (let i = 0; i < lines.length; i++) {
-            if (activeRun !== state || state.stopped) return;
+        try {
+            for (const module of input) {
+                if (activeRun !== state || state.stopped) return;
 
-            onOutput(lines[i]);
+                if (module.type === "unknown" || module.type === "text") {
+                    onOutput(module.value);
+                } else {
+                    const tool = tools[module.type];
 
-            if (i < lines.length - 1) {
+                    if (tool) {
+                        const result = await tool.run(module.value);
+                        if (result !== undefined && result !== null) onOutput(String(result));
+                    }
+                }
+
                 await new Promise(resolve => setTimeout(resolve, 1));
             }
+
+            if (activeRun !== state) return;
+
+            activeRun = null;
+            state.onExit({ code: 0, signal: null });
+        } catch (error) {
+            if (activeRun !== state) return;
+
+            activeRun = null;
+            onOutput(`\r\n[Agent error] ${error.message}\r\n`);
+            state.onExit({ code: 1, signal: null });
         }
-
-        if (activeRun !== state) return;
-
-        activeRun = null;
-        state.onExit({ code: 0, signal: null });
     })();
 
     return { ok: true };
@@ -35,7 +48,6 @@ function stop() {
     const state = activeRun;
     activeRun = null;
     state.stopped = true;
-
     state.onExit({ code: null, signal: "stopped" });
 
     return { ok: true };

@@ -6,43 +6,41 @@
         const empty = document.createElement("div");
         empty.className = "agent-empty";
         empty.textContent = "Paste text containing @agent-start and @agent-end.";
-
         container.replaceChildren(empty);
         modules = [];
-    }
-
-    function showFallback(value) {
-        const textarea = document.createElement("textarea");
-        textarea.className = "agent-fallback-input";
-        textarea.spellcheck = false;
-        textarea.placeholder = "Invalid Agent input. Correct the text or paste again.";
-        textarea.value = value;
-
-        container.replaceChildren(textarea);
-        modules = [{ getValue: () => textarea.value }];
     }
 
     async function paste(rawInput) {
         const parsed = await window.copyTerminal.parseAgentInput(rawInput);
 
         if (!parsed.ok) {
-            showFallback(rawInput);
+            const textarea = document.createElement("textarea");
+            textarea.className = "agent-fallback-input";
+            textarea.spellcheck = false;
+            textarea.value = rawInput;
+            textarea.placeholder = "Invalid Agent input.";
+            container.replaceChildren(textarea);
+            modules = [{ type: "unknown", getValue: () => textarea.value }];
             return parsed;
         }
 
         const elements = [];
         const nextModules = [];
 
-        if (parsed.rawBefore.length > 0) {
-            elements.push(window.AgentModuleUI.raw.render(parsed.rawBefore, "unknown").element);
-        }
+        for (const module of parsed.modules) {
+            let rendered;
 
-        const textModule = window.AgentModuleUI.text.render(parsed.agentContent, "text");
-        elements.push(textModule.element);
-        nextModules.push(textModule);
+            if (module.type === "unknown") {
+                rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
+            } else {
+                rendered = window.AgentModuleUI.text.render(module.value, module.type);
+            }
 
-        if (parsed.rawAfter.length > 0) {
-            elements.push(window.AgentModuleUI.raw.render(parsed.rawAfter, "unknown").element);
+            elements.push(rendered.element);
+            nextModules.push({
+                type: module.type,
+                getValue: rendered.getValue
+            });
         }
 
         container.replaceChildren(...elements);
@@ -52,7 +50,10 @@
     }
 
     function getInput() {
-        return modules.map(module => module.getValue()).join("\n");
+        return modules.map(module => ({
+            type: module.type,
+            value: module.getValue()
+        }));
     }
 
     function clear() {
@@ -60,6 +61,5 @@
     }
 
     showEmpty();
-
     window.AgentUI = { paste, getInput, clear };
 })();
