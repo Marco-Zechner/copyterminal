@@ -1,40 +1,83 @@
 ﻿const textProcessor = require("./modules/text/processor");
+
 const tools = {
-    echo: require("./tools/echo")
+    echo: require("./tools/echo"),
+    write: require("./tools/write"),
+    read: require("./tools/read"),
+    delete: require("./tools/delete")
 };
 
-function linesWithEndings(value) {
-    return value.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)?.filter(x => x.length > 0) ?? [];
+function parseArgs(raw) {
+    const result = {};
+    const regex = /([\w-]+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g;
+    let match;
+
+    while ((match = regex.exec(raw)) !== null) {
+        result[match[1]] = match[2] ?? match[3] ?? match[4];
+    }
+
+    return result;
 }
 
-function makeTextModule(type, value) {
-    return { type, value };
+function getToolHeader(line) {
+    const match = line.match(/^:([a-zA-Z][\w-]*)(?:[ \t]+`([^`]*)`)?[ \t]*$/);
+    if (!match || !Object.hasOwn(tools, match[1].toLowerCase())) return null;
+
+    return { type: match[1].toLowerCase(), rawArgs: match[2] ?? "" };
+}
+
+function stripCodeFence(content) {
+    const match = content.match(/^(?:[ \t]*\r?\n)*[ \t]*```[^\r\n]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*(?:\r?\n)?$/);
+
+    return match ? match[1] : content;
 }
 
 function parseSection(value) {
+    const lines = value.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g)?.filter(x => x.length > 0) ?? [];
     const result = [];
     let unknown = "";
 
     function flushUnknown() {
-        if (unknown.length > 0) {
-            result.push(makeTextModule("unknown", unknown));
+        if (unknown.length) {
+            result.push({ type: "unknown", value: unknown });
             unknown = "";
         }
     }
 
-    for (const line of linesWithEndings(value)) {
-        const match = line.match(/^:([a-zA-Z][\w-]*)(?:[ \t]+(.*?))?(\r\n|\r|\n)?$/);
-        const name = match?.[1]?.toLowerCase();
+    for (let i = 0; i < lines.length;) {
+        const line = lines[i].replace(/(?:\r\n|\r|\n)$/, "");
+        const header = getToolHeader(line);
 
-        if (match && Object.hasOwn(tools, name)) {
-            flushUnknown();
+        if (!header) {
+            unknown += lines[i++];
+            continue;
+        }
 
-            let args = match[2] ?? "";
-            args = args.replace(/`(["'].*["'])`$/, "$1");
+        flushUnknown();
+        i++;
 
-            result.push({ type: name, value: args, tool: name });
+        if (header.type === "write") {
+            let content = "";
+
+            while (i < lines.length) {
+                const nextLine = lines[i].replace(/(?:\r\n|\r|\n)$/, "");
+                if (getToolHeader(nextLine)) break;
+                content += lines[i++];
+            }
+
+            result.push({
+                type: "write",
+                args: parseArgs(header.rawArgs),
+                value: stripCodeFence(content)
+            });
         } else {
-            unknown += line;
+            const args = parseArgs(header.rawArgs);
+
+            result.push({
+                type: header.type,
+                args,
+                value: header.type === "echo" ? header.rawArgs : header.rawArgs
+            });
         }
     }
 
@@ -59,13 +102,13 @@ function parse(input) {
         return { ok: false, error, ...position(index) };
     }
 
-    if (starts.length === 0) {
+    if (!starts.length) {
         if (ends.length) return fail(ends[0].index, "@agent-end appears before @agent-start");
         return fail(input.length, "Missing @agent-start marker");
     }
 
     if (starts.length > 1) return fail(starts[1].index, "Duplicate @agent-start marker");
-    if (ends.length === 0) return fail(input.length, "Missing @agent-end marker");
+    if (!ends.length) return fail(input.length, "Missing @agent-end marker");
     if (ends.length > 1) return fail(ends[1].index, "Duplicate @agent-end marker");
 
     const start = starts[0];
@@ -80,24 +123,23 @@ function parse(input) {
     }
 
     const contentStart = skipEnding(start.index + start[0].length);
-    const contentEnd = end.index;
     const afterEnd = skipEnding(end.index + end[0].length);
 
     const modules = [];
-
     const before = input.slice(0, start.index);
-    if (before.length) modules.push(makeTextModule("text", before));
-
-    modules.push(...parseSection(input.slice(contentStart, contentEnd)));
-
+    const inside = input.slice(contentStart, end.index);
     const after = input.slice(afterEnd);
-    if (after.length) modules.push(makeTextModule("text", after));
+
+    if (before.length) modules.push({ type: "text", value: before });
+    modules.push(...parseSection(inside));
+    if (after.length) modules.push({ type: "text", value: after });
 
     return { ok: true, modules };
 }
 
-function run({ input, onOutput, onExit }) {
-    return textProcessor.run({ input, tools, onOutput, onExit });
+function run({ input, cwd, onOutput, onExit }) {
+    return textProcessor.run({ input, cwd, tools, onOutput, onExit });
 }
 
 module.exports = { parse, run, stop: textProcessor.stop };
+

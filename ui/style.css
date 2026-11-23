@@ -379,3 +379,24 @@
 
 
 
+
+.agent-tool-path {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    margin-bottom: 9px;
+    padding: 5px 9px;
+    border: 1px solid #353a44;
+    border-radius: 4px;
+    background: #111318;
+    color: #d8dee9;
+    font-family: Consolas, monospace;
+    font-size: 13px;
+    outline: none;
+}
+
+.agent-tool-path:focus {
+    border-color: #657da8;
+}
+

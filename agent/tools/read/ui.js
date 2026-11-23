@@ -1,0 +1,52 @@
+﻿window.AgentToolUI.read = {
+    render(module) {
+        const element = document.createElement("div");
+        element.className = "agent-module agent-text-module";
+
+        const header = document.createElement("div");
+        header.className = "agent-module-header";
+        header.textContent = "--- read ---";
+
+        const content = document.createElement("div");
+        content.className = "agent-module-content";
+
+        const pathInput = document.createElement("input");
+        pathInput.className = "agent-tool-path";
+        pathInput.value = module.args.path ?? "";
+        pathInput.placeholder = "File path...";
+
+        const startInput = document.createElement("input");
+        startInput.className = "agent-tool-path";
+        startInput.type = "number";
+        startInput.min = "0";
+        startInput.value = module.args.start ?? "0";
+        startInput.placeholder = "Start line";
+
+        const linesInput = document.createElement("input");
+        linesInput.className = "agent-tool-path";
+        linesInput.type = "number";
+        linesInput.min = "0";
+        linesInput.value = module.args.lines ?? "";
+        linesInput.placeholder = "Lines (optional)";
+
+        content.append(
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Path" }),
+            pathInput,
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Start (0-based)" }),
+            startInput,
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Lines (optional)" }),
+            linesInput
+        );
+
+        element.append(header, content);
+
+        return {
+            element,
+            getModule: () => {
+                const args = { path: pathInput.value, start: startInput.value };
+                if (linesInput.value !== "") args.lines = linesInput.value;
+                return { type: "read", args, value: "" };
+            }
+        };
+    }
+};

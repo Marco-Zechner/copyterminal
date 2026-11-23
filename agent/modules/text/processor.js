@@ -1,6 +1,6 @@
 ﻿let activeRun = null;
 
-function run({ input, tools, onOutput, onExit }) {
+function run({ input, cwd, tools, onOutput, onExit }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
@@ -18,7 +18,14 @@ function run({ input, tools, onOutput, onExit }) {
                     const tool = tools[module.type];
 
                     if (tool) {
-                        const result = await tool.run(module.value);
+                        const args = module.type === "write"
+                            ? { ...module.args, content: module.value }
+                            : module.type === "read" || module.type === "delete"
+                                ? module.args
+                                : module.value;
+
+                        const result = await tool.run(args, { cwd });
+
                         if (result !== undefined && result !== null) onOutput(String(result));
                     }
                 }

@@ -20,7 +20,7 @@
             textarea.value = rawInput;
             textarea.placeholder = "Invalid Agent input.";
             container.replaceChildren(textarea);
-            modules = [{ type: "unknown", getValue: () => textarea.value }];
+            modules = [{ type: "unknown", getModule: () => ({ type: "unknown", value: textarea.value }) }];
             return parsed;
         }
 
@@ -32,15 +32,23 @@
 
             if (module.type === "unknown") {
                 rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
-            } else {
+                nextModules.push({ getModule: () => ({ type: "unknown", value: rendered.getValue() }) });
+            } else if (module.type === "text") {
                 rendered = window.AgentModuleUI.text.render(module.value, module.type);
+                nextModules.push({ getModule: () => ({ type: "text", value: rendered.getValue() }) });
+            } else {
+                const toolUI = window.AgentToolUI[module.type];
+
+                if (!toolUI) {
+                    rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
+                    nextModules.push({ getModule: () => ({ type: "unknown", value: rendered.getValue() }) });
+                } else {
+                    rendered = toolUI.render(module);
+                    nextModules.push(rendered);
+                }
             }
 
             elements.push(rendered.element);
-            nextModules.push({
-                type: module.type,
-                getValue: rendered.getValue
-            });
         }
 
         container.replaceChildren(...elements);
@@ -50,10 +58,7 @@
     }
 
     function getInput() {
-        return modules.map(module => ({
-            type: module.type,
-            value: module.getValue()
-        }));
+        return modules.map(module => module.getModule());
     }
 
     function clear() {
