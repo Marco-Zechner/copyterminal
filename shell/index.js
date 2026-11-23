@@ -1,4 +1,5 @@
-﻿const { spawn, execFile } = require("node:child_process");
+const { spawn, execFile } = require("node:child_process");
+const { StringDecoder } = require("node:string_decoder");
 const fs = require("node:fs");
 const { createPowerShellRun } = require("./powershell");
 
@@ -49,17 +50,33 @@ function run({ input, cwd, onOutput, onExit }) {
     child = childProcess;
     exitCallback = onExit;
 
-    childProcess.stdout.on("data", chunk => onOutput(chunk.toString("utf8")));
-    childProcess.stderr.on("data", chunk => onOutput(chunk.toString("utf8")));
+    const stdoutDecoder = new StringDecoder("utf8");
+    const stderrDecoder = new StringDecoder("utf8");
 
-    childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`));
+    childProcess.stdout.on("data", chunk => {
+        const text = stdoutDecoder.write(chunk);
+        if (text) onOutput(text, { stream: "processed" });
+    });
+
+    childProcess.stderr.on("data", chunk => {
+        const text = stderrDecoder.write(chunk);
+        if (text) onOutput(text, { stream: "raw" });
+    });
+
+    childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent" }));
     childProcess.on("close", (code, signal) => {
+        const stdoutTail = stdoutDecoder.end();
+        const stderrTail = stderrDecoder.end();
+
+        if (stdoutTail) onOutput(stdoutTail, { stream: "processed" });
+        if (stderrTail) onOutput(stderrTail, { stream: "raw" });
+
         powerShellRun.cleanup();
         finish(childProcess, { code, signal });
     });
 
     childProcess.stdin.on("error", error => {
-        if (error.code !== "EPIPE") onOutput(`\r\n[Input error] ${error.message}\r\n`);
+        if (error.code !== "EPIPE") onOutput(`\r\n[Input error] ${error.message}\r\n`, { stream: "agent" });
     });
 
     childProcess.stdin.end();

@@ -551,3 +551,217 @@
     accent-color: #657da8;
     cursor: pointer;
 }
+/* In-memory run history */
+.history-panel {
+    flex: 0 0 155px;
+    min-height: 110px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #353a44;
+    border-radius: 5px;
+    overflow: hidden;
+    background: #15181e;
+}
+
+.history-panel-heading {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-bottom: 1px solid #303540;
+    color: #aebbd0;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.history-panel-subtitle {
+    color: #737b89;
+    font-size: 10px;
+    font-weight: 400;
+}
+
+.history-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 5px;
+}
+
+.history-empty {
+    padding: 7px;
+    color: #737b89;
+    font-size: 11px;
+    text-align: center;
+}
+
+.history-entry {
+    margin-bottom: 4px;
+    border: 1px solid #303540;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.history-entry-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px;
+    background: #1c2028;
+}
+
+.history-toggle {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    border: 0;
+    background: transparent;
+    color: #c4ccda;
+    text-align: left;
+    text-overflow: ellipsis;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+}
+
+.history-toggle:hover {
+    background: #292e38;
+}
+
+.history-load {
+    flex: none;
+    padding: 4px 11px;
+    background: #303b4d;
+    border-color: #46566e;
+    font-size: 11px;
+}
+
+.history-load:hover:not(:disabled) {
+    background: #40516b;
+}
+
+.history-details {
+    padding: 7px 9px;
+    border-top: 1px solid #303540;
+}
+
+.history-section-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.history-section-row {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    min-width: 0;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+}
+
+.history-section-icon {
+    flex: 0 0 14px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.history-section-title {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: #c4ccda;
+}
+
+.history-section-stats {
+    flex: none;
+    color: #737b89;
+    font-size: 10px;
+}
+
+.history-section-children {
+    margin: 3px 0 4px 17px;
+    padding-left: 8px;
+    border-left: 1px solid #424752;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.history-section-error {
+    margin: 2px 0 5px 22px;
+    color: #e17b7b;
+    font-size: 10px;
+    overflow-wrap: anywhere;
+}
+
+.history-section-row.status-done .history-section-icon { color: #79c99b; }
+.history-section-row.status-failed .history-section-icon { color: #e17b7b; }
+.history-section-row.status-running .history-section-icon { color: #76a9ed; }
+.history-section-row.status-pending .history-section-icon { color: #687386; }
+
+.history-summary {
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px solid #303540;
+    color: #9299a6;
+    font-family: Consolas, monospace;
+    font-size: 10px;
+    text-align: right;
+}
+/* Two-column output workspace */
+.output-workspace {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 32%);
+    gap: 10px;
+    overflow: hidden;
+}
+
+.output-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    gap: 10px;
+}
+
+.output-main > .output-extra {
+    flex: 0 0 auto;
+}
+
+.output-main > .line-editor-output {
+    flex: 1 1 auto;
+    width: 100%;
+    height: auto;
+    min-height: 120px;
+    max-height: none;
+    resize: none;
+}
+
+.output-workspace > .history-panel {
+    flex: 1 1 auto;
+    width: auto;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+}
+
+@media (max-width: 800px) {
+    .output-workspace {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(180px, 1fr) minmax(120px, 30%);
+        overflow-y: auto;
+    }
+
+    .output-workspace > .history-panel {
+        min-height: 120px;
+    }
+}
+
+/* Interrupted sections (manual stop or timeout) */
+.history-section-row.status-interrupted .history-section-icon,
+.history-section-row.status-interrupted .history-section-title {
+    color: #b58ae8;
+}

@@ -10,6 +10,38 @@
         modules = [];
     }
 
+    function renderModules(sourceModules) {
+        const elements = [];
+        const nextModules = [];
+
+        for (const module of sourceModules) {
+            let rendered;
+
+            if (module.type === "unknown") {
+                rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
+                nextModules.push({ getModule: () => ({ type: "unknown", value: rendered.getValue() }) });
+            } else if (module.type === "text") {
+                rendered = window.AgentModuleUI.text.render(module.value, module.type);
+                nextModules.push({ getModule: () => ({ type: "text", value: rendered.getValue() }) });
+            } else {
+                const toolUI = window.AgentToolUI[module.type];
+
+                if (!toolUI) {
+                    rendered = window.AgentModuleUI.raw.render(module.value ?? "", "unknown");
+                    nextModules.push({ getModule: () => ({ type: "unknown", value: rendered.getValue() }) });
+                } else {
+                    rendered = toolUI.render(module);
+                    nextModules.push(rendered);
+                }
+            }
+
+            elements.push(rendered.element);
+        }
+
+        container.replaceChildren(...elements);
+        modules = nextModules;
+    }
+
     async function paste(rawInput) {
         const parsed = await window.copyTerminal.parseAgentInput(rawInput);
 
@@ -25,37 +57,12 @@
             return parsed;
         }
 
-        const elements = [];
-        const nextModules = [];
-
-        for (const module of parsed.modules) {
-            let rendered;
-
-            if (module.type === "unknown") {
-                rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
-                nextModules.push({ getModule: () => ({ type: "unknown", value: rendered.getValue() }) });
-            } else if (module.type === "text") {
-                rendered = window.AgentModuleUI.text.render(module.value, module.type);
-                nextModules.push({ getModule: () => ({ type: "text", value: rendered.getValue() }) });
-            } else {
-                const toolUI = window.AgentToolUI[module.type];
-
-                if (!toolUI) {
-                    rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
-                    nextModules.push({ getModule: () => ({ type: "unknown", value: rendered.getValue() }) });
-                } else {
-                    rendered = toolUI.render(module);
-                    nextModules.push(rendered);
-                }
-            }
-
-            elements.push(rendered.element);
-        }
-
-        container.replaceChildren(...elements);
-        modules = nextModules;
-
+        renderModules(parsed.modules);
         return { ok: true };
+    }
+
+    function loadModules(sourceModules) {
+        renderModules(Array.isArray(sourceModules) ? sourceModules : []);
     }
 
     function getInput() {
@@ -67,5 +74,5 @@
     }
 
     showEmpty();
-    window.AgentUI = { paste, getInput, clear };
+    window.AgentUI = { paste, getInput, clear, loadModules };
 })();

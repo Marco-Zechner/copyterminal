@@ -82,9 +82,9 @@ ipcMain.handle("terminal:start", (event, request) => {
             cwd: request.cwd,
             appVersion: app.getVersion(),
             appStartedAt: APP_STARTED_AT,
-            onOutput: value => {
+            onOutput: (value, metadata = {}) => {
                 if (activeMode === mode && activeSender && !activeSender.isDestroyed()) {
-                    activeSender.send("terminal:output", value);
+                    activeSender.send("terminal:output", { ...metadata, text: String(value ?? ""), stream: metadata?.stream ?? "agent" });
                 }
             },
             onExit: result => finish(mode, result)

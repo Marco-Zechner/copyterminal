@@ -10,7 +10,8 @@ const tools = {
     pwsh: require("./tools/pwsh"),
     tree: require("./tools/tree"),
     git: require("./tools/git"),
-    search: require("./tools/search")
+    search: require("./tools/search"),
+    section: require("./tools/section")
 };
 
 function parseArgs(raw) {
@@ -95,6 +96,10 @@ function parseSection(value, baseIndex = 0) {
         i++;
 
         const args = parseArgs(header.rawArgs);
+
+        if (header.type === "section" && !args.title && !args.name) {
+            args.title = header.rawArgs.trim().replace(/^(['"])(.*)\1$/, "$2");
+        }
 
         if (header.type === "write") {
             const block = parseFence(lines, i, baseIndex + toolOffset);

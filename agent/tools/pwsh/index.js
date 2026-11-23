@@ -1,4 +1,5 @@
-﻿const { spawn, execFile } = require("node:child_process");
+const { spawn, execFile } = require("node:child_process");
+const { StringDecoder } = require("node:string_decoder");
 const { toolCall } = require("../file-utils");
 const { createPowerShellRun } = require("../../../shell/powershell");
 
@@ -30,8 +31,18 @@ function run(args, context) {
     child = current;
 
     return new Promise((resolve, reject) => {
-        current.stdout.on("data", chunk => context.onOutput(chunk.toString("utf8")));
-        current.stderr.on("data", chunk => context.onOutput(chunk.toString("utf8")));
+        const stdoutDecoder = new StringDecoder("utf8");
+        const stderrDecoder = new StringDecoder("utf8");
+
+        current.stdout.on("data", chunk => {
+            const text = stdoutDecoder.write(chunk);
+            if (text) context.onOutput(text, { stream: "processed" });
+        });
+
+        current.stderr.on("data", chunk => {
+            const text = stderrDecoder.write(chunk);
+            if (text) context.onOutput(text, { stream: "raw" });
+        });
 
         current.on("error", error => {
             if (child === current) child = null;
@@ -39,6 +50,12 @@ function run(args, context) {
         });
 
         current.on("close", (code, signal) => {
+            const stdoutTail = stdoutDecoder.end();
+            const stderrTail = stderrDecoder.end();
+
+            if (stdoutTail) context.onOutput(stdoutTail, { stream: "processed" });
+            if (stderrTail) context.onOutput(stderrTail, { stream: "raw" });
+
             if (child === current) child = null;
             powerShellRun.cleanup();
             context.onOutput(`[pwsh exit ${code ?? signal ?? "unknown"}]\r\n`);

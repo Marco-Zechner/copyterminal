@@ -53,28 +53,43 @@
                 <h2>Output</h2>
 
                 <div class="output-heading-right">
+                    <div class="mode-toggle" role="group" aria-label="Output view"><button id="processedOutputMode" class="selected" aria-pressed="true">Processed</button><button id="rawOutputMode" aria-pressed="false">Raw</button></div>
                     <div class="actions">
                         <button id="copyButton">Copy</button>
-                        <button id="clearButton">Clear</button>
+                        <button id="clearButton" class="danger">Clear</button>
                     </div>
                     <div id="outputCount">0 chars · 0 lines</div>
                 </div>
             </div>
 
-            <div class="output-extra">
+            <div class="output-workspace">
+    <div class="output-main">
+        <div class="output-extra">
     <div class="output-extra-header" id="beforeOutputToggle" role="button" tabindex="0" aria-expanded="false">
         Before output
     </div>
     <textarea id="beforeOutput" class="output-extra-text" spellcheck="false" placeholder="Text added before every output..." hidden></textarea>
 </div>
 
-<textarea id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
+        <textarea id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
 
-<div class="output-extra">
+        <div class="output-extra">
     <div class="output-extra-header" id="afterOutputToggle" role="button" tabindex="0" aria-expanded="false">
         After output
     </div>
     <textarea id="afterOutput" class="output-extra-text" spellcheck="false" placeholder="Text added after every output..." hidden></textarea>
+</div>
+    </div>
+
+    <div id="historyPanel" class="history-panel">
+    <div class="history-panel-heading">
+        <span>History</span>
+        <span class="history-panel-subtitle">Last 5 runs · memory only</span>
+    </div>
+    <div id="historyList" class="history-list">
+        <div class="history-empty">No runs yet.</div>
+    </div>
+</div>
 </div>
         </section>
     </main>
@@ -83,6 +98,7 @@
 <script src="../agent/modules/raw/ui.js"></script>
 <script src="../agent/modules/text/ui.js"></script>
 <script src="../agent/tools/ui.js"></script>
+<script src="../agent/tools/section/ui.js"></script>
 <script src="../agent/tools/echo/ui.js"></script>
 <script src="../agent/tools/write/ui.js"></script>
 <script src="../agent/tools/read/ui.js"></script>
@@ -94,6 +110,7 @@
 <script src="../agent/tools/git/ui.js"></script>
 <script src="../agent/tools/search/ui.js"></script>
 <script src="../agent/ui.js"></script>
+<script src="history.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

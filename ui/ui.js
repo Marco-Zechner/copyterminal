@@ -15,11 +15,16 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
         const shellModeButton = document.getElementById("shellMode");
         const agentModeButton = document.getElementById("agentMode");
         const outputCount = document.getElementById("outputCount");
+        const processedOutputModeButton = document.getElementById("processedOutputMode");
+        const rawOutputModeButton = document.getElementById("rawOutputMode");
         const status = document.getElementById("status");
         const appInfoPromise = copyTerminal.getAppInfo().catch(() => ({ version: "unknown", startedAt: "unknown" }));
 
         let mode = "shell";
         let stopRequested = false;
+        let outputView = "processed";
+        let rawOutput = "";
+        let processedOutput = "";
 
         function setStatus(message, state = "") {
             status.textContent = message;
@@ -102,21 +107,77 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
             outputCount.textContent = `${chars.toLocaleString()} chars · ${lines.toLocaleString()} lines`;
         }
 
-        function appendOutput(value) {
-            output.value += value;
+        function renderOutput() {
+            output.value = outputView === "raw" ? rawOutput : processedOutput;
             window.LineEditor.refresh(output);
             updateOutputCount();
             output.scrollTop = output.scrollHeight;
         }
 
+        function appendOutput(value, stream = "ui") {
+            const text = String(value ?? "");
+            if (!text) return;
+
+            window.RunHistory.appendOutput(text, stream);
+
+            if (stream === "raw" || stream === "agent") rawOutput += text;
+            if (stream !== "raw") processedOutput += text;
+
+            const visible = outputView === "raw"
+                ? (stream === "raw" || stream === "agent")
+                : stream !== "raw";
+
+            if (!visible) return;
+
+            output.value += text;
+            window.LineEditor.refresh(output);
+            updateOutputCount();
+            output.scrollTop = output.scrollHeight;
+        }
+
+        function setOutputView(view) {
+            outputView = view;
+            window.RunHistory.setOutputView(view);
+            processedOutputModeButton.classList.toggle("selected", view === "processed");
+            rawOutputModeButton.classList.toggle("selected", view === "raw");
+            processedOutputModeButton.setAttribute("aria-pressed", String(view === "processed"));
+            rawOutputModeButton.setAttribute("aria-pressed", String(view === "raw"));
+            renderOutput();
+        }
+
+        window.RunHistory.init(entry => {
+            setMode(entry.mode);
+
+            if (entry.mode === "agent") {
+                window.AgentUI.loadModules(entry.input);
+            } else {
+                input.value = String(entry.input ?? "");
+                window.LineEditor.refresh(input);
+            }
+
+            rawOutput = entry.rawOutput ?? "";
+            processedOutput = entry.processedOutput ?? "";
+            setOutputView(entry.outputView ?? "processed");
+            setStatus(`Loaded ${entry.mode} history`, "success");
+        });
+
         copyTerminal.onOutput(value => {
-            if (shellRun) shellRun.outputChars += String(value ?? "").length;
-            appendOutput(value);
+            if (typeof value !== "string" && value?.event) {
+                window.RunHistory.handleEvent(value);
+                return;
+            }
+
+            const text = typeof value === "string" ? value : String(value?.text ?? "");
+            const stream = typeof value === "string" ? "agent" : value?.stream ?? "agent";
+
+            if (shellRun && stream !== "raw") shellRun.outputChars += text.length;
+            appendOutput(text, stream);
         });
 
         copyTerminal.onExit(({ code, signal }) => {
             finishShellRun({ code, signal });
             finishRunOutput();
+            window.RunHistory.finish({ code, signal: stopRequested ? "stopped" : signal });
             setRunning(false);
 
             if (stopRequested) {
@@ -132,6 +193,8 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
 
         shellModeButton.addEventListener("click", () => setMode("shell"));
         agentModeButton.addEventListener("click", () => setMode("agent"));
+        processedOutputModeButton.addEventListener("click", () => setOutputView("processed"));
+        rawOutputModeButton.addEventListener("click", () => setOutputView("raw"));
 
         browseButton.addEventListener("click", async () => {
             try {
@@ -183,9 +246,11 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
             }
 
 
-            output.value = "";
-            window.LineEditor.refresh(output);
-            updateOutputCount();
+            rawOutput = "";
+            processedOutput = "";
+            renderOutput();
+
+            window.RunHistory.start({ mode, input: script, outputView });
 
             const appInfo = await appInfoPromise;
 
@@ -222,6 +287,7 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
                     appendOutput(`[Error] ${result.error}\r\n`);
                     finishShellRun({ code: null, signal: "start-failed" });
                     finishRunOutput();
+                    window.RunHistory.finish({ code: null, signal: "start-failed" });
                     setRunning(false);
                     setStatus("Ready", "error");
                 }
@@ -229,6 +295,7 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
                     appendOutput(`[Error] ${error.message}\r\n`);
                     finishShellRun({ code: null, signal: "start-error" });
                     finishRunOutput();
+                    window.RunHistory.finish({ code: null, signal: "start-error" });
                     setRunning(false);
                     setStatus("Failed", "error");
             }
@@ -269,9 +336,9 @@ document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.atta
             input.value = "";
             window.LineEditor.refresh(input);
             window.AgentUI.clear();
-            output.value = "";
-            window.LineEditor.refresh(output);
-            updateOutputCount();
+            rawOutput = "";
+            processedOutput = "";
+            renderOutput();
             setStatus("Input and output cleared");
         });
 

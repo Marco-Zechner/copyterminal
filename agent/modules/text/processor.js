@@ -20,18 +20,27 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         outputChars: 0
     };
 
-    const state = { stopped: false, onExit, activeTool: null, finished: false, finish: null };
+    const state = { stopped: false, onExit, activeTool: null, finished: false, finish: null, sectionCount: 0, activeSectionId: null, activeSectionFailed: false };
 
-    function emit(value, countAsOutput = true) {
+    function emit(value, countAsOutput = true, metadata = { stream: "agent" }) {
         const text = String(value ?? "");
-        if (!text) return;
+        if (!text && !metadata?.event) return;
 
-        if (countAsOutput) stats.outputChars += text.length;
-        onOutput(text);
+        if (text && countAsOutput && metadata?.stream !== "raw") stats.outputChars += text.length;
+        onOutput(text, metadata);
+    }
+
+    function closeSection(status) {
+        if (!state.activeSectionId) return;
+
+        emit("", false, { stream: "ui", event: "section-end", sectionId: state.activeSectionId, status });
+        state.activeSectionId = null;
+        state.activeSectionFailed = false;
     }
 
     function finish(code, signal, error = null) {
         if (state.finished) return;
+        if (state.activeSectionId) closeSection(error || state.activeSectionFailed || signal === "stopped" ? "failed" : "done");
         state.finished = true;
 
         if (error) {
@@ -57,7 +66,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
             `Finished: ${new Date(finishedAt).toLocaleString()}`,
             "========== END RUN ==========",
             ""
-        ].join("\r\n"), false);
+        ].join("\r\n"), false, { stream: "ui" });
 
         if (activeRun === state) activeRun = null;
         state.onExit({ code, signal });
@@ -116,6 +125,12 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                         case "pwsh":
                             args = { script: module.value };
                             break;
+                        case "section":
+                            closeSection(state.activeSectionFailed ? "failed" : "done");
+                            state.activeSectionId = `agent-section-${++state.sectionCount}`;
+                            state.activeSectionFailed = false;
+                            args = { ...module.args, sectionId: state.activeSectionId };
+                            break;
                         case "read":
                         case "delete":
                         case "tree":
@@ -133,7 +148,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     const result = await tool.run(args, {
                         cwd,
                         validCodeBlock: module.validCodeBlock,
-                        onOutput: value => emit(value)
+                        onOutput: (value, metadata) => emit(value, true, metadata)
                     });
 
                     state.activeTool = null;
@@ -147,6 +162,12 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             stats.returnedToolCalls++;
                         } else {
                             stats.failedToolCalls++;
+
+                            if (state.activeSectionId) {
+                                state.activeSectionFailed = true;
+                                emit("", false, { stream: "ui", event: "section-failed", sectionId: state.activeSectionId, error: result.error ?? "Tool failed" });
+                            }
+
                             if (result.error) emit(`[Tool error] ${result.error}\r\n`);
                         }
                     } else {
