@@ -1,0 +1,75 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CopyTerminal</title>
+
+<link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <header>
+        <div class="brand">CopyTerminal</div>
+
+        <div class="root-picker">
+            <label for="rootFolder">ROOT</label>
+            <input id="rootFolder" type="text" placeholder="Default: C:\Users\marco" spellcheck="false">
+            <button id="browseButton">Browse</button>
+        </div>
+
+        <div id="status" role="status" aria-live="polite">Ready</div>
+    </header>
+
+    <main>
+        <section>
+            <div class="panel-heading">
+                <div class="heading-left">
+                    <h2>Input</h2>
+                    <div class="mode-toggle" role="group" aria-label="Execution mode">
+                        <button id="shellMode" class="selected" aria-pressed="true">Shell</button>
+                        <button id="agentMode" aria-pressed="false">Agent</button>
+                    </div>
+                </div>
+
+                <div class="actions">
+                    <button id="pasteButton">Paste</button>
+                    <button id="runButton" class="primary">Run</button>
+                    <button id="stopButton" class="danger" disabled>Stop</button>
+                </div>
+            </div>
+
+            <div id="shellInputArea" class="shell-input-area">
+    <textarea id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
+</div>
+
+<div id="agentInputArea" class="agent-input-list" hidden>
+    <div class="agent-empty">Paste text containing @agent-start and @agent-end.</div>
+</div>
+        </section>
+
+        <section>
+            <div class="panel-heading">
+                <h2>Output</h2>
+
+                <div class="output-heading-right">
+                    <div class="actions">
+                        <button id="copyButton">Copy</button>
+                        <button id="clearButton">Clear</button>
+                    </div>
+                    <div id="outputCount">0 chars · 0 lines</div>
+                </div>
+            </div>
+
+            <textarea id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
+        </section>
+    </main>
+
+    <script src="../agent/modules/raw/ui.js"></script>
+<script src="../agent/modules/text/ui.js"></script>
+<script src="../agent/ui.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
+
+

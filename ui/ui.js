@@ -1,0 +1,182 @@
+﻿const input = document.getElementById("inputText");
+        const output = document.getElementById("outputText");
+        const rootFolder = document.getElementById("rootFolder");
+        const runButton = document.getElementById("runButton");
+        const stopButton = document.getElementById("stopButton");
+        const pasteButton = document.getElementById("pasteButton");
+        const copyButton = document.getElementById("copyButton");
+        const clearButton = document.getElementById("clearButton");
+        const browseButton = document.getElementById("browseButton");
+        const shellModeButton = document.getElementById("shellMode");
+        const agentModeButton = document.getElementById("agentMode");
+        const outputCount = document.getElementById("outputCount");
+        const status = document.getElementById("status");
+
+        let mode = "shell";
+        let stopRequested = false;
+
+        function setStatus(message, state = "") {
+            status.textContent = message;
+            status.dataset.state = state;
+        }
+
+        let isRunning = false;
+
+        function setRunning(running) {
+            isRunning = running;
+            runButton.disabled = running;
+            stopButton.disabled = !running;
+        }
+
+        function setMode(newMode) {
+            mode = newMode;
+
+            shellModeButton.classList.toggle("selected", mode === "shell");
+            agentModeButton.classList.toggle("selected", mode === "agent");
+
+            shellModeButton.setAttribute("aria-pressed", mode === "shell");
+            agentModeButton.setAttribute("aria-pressed", mode === "agent");
+            document.getElementById("shellInputArea").hidden = mode !== "shell";
+            document.getElementById("agentInputArea").hidden = mode !== "agent";
+        }
+
+        function updateOutputCount() {
+            const value = output.value;
+            const chars = value.length;
+            const lines = value.length ? value.split(/\r\n|\r|\n/).length : 0;
+
+            outputCount.textContent = `${chars.toLocaleString()} chars · ${lines.toLocaleString()} lines`;
+        }
+
+        function appendOutput(value) {
+            output.value += value;
+            updateOutputCount();
+            output.scrollTop = output.scrollHeight;
+        }
+
+        copyTerminal.onOutput(appendOutput);
+
+        copyTerminal.onExit(({ code, signal }) => {
+            setRunning(false);
+
+            if (stopRequested) {
+                setStatus("Stopped");
+            } else if (code === 0) {
+                setStatus("Finished · exit 0", "success");
+            } else {
+                setStatus(`Finished · exit ${code ?? signal ?? "unknown"}`, "error");
+            }
+
+            stopRequested = false;
+        });
+
+        shellModeButton.addEventListener("click", () => setMode("shell"));
+        agentModeButton.addEventListener("click", () => setMode("agent"));
+
+        browseButton.addEventListener("click", async () => {
+            try {
+                const folder = await copyTerminal.chooseRootFolder();
+                if (folder) rootFolder.value = folder;
+            } catch {
+                setStatus("Folder selection failed", "error");
+            }
+        });
+
+        pasteButton.addEventListener("click", async () => {
+            try {
+                const text = await copyTerminal.readClipboard();
+
+                if (!text) {
+                    setStatus("Clipboard is empty");
+                    return;
+                }
+
+                if (mode === "agent") {
+                    const result = await window.AgentUI.paste(text);
+                    if (!result.ok) {
+                        setStatus(result.error, "error");
+                        return;
+                    }
+
+                    setStatus("Pasted and split", "success");
+                    return;
+                }
+
+                input.focus();
+                input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+                setStatus("Pasted", "success");
+            } catch {
+                setStatus("Paste failed", "error");
+            }
+        });
+
+        runButton.addEventListener("click", async () => {
+            const script = mode === "agent" ? window.AgentUI.getInput() : input.value;
+            const cwd = rootFolder.value.trim();
+
+            if (!script.trim()) {
+                setStatus("Input is empty", "error");
+                return;
+            }
+
+
+            output.value = "";
+            updateOutputCount();
+
+            stopRequested = false;
+            setRunning(true);
+            setStatus("Running...", "running");
+
+            try {
+                const result = await copyTerminal.start(mode, script, cwd);
+
+                if (!result.ok) {
+                    appendOutput(`[Error] ${result.error}\r\n`);
+                    setRunning(false);
+                    setStatus("Ready", "error");
+                }
+            } catch (error) {
+                appendOutput(`[Error] ${error.message}\r\n`);
+                setRunning(false);
+                setStatus("Failed", "error");
+            }
+        });
+
+        stopButton.addEventListener("click", async () => {
+            try {
+                stopRequested = true;
+                const result = await copyTerminal.stop();
+
+                if (result.ok && isRunning) {
+                    setStatus("Stopping...", "running");
+                } else {
+                    stopRequested = false;
+                    setStatus(result.error, "error");
+                }
+            } catch {
+                stopRequested = false;
+                setStatus("Stop failed", "error");
+            }
+        });
+
+        copyButton.addEventListener("click", async () => {
+            if (!output.value) {
+                setStatus("Output is empty");
+                return;
+            }
+
+            try {
+                await copyTerminal.copy(output.value);
+                setStatus("Output copied", "success");
+            } catch {
+                setStatus("Copy failed", "error");
+            }
+        });
+
+        clearButton.addEventListener("click", () => {
+            output.value = "";
+            updateOutputCount();
+            setStatus("Output cleared");
+        });
+
+

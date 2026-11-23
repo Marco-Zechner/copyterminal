@@ -2,10 +2,11 @@
 
 contextBridge.exposeInMainWorld("copyTerminal", {
     chooseRootFolder: () => ipcRenderer.invoke("select-root-folder"),
-    start: (script, cwd) => ipcRenderer.invoke("terminal:start", { script, cwd }),
+    start: (mode, input, cwd) => ipcRenderer.invoke("terminal:start", { mode, input, cwd }),
     stop: () => ipcRenderer.invoke("terminal:stop"),
     copy: text => ipcRenderer.invoke("copy-text", text),
     readClipboard: () => ipcRenderer.invoke("read-text"),
+    parseAgentInput: input => ipcRenderer.invoke("agent:parse", input),
 
     onOutput: callback => {
         const listener = (_event, value) => callback(value);
@@ -19,3 +20,4 @@ contextBridge.exposeInMainWorld("copyTerminal", {
         return () => ipcRenderer.removeListener("terminal:exit", listener);
     }
 });
+

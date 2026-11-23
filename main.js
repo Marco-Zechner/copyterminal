@@ -1,23 +1,22 @@
 ﻿const { app, BrowserWindow, dialog, ipcMain, clipboard } = require("electron");
-const { spawn, execFile } = require("node:child_process");
-const fs = require("node:fs");
 const path = require("node:path");
 
-let terminalProcess = null;
-let terminalSender = null;
+const modules = {
+    shell: require("./shell"),
+    agent: require("./agent")
+};
 
-function sendOutput(value) {
-    if (terminalSender && !terminalSender.isDestroyed()) terminalSender.send("terminal:output", value);
-}
+let activeMode = null;
+let activeSender = null;
 
-function finishProcess(child, code, signal) {
-    if (terminalProcess !== child) return;
+function finish(mode, result) {
+    if (activeMode !== mode) return;
 
-    const sender = terminalSender;
-    terminalProcess = null;
-    terminalSender = null;
+    const sender = activeSender;
+    activeMode = null;
+    activeSender = null;
 
-    if (sender && !sender.isDestroyed()) sender.send("terminal:exit", { code, signal });
+    if (sender && !sender.isDestroyed()) sender.send("terminal:exit", result);
 }
 
 function createWindow() {
@@ -29,13 +28,13 @@ function createWindow() {
         backgroundColor: "#15171c",
         autoHideMenuBar: true,
         webPreferences: {
-            preload: path.join(__dirname, "preload.js"),
+            preload: path.join(__dirname, "ui", "preload.js"),
             contextIsolation: true,
             nodeIntegration: false
         }
     });
 
-    win.loadFile(path.join(__dirname, "index.html"));
+    win.loadFile(path.join(__dirname, "ui", "index.html"));
 }
 
 ipcMain.handle("select-root-folder", async () => {
@@ -53,68 +52,63 @@ ipcMain.handle("copy-text", (_event, value) => {
 });
 
 ipcMain.handle("read-text", () => clipboard.readText());
+ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
 
 ipcMain.handle("terminal:start", (event, request) => {
-    if (terminalProcess) return { ok: false, error: "A process is already running." };
+    if (activeMode) return { ok: false, error: "A process is already running." };
 
-    const script = request?.script;
-    const cwd = request?.cwd;
+    const mode = request?.mode;
 
-    if (typeof script !== "string" || !script.trim()) return { ok: false, error: "Input is empty." };
-    if (typeof cwd !== "string" || !cwd.trim()) return { ok: false, error: "Select a root folder first." };
-
-    try {
-        if (!fs.statSync(cwd).isDirectory()) return { ok: false, error: "Root folder is not a directory." };
-    } catch {
-        return { ok: false, error: "Root folder does not exist." };
+    if (!Object.prototype.hasOwnProperty.call(modules, mode)) {
+        return { ok: false, error: "Unknown execution mode." };
     }
 
-    const child = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], {
-        cwd,
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"]
-    });
+    if (typeof request.input !== "string" || !request.input.trim()) {
+        return { ok: false, error: "Input is empty." };
+    }
 
-    terminalProcess = child;
-    terminalSender = event.sender;
+    activeMode = mode;
+    activeSender = event.sender;
 
-    child.stdout.on("data", chunk => sendOutput(chunk.toString("utf8")));
-    child.stderr.on("data", chunk => sendOutput(chunk.toString("utf8")));
+    try {
+        const result = modules[mode].run({
+            input: request.input,
+            cwd: request.cwd,
+            onOutput: value => {
+                if (activeMode === mode && activeSender && !activeSender.isDestroyed()) {
+                    activeSender.send("terminal:output", value);
+                }
+            },
+            onExit: result => finish(mode, result)
+        });
 
-    child.on("error", error => sendOutput(`\r\n[Process error] ${error.message}\r\n`));
-    child.on("close", (code, signal) => finishProcess(child, code, signal));
+        if (result?.ok === false) {
+            if (activeMode === mode) {
+                activeMode = null;
+                activeSender = null;
+            }
+            return result;
+        }
 
-    child.stdin.on("error", error => {
-        if (error.code !== "EPIPE") sendOutput(`\r\n[Input error] ${error.message}\r\n`);
-    });
+        return { ok: true };
+    } catch (error) {
+        if (activeMode === mode) {
+            activeMode = null;
+            activeSender = null;
+        }
 
-    child.stdin.end(script);
-
-    return { ok: true };
+        return { ok: false, error: error.message };
+    }
 });
 
 ipcMain.handle("terminal:stop", () => {
-    if (!terminalProcess) return { ok: false, error: "No process is running." };
+    if (!activeMode) return { ok: false, error: "No process is running." };
 
-    const child = terminalProcess;
-
-    if (child.pid) {
-        execFile("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }, error => {
-            if (error && terminalProcess === child) child.kill();
-        });
-    } else {
-        child.kill();
-    }
-
-    return { ok: true };
+    return modules[activeMode].stop();
 });
 
 app.on("before-quit", () => {
-    if (terminalProcess?.pid) {
-        execFile("taskkill.exe", ["/PID", String(terminalProcess.pid), "/T", "/F"], { windowsHide: true }, () => {});
-    } else {
-        terminalProcess?.kill();
-    }
+    if (activeMode) modules[activeMode].stop();
 });
 
 app.whenReady().then(() => {
@@ -128,3 +122,4 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
 });
+
