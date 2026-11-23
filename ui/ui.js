@@ -115,7 +115,7 @@
             const script = mode === "agent" ? window.AgentUI.getInput() : input.value;
             const cwd = rootFolder.value.trim();
 
-            if (!script.trim()) {
+            if (mode === "shell" ? !script.trim() : !script.length) {
                 setStatus("Input is empty", "error");
                 return;
             }
@@ -181,6 +181,7 @@
             updateOutputCount();
             setStatus("Input and output cleared");
         });
+
 
 
 

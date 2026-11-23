@@ -6,7 +6,8 @@
         value = value.slice(1, -1);
     }
 
-    return value;
+    return value + "\r\n";
 }
 
 module.exports = { run };
+
