@@ -7,7 +7,8 @@ const tools = {
     delete: require("./tools/delete"),
     replace: require("./tools/replace"),
     "overwrite-lines": require("./tools/overwrite-lines"),
-    pwsh: require("./tools/pwsh")
+    pwsh: require("./tools/pwsh"),
+    tree: require("./tools/tree")
 };
 
 function parseArgs(raw) {
@@ -29,12 +30,7 @@ function getToolHeader(line) {
     const type = match[1].toLowerCase();
     if (!Object.hasOwn(tools, type)) return null;
 
-    let rawArgs = match[2] ?? "";
-
-    if (rawArgs.startsWith("`") && rawArgs.endsWith("`")) {
-        rawArgs = rawArgs.slice(1, -1);
-    }
-
+    const rawArgs = match[2] ?? "";
     return { type, rawArgs };
 }
 
@@ -191,3 +187,4 @@ function run({ input, cwd, onOutput, onExit }) {
 }
 
 module.exports = { parse, run, stop: textProcessor.stop };
+

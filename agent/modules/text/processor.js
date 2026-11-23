@@ -40,6 +40,7 @@ function run({ input, cwd, tools, onOutput, onExit }) {
                                 break;
                             case "read":
                             case "delete":
+                            case "tree":
                                 args = module.args;
                                 break;
                             default:
@@ -94,3 +95,4 @@ function stop() {
 }
 
 module.exports = { run, stop };
+

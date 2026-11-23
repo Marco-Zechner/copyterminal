@@ -30,7 +30,7 @@ function timestamp() {
 }
 
 function toolCall(name, args = "") {
-    return `${timestamp()} :${name}${args ? ` \`${args}\`` : ""}\r\n`;
+    return `${timestamp()} :${name}${args ? ` ${args}` : ""}\r\n`;
 }
 
 function ensureNewline(value) {
@@ -38,3 +38,4 @@ function ensureNewline(value) {
 }
 
 module.exports = { resolveFile, readLines, timestamp, toolCall, ensureNewline };
+
