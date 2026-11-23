@@ -1,4 +1,6 @@
-﻿let activeRun = null;
+﻿const { toolCall, ensureNewline } = require("../../tools/file-utils");
+
+let activeRun = null;
 
 function run({ input, cwd, tools, onOutput, onExit }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
@@ -12,7 +14,9 @@ function run({ input, cwd, tools, onOutput, onExit }) {
             for (const module of input) {
                 if (activeRun !== state || state.stopped) return;
 
-                if (module.type === "unknown" || module.type === "text") {
+                if (module.type === "unknown") {
+                    onOutput(toolCall("unknown") + ensureNewline(module.value));
+                } else if (module.type === "text") {
                     onOutput(module.value);
                 } else {
                     const tool = tools[module.type];
@@ -61,4 +65,3 @@ function stop() {
 }
 
 module.exports = { run, stop };
-

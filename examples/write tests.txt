@@ -1,0 +1,75 @@
+**1. Existing file, overwrite disabled**
+
+"""
+@agent-start
+:write `path="WriteMe.md"`
+```markdown
+# Test
+```
+:write `path="WriteMe.md"`
+```markdown
+# Not overwritten
+```
+@agent-end
+"""
+
+Expected: refuses to overwrite.
+
+
+
+
+
+
+**2. Existing file, overwrite enabled**
+
+"""
+@agent-start
+:write `path="WriteMe.md"`
+```markdown
+# Test
+```
+:write `path="WriteMe.md" overwrite=true` 
+```markdown
+# Not overwritten
+```
+@agent-end
+"""
+
+Expected: overwrites and reports the line and character count.
+
+
+
+
+
+**3. Text after the code fence**
+
+"""
+@agent-start
+:write `path="WriteMe.md"`
+```markdown
+# Hello
+```
+This is not part of the write.
+@agent-end
+"""
+
+Expected: the final sentence becomes an `unknown` module and is printed to Output.
+
+**4. Missing code fence or something inbetween**
+
+"""
+@agent-start
+:write `path="WriteMe.md"`
+This is not a valid code block.
+@agent-end
+"""
+
+"""
+@agent-start
+:write `path="WriteMe.md"`
+This is not a valid code block.
+```markdown
+# Hello
+```
+@agent-end
+"""

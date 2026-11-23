@@ -1,22 +1,27 @@
 ﻿const fs = require("node:fs");
-const { resolveFile, readLines } = require("../file-utils");
+const { resolveFile, readLines, toolCall } = require("../file-utils");
 
 function run(args, context) {
-    const file = resolveFile(args.path, context.cwd);
+    const call = toolCall("delete", `path="${args.path}"${args["has-lines"] !== undefined ? ` has-lines=${args["has-lines"]}` : ""}`);
 
-    if (!fs.existsSync(file)) throw new Error(`File not found: ${args.path}`);
+    try {
+        const file = resolveFile(args.path, context.cwd);
 
-    if (args["has-lines"] !== undefined) {
-        const expected = Number(args["has-lines"]);
-        const actual = readLines(file).length;
+        if (!fs.existsSync(file)) throw new Error(`File not found: ${args.path}`);
 
-        if (!Number.isInteger(expected) || expected < 0) throw new Error("Invalid has-lines value.");
-        if (actual !== expected) throw new Error(`Delete check failed: expected ${expected} lines, found ${actual}.`);
+        if (args["has-lines"] !== undefined) {
+            const expected = Number(args["has-lines"]);
+            const actual = readLines(file).length;
+
+            if (!Number.isInteger(expected) || expected < 0) throw new Error("Invalid has-lines value.");
+            if (actual !== expected) throw new Error(`Delete check failed: expected ${expected} lines, found ${actual}.`);
+        }
+
+        fs.unlinkSync(file);
+        return `${call}[delete] Deleted ${args.path}\r\n`;
+    } catch (error) {
+        return `${call}[delete error] ${error.message}\r\n`;
     }
-
-    fs.unlinkSync(file);
-    return `[delete] Deleted ${args.path}\r\n`;
 }
 
 module.exports = { run };
-
