@@ -94,7 +94,8 @@
                 if (mode === "agent") {
                     const result = await window.AgentUI.paste(text);
                     if (!result.ok) {
-                        setStatus(result.error, "error");
+                        appendOutput(`[Agent input error] ${result.error} at line ${result.line}, column ${result.column}.` + "\r\n");
+                        setStatus("Invalid Agent input", "error");
                         return;
                     }
 
@@ -174,9 +175,12 @@
         });
 
         clearButton.addEventListener("click", () => {
+            input.value = "";
+            window.AgentUI.clear();
             output.value = "";
             updateOutputCount();
-            setStatus("Output cleared");
+            setStatus("Input and output cleared");
         });
+
 
 
