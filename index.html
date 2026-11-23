@@ -1,0 +1,100 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CopyTerminal</title>
+
+<style>
+    * { box-sizing: border-box; }
+
+    body {
+        margin: 0;
+        height: 100vh;
+        background: #15171c;
+        color: #e0e0e0;
+        font-family: "Segoe UI", sans-serif;
+        display: flex;
+        flex-direction: column;
+    }
+
+    header {
+        height: 48px;
+        padding: 0 18px;
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid #30333b;
+        font-weight: 600;
+    }
+
+    main {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1px;
+        background: #30333b;
+    }
+
+    section {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        background: #1b1e24;
+        padding: 12px;
+        gap: 10px;
+    }
+
+    h2 {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: #9299a6;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+    }
+
+    textarea {
+        flex: 1;
+        width: 100%;
+        min-height: 0;
+        resize: none;
+        border: 1px solid #353a44;
+        border-radius: 5px;
+        padding: 12px;
+        background: #111318;
+        color: #d8dee9;
+        outline: none;
+        font-family: Consolas, "Cascadia Code", monospace;
+        font-size: 14px;
+        line-height: 1.5;
+        tab-size: 4;
+    }
+
+    textarea:focus {
+        border-color: #657da8;
+    }
+
+    @media (max-width: 650px) {
+        main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    }
+</style>
+</head>
+
+<body>
+    <header>CopyTerminal</header>
+
+    <main>
+        <section>
+            <h2>Input</h2>
+            <textarea id="input" spellcheck="false" placeholder="Input..."></textarea>
+        </section>
+
+        <section>
+            <h2>Output</h2>
+            <textarea id="output" spellcheck="false" placeholder="Output..."></textarea>
+        </section>
+    </main>
+</body>
+</html>
