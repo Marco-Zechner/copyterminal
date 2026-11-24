@@ -1,0 +1,78 @@
+# CopyTerminal Development Roadmap
+
+This roadmap breaks the specification in raw.txt into incremental implementation tasks.
+
+## Rules
+
+- Treat raw.txt as the original specification.
+- Read the current implementation before making changes.
+- Reuse existing infrastructure wherever possible.
+- Do not rewrite working functionality unnecessarily.
+- Complete tasks in order unless their dependencies permit otherwise.
+- Keep each implementation independently testable.
+- Add regression tests for new behavior.
+- Review the actual diff before committing.
+- Update the corresponding task checkbox after successful verification.
+- Commit each completed task separately.
+- Do not push automatically.
+
+## Phase 1 - Directory traversal
+
+- [ ] 01 - Shared traversal and Git-compatible ignore rules
+- [ ] 02 - Global ignore configuration UI
+- [ ] 03 - Optimize tree and search
+
+## Phase 2 - Reliability and file operations
+
+- [ ] 04 - Structured tool results and failure handling
+- [ ] 05 - File modification safeguards
+- [ ] 06 - Replace tool improvements
+
+## Phase 3 - Agent protocol and execution
+
+- [ ] 07 - Invocation syntax and parser robustness
+- [ ] 08 - Section directives and execution policies
+- [ ] 09 - Streaming output processor
+- [ ] 10 - Generic output compression
+- [ ] 11 - Output limits and truncation
+
+## Phase 4 - New tools
+
+- [ ] 12 - Patch tool
+- [ ] 13 - Exec tool
+- [ ] 14 - Help tool and documentation
+
+## Phase 5 - Application improvements
+
+- [ ] 15 - Git commit reminders
+- [ ] 16 - Multiple application instances
+- [ ] 17 - Interactive shell investigation
+
+## Phase 6 - Integration
+
+- [ ] 18 - Final integration and regression testing
+
+## Task workflow
+
+1. Read the task and relevant sections of raw.txt.
+2. Inspect the latest source and Git status.
+3. Identify functionality that already exists.
+4. Implement only the missing or incorrect behavior.
+5. Run existing and new regression tests.
+6. Verify relevant behavior in CopyTerminal.
+7. Inspect the Git diff.
+8. Mark the task complete.
+9. Commit the completed task.
+
+## Open design decisions
+
+- Exact thresholds for common-prefix compression.
+- Handling output budgets too small for complete summary metadata.
+- Cancellation strategy for synchronous filesystem operations.
+- Encoding support beyond UTF-8 and BOM-detected encodings.
+- Whether regex replacement should become a supported feature.
+- Architecture for genuinely interactive PowerShell sessions.
+
+Resolve these decisions in their corresponding tasks.
+
+Reminder: commit after completing each verified task.

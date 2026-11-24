@@ -1,0 +1,1167 @@
+# Agent Tooling – Implementation Specification
+
+Implement the following changes to the existing agent system.
+
+The goal is to keep the toolset compact, improve reliability, reduce unnecessary output and make the execution protocol more explicit and LLM-friendly.
+
+Do not unnecessarily rewrite existing functionality. Reuse existing infrastructure wherever possible.
+
+---
+
+# 1. Tool invocation syntax
+
+## 1.1 New prefix
+
+All tool invocations and processor directives must use the prefix `~~:`.
+
+Examples:
+
+```text
+~~:read path="README.md" start=1 lines=100
+
+~~:tree path="src" depth=3
+
+~~:search query="TODO" path="."
+
+~~:help tool="read"
+
+~~:section title="Project inspection" maxOutputChars=12000
+```
+
+Important distinctions:
+
+- `~~:tool` invokes an actual tool.
+- `~~:section` is a processor directive, not a tool.
+- Old syntax such as `:read` or `:section` must no longer be recognized.
+- Unknown `~~:something` invocations must produce an explicit error.
+- Structural markers are only recognized inside `@agent-start` / `@agent-end`.
+- Tool-like text inside code fences must never be executed.
+
+The prefix should be configurable centrally rather than duplicated throughout the parser.
+
+## 1.2 Existing tools
+
+Migrate all existing tools:
+
+- echo
+- write
+- read
+- delete
+- replace
+- overwrite-lines
+- pwsh
+- tree
+- git
+- search
+
+All new tools must follow the same convention.
+
+---
+
+# 2. Parser robustness
+
+The parser should tolerate minor formatting mistakes commonly produced by LLMs.
+
+The objective is to recover obvious formatting mistakes without guessing at or silently modifying actual file contents.
+
+## 2.1 Supported normalization
+
+Support:
+
+- CRLF, LF and CR line endings.
+- Arbitrary blank lines around sections and tool calls.
+- Leading/trailing whitespace on structural lines.
+- An optional escaping backslash before a structural marker, e.g. `\~~:section` or `\~~:read`.
+- An optional trailing line-continuation backslash on structural lines.
+- Tool arguments optionally wrapped in a single pair of Markdown inline-code backticks.
+
+Both of these should work:
+
+```text
+~~:read path="README.md" start=1 lines=100
+```
+
+```text
+~~:read `path="README.md" start=1 lines=100`
+```
+
+Also support a consistent escaped-line transport format where a terminal unescaped backslash has been appended to physical lines.
+
+Detect this as a global formatting mode rather than stripping arbitrary backslashes from individual content lines.
+
+Preserve preceding literal backslashes.
+
+Do not indiscriminately unescape characters inside file contents.
+
+## 2.2 Code fences
+
+Support variable-length Markdown code fences.
+
+An opening fence can contain three or more backticks. The closing fence must use the same character and at least the opening fence length.
+
+This is important when writing Markdown files containing their own code blocks.
+
+Example:
+
+````text
+~~:write path="docs/Example.md"
+````
+# Example
+
+Some documentation.
+
+```cs
+public class Example { }
+```
+````
+````
+
+The outer four-backtick fence must not be confused with the inner three-backtick fence.
+
+Preserve code-block content exactly, apart from an explicitly detected transport-escaping layer.
+
+## 2.3 Argument parsing
+
+Improve the argument parser:
+
+- Properly support quoted strings containing spaces.
+- Support escaped quotation marks.
+- Support boolean and numeric values.
+- Support hyphenated argument names and values.
+- Reject malformed or duplicate arguments explicitly.
+- Do not interpret the contents of `~~:exec` as key/value arguments.
+
+---
+
+# 3. Shared directory traversal and ignore rules
+
+Introduce a shared internal directory traversal implementation used by `tree` and `search`.
+
+Both tools must use identical ignore behavior.
+
+## 3.1 Default ignore rules
+
+By default, ignore:
+
+1. `.git` directories.
+2. Everything excluded by applicable `.gitignore` files.
+3. Everything excluded by the user's globally configured ignore rules (see 3.2).
+
+Nothing else should be ignored by default.
+
+In particular, do not hardcode exclusions for:
+
+- `node_modules`
+- `bin`
+- `obj`
+- `dist`
+- `build`
+- Hidden files
+- Other commonly ignored directories
+
+They should only be excluded when an applicable ignore rule excludes them.
+
+Implement proper Git-compatible ignore semantics:
+
+- Nested `.gitignore` files.
+- Negation patterns (`!pattern`).
+- Directory-only patterns.
+- Root-relative patterns.
+- Wildcards and `**`.
+- Escaped characters.
+- Correct handling of excluded parent directories.
+
+Only use `.gitignore` files. Do not additionally apply Git global excludes or `.git/info/exclude`.
+
+Use a proper Git-compatible ignore implementation rather than a simplified custom regex implementation.
+
+## 3.2 Global ignore configuration
+
+Add a collapsible UI section directly below the main agent input/paste area.
+
+Title: **Global ignore rules**
+
+It should contain an editable multiline text area using standard `.gitignore` syntax.
+
+These rules apply globally to both `tree` and `search`, regardless of the selected project.
+
+Persist the contents across program restarts.
+
+Use the following file:
+
+```text
+C:\DevProjects\copyterminal\default.gitignore
+```
+
+Create the file if it does not exist.
+
+Requirements:
+
+- Load the contents when the application starts.
+- Allow editing and saving through the UI.
+- Use the same Git-compatible ignore parser as project `.gitignore` files.
+- Treat the global rules as root-level default ignore rules relative to the selected search/tree root.
+- Nested project `.gitignore` files should retain their normal Git precedence.
+- Do not apply these rules to unrelated tools.
+
+Keep the UI section collapsed by default.
+
+## 3.3 `all=true`
+
+Add an optional argument to both `tree` and `search`.
+
+Default:
+
+```text
+all=false
+```
+
+When `all=true`:
+
+- Do not exclude `.git`.
+- Do not apply project `.gitignore` rules.
+- Do not apply global ignore rules.
+- Include `.gitignore` files themselves.
+
+This option only disables filtering.
+
+It must NOT disable:
+
+- Depth limits.
+- Entry limits.
+- File limits.
+- File-size limits.
+- Scan limits.
+- Other safety/performance limits.
+
+An explicitly selected root path must remain accessible even when its name matches an ignore rule. Ignore rules apply to entries discovered underneath that root.
+
+## 3.4 Traversal efficiency
+
+Avoid building complete directory trees or file lists when unnecessary.
+
+### Tree
+
+Current implementation recursively scans the directory tree, builds a complete node hierarchy, flattens it, and only afterwards applies depth and entry limits.
+
+Replace this with a depth-limited DFS traversal.
+
+Requirements:
+
+- Do not recurse below the requested depth.
+- Apply ignore rules before entering directories.
+- Use deterministic sorting.
+- Stop scanning when `maxEntries` is reached.
+- Do not calculate exact omitted-entry counts by scanning everything.
+- Report incomplete results and lower-bound counts where appropriate.
+- Never follow symbolic links.
+
+### Search
+
+Current implementation first collects files and subsequently searches them.
+
+Instead:
+
+- Discover and search files during the same DFS traversal.
+- Do not recurse below the requested depth.
+- Apply ignore rules before entering directories.
+- Stop after `maxFiles` files.
+- Stop searching after `maxEntries` matches.
+- Do not continue scanning merely to calculate exact total match counts.
+- Report lower-bound counts when limits are reached.
+- Preserve existing regex, case-sensitivity and context-line functionality.
+
+The shared walker should own traversal, filtering, depth, entry limits and symlink handling.
+
+Tree and search should only implement their respective output and processing logic.
+
+---
+
+# 4. Section directive
+
+Introduce `~~:section` as a processor directive.
+
+It defines execution and output settings that remain active until the next section.
+
+## 4.1 Syntax
+
+```text
+~~:section title="Project inspection" maxOutputChars=12000 maxLineLength=2000 truncateDirection=end timeout=30000 combineLines=true error=stop
+```
+
+Available arguments:
+
+| Argument | Default | Description |
+|---|---|---|
+| title | Empty | Section name for identification/display |
+| maxOutputChars | Unlimited | Cumulative output character limit |
+| maxLineLength | Unlimited | Maximum emitted content line length |
+| truncateDirection | end | Which end of an oversized line to discard |
+| timeout | Unlimited | Total section execution time in milliseconds |
+| combineLines | false | Enable generic output compression |
+| error | stop | Error handling policy |
+
+Allowed `truncateDirection` values:
+
+- `end`: Preserve the beginning and discard the end.
+- `start`: Discard the beginning and preserve the end.
+
+Allowed error values:
+
+- `stop`
+- `skip-section`
+- `continue-next-tool`
+
+## 4.2 Section behavior
+
+- Everything after a section declaration belongs to that section.
+- The next `~~:section` ends the previous section.
+- The new section starts with its own configuration.
+- Settings do not carry over.
+- Content before the first section belongs to an implicit default section.
+- End of input ends the final section.
+
+A section title is metadata for identification and display, not additional tool output.
+
+---
+
+# 5. Output processing
+
+All output processing belongs to the text processor, not individual tools.
+
+It must apply consistently to every tool's output.
+
+## 5.1 Processing order
+
+Use this pipeline:
+
+```text
+Tool output stream
+        |
+        v
+Line splitter
+        |
+        v
+Blank-line compression
+        |
+        v
+Common-prefix compression (optional)
+        |
+        v
+Line length limiter
+        |
+        v
+Section output budget
+        |
+        v
+Final output
+```
+
+Both compression operations are part of `combineLines`.
+
+The order is intentional:
+
+**Compression happens before truncation.**
+
+This allows repeated lines to share a prefix without unnecessarily destroying information through premature truncation.
+
+## 5.2 Output character limit
+
+`maxOutputChars` is cumulative across all tools in the section.
+
+Example:
+
+- Tree: 3,000 characters.
+- Search: 4,000 characters.
+- Read: 5,000 characters.
+
+Total: 12,000 characters.
+
+It is NOT a per-tool limit.
+
+Count the final transformed output, including:
+
+- Tool output.
+- Compression metadata.
+- Structural markers.
+- Separators.
+- Truncation markers.
+
+When the limit is reached:
+
+- Stop forwarding additional tool output.
+- Do not cancel tool execution.
+- Continue processing output in the background.
+- Track how many additional characters would have been emitted.
+- Continue executing subsequent tools normally.
+
+At the end of the section, emit one summary indicating the amount of omitted output.
+
+Example:
+
+```text
+[SECTION OUTPUT LIMIT REACHED]
+Additional output omitted: 18450 characters
+```
+
+The processor must not buffer the omitted output. Only maintain the necessary counters.
+
+Also track line truncation statistics and include them in the final section summary.
+
+Reserve sufficient space for the final summary within the configured output budget.
+
+Output limits must not silently cancel file modifications or other operations.
+
+## 5.3 Line length limit
+
+`maxLineLength` defines the maximum number of characters per emitted content line, after compression.
+
+- Lines are delimited by `\n`.
+- Treat `\r\n` as a single line break.
+- Exclude `\r` from the character count.
+- Apply truncation after blank-line and common-prefix compression.
+- Preserve empty lines unless they have been compressed by `combineLines`.
+- Apply to all tool output within the section.
+- Generated structural lines, such as compression headers, are exempt from this limit.
+- Structural lines still count towards `maxOutputChars`.
+
+### Truncation direction
+
+`truncateDirection=end`:
+
+Preserve the beginning of the line and discard the end.
+
+Example:
+
+```text
+public void VeryLongMethod() { ... [TRUNCATED: 4500 chars omitted from end]
+```
+
+`truncateDirection=start`:
+
+Discard the beginning and preserve the end.
+
+Example:
+
+```text
+[TRUNCATED: 4500 chars omitted from start] ... return result;
+```
+
+### Truncation requirements
+
+- Always report the exact number of omitted characters per truncated line.
+- Include the truncation marker within `maxLineLength`.
+- Preserve as much of the selected side as possible.
+- If the configured limit is too small for the full marker, use a compact marker while keeping the exact count in the section summary.
+- Discard the remaining original content until the next newline.
+- Never silently truncate content.
+- Truncated suffix lines from compressed groups must retain their compression context.
+- Handle streamed output without buffering entire sections or oversized lines unnecessarily.
+
+Maintain counters for:
+
+- Number of truncated lines.
+- Total number of omitted characters.
+
+Example section summary:
+
+```text
+[LINE TRUNCATION]
+Lines truncated: 12
+Characters omitted: 18450
+```
+
+## 5.4 Timeout
+
+`timeout` is a cumulative wall-clock deadline for the entire section.
+
+Example:
+
+```text
+timeout=30000
+```
+
+The section gets 30 seconds total, not 30 seconds per tool.
+
+Requirements:
+
+- Share one deadline across all tools.
+- Check the deadline during long-running filesystem operations.
+- Terminate external processes when possible.
+- Do not use `Promise.race()` as the only timeout mechanism while leaving the underlying operation running.
+- Timeout expiry ends the current section.
+- `error=stop` additionally stops the entire agent execution.
+- Otherwise, proceed to the next section.
+
+## 5.5 Error handling
+
+Tools must return structured success/failure information.
+
+Recommended result structure:
+
+```text
+ToolResult:
+    ok: boolean
+    output: string
+    error: optional error information
+    exitCode: optional integer
+```
+
+Do not rely on searching returned strings for words such as `[ERROR]`.
+
+Behavior:
+
+| Policy | Behavior |
+|---|---|
+| stop | Stop the entire agent execution |
+| skip-section | Skip remaining modules until the next section |
+| continue-next-tool | Continue with the next tool |
+
+Tool errors, failed validations and nonzero process exit codes count as failures.
+
+Output truncation does not count as a tool failure.
+
+A timeout ends the section because its cumulative deadline has expired.
+
+---
+
+# 6. Generic `combineLines`
+
+Implement `combineLines` as a streaming output transformation.
+
+**This applies to EVERY tool output in the section.**
+
+It is not path-specific.
+
+Examples of content it must handle:
+
+- Paths.
+- Source code.
+- Git output.
+- `.gitignore` contents.
+- Search results.
+- Directory listings.
+- Arbitrary text.
+
+It must never modify actual files or tool input. It only changes the representation sent to the LLM.
+
+## 6.1 Blank-line compression
+
+When `combineLines=true`, compress consecutive empty lines when there are more than five.
+
+In other words, compress runs of six or more consecutive empty lines.
+
+Example:
+
+Original:
+
+```text
+First section
+
+
+
+ 
+ 
+ 
+ 
+ 
+ 
+Second section
+```
+
+Conceptual compressed output:
+
+```text
+First section
+
+[BLANK_LINES count=7]
+
+Second section
+```
+
+The exact count must represent the original number of empty lines.
+
+Requirements:
+
+- Only compress runs of six or more consecutive empty lines.
+- Preserve runs of five or fewer unchanged.
+- Preserve the exact blank-line count.
+- Do not treat whitespace-only lines as empty lines.
+- Do not cross tool invocation boundaries.
+- The marker is structural output and is exempt from `maxLineLength`.
+- The marker counts towards `maxOutputChars`.
+
+Use a distinct, unambiguous marker:
+
+```text
+[BLANK_LINES count=7]
+```
+
+This allows the LLM to reconstruct the original number of empty lines.
+
+## 6.2 Common-prefix compression
+
+Use generic common-prefix compression for consecutive similar non-empty lines.
+
+Example source code:
+
+```text
+public void Render() { }
+public void Update() { }
+```
+
+Compressed representation:
+
+```text
+[COMMON_PREFIX count=2 prefix="public void "]
+|Render() { }
+|Update() { }
+```
+
+Example `.gitignore`:
+
+```text
+node_modules/package-a
+node_modules/package-b
+node_modules/package-c
+```
+
+Compressed representation:
+
+```text
+[COMMON_PREFIX count=3 prefix="node_modules/"]
+|package-a
+|package-b
+|package-c
+```
+
+### Interpretation
+
+1. `prefix` is the exact shared prefix.
+2. `count` specifies how many following lines belong to the group.
+3. Each following line starts with a special `|` marker.
+4. Remove exactly one leading `|` and prepend the shared prefix to reconstruct the original line.
+
+The prefix must be encoded unambiguously, using JSON string escaping.
+
+If an original suffix starts with `|`, it is represented with two leading `|` characters.
+
+Raw lines matching reserved structural marker syntax must be escaped so they cannot be mistaken for compression metadata.
+
+## 6.3 Grouping algorithm
+
+Use a single-pass streaming algorithm with a small bounded lookahead window.
+
+The most important requirement is that the implementation must NOT repeatedly rescan accumulated output.
+
+Maintain:
+
+- Current candidate group.
+- Its current common prefix.
+- Last pending line.
+- A small fixed number of lookahead lines.
+
+Use cached longest-common-prefix comparisons.
+
+### Important grouping behavior
+
+Consider:
+
+```text
+this/is/a/nice/path/to/my/file
+this/is/a/nice/path/to/file2
+this/is/a/nice/filepath
+this/is/a/nice/path/to/file3
+this/is/a/nice/path/to/file4
+```
+
+Expected result:
+
+```text
+[COMMON_PREFIX count=2 prefix="this/is/a/nice/path/to/"]
+|my/file
+|file2
+
+this/is/a/nice/filepath
+
+[COMMON_PREFIX count=2 prefix="this/is/a/nice/path/to/"]
+|file3
+|file4
+```
+
+Initially, `filepath` and `file3` appear to share a common prefix.
+
+However, when `file4` arrives, it becomes clear that `file3` belongs much better with `file4`.
+
+Therefore:
+
+- Keep the last candidate line pending.
+- Compare its common prefix with the next line.
+- If the next pairing is substantially better, detach the pending line from the previous group.
+- Start a new group with the better pairing.
+- Preserve original ordering.
+
+The lookahead must remain bounded. Do not buffer the entire section.
+
+## 6.4 Compression restrictions
+
+- Do not compress groups with fewer than two lines.
+- Do not compress when the resulting representation would not save characters.
+- Ignore whitespace-only common prefixes.
+- Use a meaningful minimum common-prefix length and minimum net savings.
+- Limit the maximum group size to prevent unbounded buffering.
+- Set a reasonable internal maximum common-prefix length to avoid enormous structural headers.
+- If a candidate exceeds the internal safety limit, leave it uncompressed.
+- Preserve every original line's content exactly.
+- Never cross tool invocation boundaries with a compression group.
+
+Structural compression headers and blank-line markers are exempt from `maxLineLength`, but still count towards `maxOutputChars`.
+
+## 6.5 Streaming implementation
+
+The processor must:
+
+- Split streamed chunks into logical lines.
+- Handle incomplete lines across chunks.
+- Keep only a bounded candidate window.
+- Avoid buffering the entire section.
+- Avoid repeatedly scanning previously processed output.
+- Flush pending lines at tool boundaries.
+- Flush all pending state at section boundaries.
+- Emit compression groups atomically.
+
+Never emit a compression header without all its declared suffix lines.
+
+For exceptionally large individual lines, use bounded buffers. If a line exceeds the internal compression candidate limit, bypass prefix compression for that line and pass it to the line limiter.
+
+---
+
+# 7. File modification safeguards
+
+Improve existing destructive tools.
+
+## 7.1 Expected file hash
+
+Add optional `expectedHash` to destructive file operations:
+
+- write (when overwriting).
+- delete.
+- replace.
+- overwrite-lines.
+- patch.
+
+`read` should return the file's SHA-256 hash.
+
+When `expectedHash` is supplied, compare it against the current file immediately before modification.
+
+If the hash differs:
+
+- Abort the operation.
+- Do not modify the file.
+- Return a clear error explaining that the file changed since it was read.
+
+This prevents accidental modifications based on outdated file contents.
+
+## 7.2 Replace
+
+Change the default replacement count to one occurrence.
+
+Multiple replacements must be explicitly requested.
+
+Support:
+
+- `count=N`: Replace up to N occurrences.
+- `count=0`: Replace all occurrences.
+
+Report zero matches clearly. Do not silently imply that a modification succeeded.
+
+## 7.3 Overwrite-lines
+
+Improve validation beyond the existing `startsWith` check.
+
+Allow validating the expected original content of the affected range.
+
+Reject modifications when the expected content does not match.
+
+## 7.4 Atomic modifications
+
+Use atomic writes for destructive operations where practical:
+
+1. Prepare the modified content.
+2. Write to a temporary file in the same directory.
+3. Replace the original atomically.
+4. Clean up temporary files.
+
+Preserve existing line endings, encoding/BOM and final-newline behavior.
+
+Also centralize line counting and newline handling so `read`, `delete` and `overwrite-lines` use consistent semantics.
+
+---
+
+# 8. New tool: `patch`
+
+Implement a single-file unified-diff patch tool.
+
+## Syntax
+
+```text
+~~:patch path="src/Renderer.cs" dryRun=false expectedHash="SHA256_FROM_READ"
+```
+
+Followed by a unified diff code block.
+
+## Behavior
+
+1. Read the target file.
+2. Verify `expectedHash`, if provided.
+3. Parse the unified diff.
+4. Validate every hunk against the original file.
+5. Apply all changes to an in-memory copy.
+6. If any hunk fails, abort the entire operation.
+7. If `dryRun=true`, return validation results without writing.
+8. Otherwise, atomically write the modified file.
+
+## Requirements
+
+- Single target file per invocation.
+- Exact context matching.
+- No fuzzy matching by default.
+- Hunk line numbers identify the expected location.
+- Reject ambiguous or missing context.
+- All hunks must validate before writing.
+- Never partially modify a file.
+- Preserve line endings, encoding/BOM and final-newline behavior.
+- Report applied hunks and added/removed line counts.
+- Return structured success/failure information.
+
+The diff body should not require `---` and `+++` headers because `path` already identifies the target.
+
+---
+
+# 9. New tool: `exec`
+
+Implement a lightweight one-line PowerShell execution tool.
+
+## Syntax
+
+```text
+~~:exec Get-ChildItem -Force | Select-Object Name, Length
+```
+
+## Behavior
+
+- Everything after `~~:exec ` is the raw PowerShell command.
+- No code fence required.
+- Exactly one physical command line.
+- Do not parse the command as key/value arguments.
+- Use the existing PowerShell execution infrastructure.
+- Same working directory as `pwsh`.
+- Same cancellation mechanism.
+- Same timeout integration.
+- Same output processing.
+- Propagate actual process exit codes.
+
+For multiline or complicated scripts, continue using `~~:pwsh` with a code block.
+
+Do not create a separate PowerShell execution implementation.
+
+---
+
+# 10. New tool: `help`
+
+Implement a tool for retrieving tool documentation.
+
+## 10.1 Documentation files
+
+Every tool must have its own `help.md` file in its tool directory.
+
+Example:
+
+```text
+tools/
+    read/
+        index.js
+        ui.js
+        help.md
+
+    write/
+        index.js
+        ui.js
+        help.md
+
+    patch/
+        index.js
+        ui.js
+        help.md
+
+    help/
+        index.js
+        ui.js
+        help.md
+```
+
+This applies to all existing and new tools.
+
+Each `help.md` should be the authoritative documentation for that tool.
+
+Recommended structure:
+
+- Purpose.
+- Syntax.
+- Arguments and defaults.
+- Behavior.
+- Limitations.
+- Examples.
+- Possible errors.
+
+Keep documentation concise and focused on helping an LLM use the tool correctly.
+
+## 10.2 Help syntax
+
+List available tools:
+
+```text
+~~:help
+```
+
+Retrieve documentation for a specific tool:
+
+```text
+~~:help tool="read"
+```
+
+The help tool should:
+
+- Retrieve the corresponding `tools/<name>/help.md`.
+- Return its Markdown content.
+- List valid tool names when an unknown name is supplied.
+- Never accept arbitrary filesystem paths.
+- Use a predefined tool registry to resolve names safely.
+
+The help tool itself must also have a `help.md`.
+
+When modifying a tool's behavior or arguments, update its help documentation in the same change.
+
+---
+
+# 11. Implementation architecture
+
+Keep responsibilities separated.
+
+Recommended structure:
+
+```text
+modules/
+    raw/
+    text/
+        processor.js
+        output-processor.js
+        section.js
+
+tools/
+    directory-utils.js
+    file-utils.js
+
+    help/
+    patch/
+    exec/
+
+    tree/
+    search/
+    read/
+    write/
+    delete/
+    replace/
+    overwrite-lines/
+    pwsh/
+    git/
+    echo/
+```
+
+This is a conceptual structure. Adapt it to the existing project rather than blindly restructuring everything.
+
+## Responsibilities
+
+**Text processor**
+- Parse and execute modules.
+- Manage sections.
+- Enforce timeouts.
+- Apply error policies.
+- Manage tool lifecycle.
+
+**Output processor**
+- Split streamed output into lines.
+- Compress long blank-line runs.
+- Perform generic prefix compression.
+- Apply line-length limits.
+- Track truncation statistics.
+- Enforce cumulative output budgets.
+
+**Directory utilities**
+- DFS traversal.
+- `.gitignore` handling.
+- Global ignore rules.
+- Depth and entry limits.
+- Symlink handling.
+
+**File utilities**
+- Path resolution.
+- Hashing.
+- Line handling.
+- Atomic writes.
+- Shared file validation.
+
+**Individual tools**
+- Perform their specific operations.
+- Return structured results.
+- Do not implement their own section or output policies.
+
+---
+
+# 12. Acceptance tests
+
+Before considering the implementation complete, verify the following.
+
+### Parser
+- `~~:read` executes.
+- `:read` does not execute.
+- `~~:section` is recognized as a directive.
+- Unknown `~~:` calls produce explicit errors.
+- Tool-like content inside code fences is never executed.
+- Inline-backtick arguments work.
+- Escaped structural markers are recovered.
+- Four-backtick outer fences correctly contain three-backtick inner fences.
+
+### Tree and search
+- `.git` is ignored by default.
+- `.gitignore` rules work.
+- Nested `.gitignore` files work.
+- Negation patterns work.
+- Global ignore rules work.
+- Global ignore settings survive application restarts.
+- `all=true` includes ignored content.
+- `all=true` disables both project and global ignore rules.
+- `all=true` does not disable limits.
+- Neither tool scans unnecessarily deep directories.
+- Search does not collect an entire file list before searching.
+
+### Sections
+- Settings apply across multiple tools.
+- Settings reset at the next section.
+- Output limits are cumulative.
+- Truncated output counts are reported at section end.
+- Line limits are applied after compression.
+- Both truncation directions work.
+- Per-line omitted character counts are accurate.
+- Timeouts cancel long-running operations.
+- All three error policies work correctly.
+
+### combineLines
+- Works with paths.
+- Works with source code.
+- Works with `.gitignore` content.
+- Works with arbitrary text.
+- Preserves exact logical line content and ordering.
+- Compresses six or more consecutive empty lines.
+- Preserves runs of five or fewer empty lines.
+- Reports exact blank-line counts.
+- Handles the one-line lookahead grouping case.
+- Never emits incomplete compression groups.
+- Does not repeatedly rescan accumulated output.
+- Never combines lines across tool boundaries.
+- Compression occurs before line truncation.
+- Structural metadata is exempt from line limits but counts towards output limits.
+
+### File modifications
+- Hash mismatches prevent modifications.
+- Replace defaults to one occurrence.
+- `count=0` replaces all occurrences.
+- Overwrite-lines validates expected content.
+- Failed patches never partially modify files.
+- Atomic writes preserve file characteristics.
+
+### New tools
+- `patch` supports multiple hunks.
+- `exec` correctly executes one-line PowerShell commands.
+- `help` lists available tools.
+- `help` retrieves each tool's actual `help.md`.
+- Every tool has its own documentation.
+
+---
+
+# 13. Implementation priorities
+
+Implement in this order:
+
+1. Shared directory traversal, `.gitignore` and global ignore support.
+2. Optimize `tree` and `search`.
+3. Standardize tool result/error handling and file modification safeguards.
+4. Update the parser to support the new `~~:` prefix and robust code fences.
+5. Implement section configuration and execution policies.
+6. Implement the streaming output processor.
+7. Add blank-line and generic common-prefix compression.
+8. Add line-length truncation and cumulative output tracking.
+9. Implement `patch`.
+10. Implement `exec`.
+11. Implement `help` and documentation for all tools.
+
+Keep the implementation incremental.
+
+After each stage, test existing functionality to ensure it hasn't regressed.
+
+**Overall design principle:** Keep individual tools simple. Put shared behavior into the processor and shared utilities. The agent should have a small, predictable toolset with reliable execution semantics and output that is optimized for LLM comprehension.
+
+
+----
+
+
+REPLACE TOOL IMPROVEMENTS
+
+Priority: Medium
+
+1. Normalize CRLF/LF during matching while preserving original
+   file line endings.
+
+2. Add expected replacement count.
+   Example: expected=1. Abort if actual count differs.
+
+3. Improve failure diagnostics:
+   - Show whether a match was found.
+   - Show matching line numbers.
+   - Help identify whitespace/indentation differences.
+
+4. Add optional whitespace-insensitive matching.
+   Preview the proposed match before applying it.
+
+5. Consider a regex replacement mode for more complex edits.
+
+6. Keep exact matching as the default.
+   Never silently apply fuzzy replacements.
+
+WORKFLOW IMPROVEMENTS
+
+- Always read the latest source before editing.
+- Prefer minimal replacements.
+- Apply one replacement at a time.
+- Verify the replacement count.
+- Read back modified sections.
+- Never assume a successful tool execution means
+  the intended modification was successful.
+
+
+
+-----------------------
+
+IF the root is a git repo, count how many cycles (paste&run) we did since the last time we did a commit, and also how long ago the last commit was (time) aka encurage use to not forget to commit stuff.
+
+
+we need to be able to have multiple instances of the app open.
+
+
+----
+
+interactive shell? -> since we have a input and output window... maybe if possible interactive stuff opens a popup window? idk
+
+
+----
+
