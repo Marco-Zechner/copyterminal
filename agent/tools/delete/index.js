@@ -8,7 +8,14 @@ const { success, failure } = require("../tool-result");
 function run(args = {}, context = {}) {
     const call = toolCall("delete", `path="${args.path}"${args["has-lines"] !== undefined ? ` has-lines=${args["has-lines"]}` : ""}${args.expectedHash !== undefined ? ` expectedHash=${args.expectedHash}` : ""}`);
 
+    const checkpoint = () => {
+        context.checkpoint?.();
+        context.signal?.throwIfAborted();
+    };
+
     try {
+        checkpoint();
+
         validateExpectedHash(args.expectedHash);
 
         const file = resolveFile(args.path, context.cwd);
@@ -30,10 +37,12 @@ function run(args = {}, context = {}) {
             }
         }
 
-        context.signal?.throwIfAborted();
+        checkpoint();
 
         const current = assertUnchanged(file, original);
         verifyExpectedHash(current, args.expectedHash);
+
+        checkpoint();
 
         fs.unlinkSync(file);
 

@@ -726,6 +726,9 @@ textarea[readonly] { color: #aebbd0; }
 .history-section-row.status-failed .history-section-icon { color: #e17b7b; }
 .history-section-row.status-running .history-section-icon { color: #76a9ed; }
 .history-section-row.status-pending .history-section-icon { color: #687386; }
+
+.history-section-row.status-skipped .history-section-icon,
+.history-section-row.status-skipped .history-section-title { color: #687386; }
 .history-section-row.status-interrupted .history-section-icon,
 .history-section-row.status-interrupted .history-section-title { color: #b58ae8; }
 

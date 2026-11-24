@@ -103,7 +103,7 @@ function allowDirectory(scopes, directory) {
     });
 }
 
-function loadAncestorScopes(projectRoot, root, scopes, stats) {
+function loadAncestorScopes(projectRoot, root, scopes, stats, checkpoint) {
     const relative = relativeTo(projectRoot, root);
 
     if (relative === null) {
@@ -115,6 +115,7 @@ function loadAncestorScopes(projectRoot, root, scopes, stats) {
     let directory = projectRoot;
 
     for (const part of relative.split("/")) {
+        checkpoint();
         addProjectIgnore(directory, scopes, stats);
 
         directory = path.join(directory, part);
@@ -174,6 +175,9 @@ function createStats() {
 }
 
 function walkDirectory(root, options, visitor) {
+    const checkpoint = options.checkpoint ?? (() => {});
+    checkpoint();
+
     root = path.resolve(root);
 
     const projectRoot = path.resolve(options.projectRoot ?? root);
@@ -204,6 +208,7 @@ function walkDirectory(root, options, visitor) {
     }
 
     const rootStats = lstatTraversalRoot(root);
+    checkpoint();
 
     if (rootStats.isSymbolicLink()) {
         throw new Error("The selected root is a symbolic link and will not be followed.");
@@ -222,10 +227,13 @@ function walkDirectory(root, options, visitor) {
 
     if (!all) {
         addGlobalIgnore(root, rootScopes, stats, options.globalIgnoreFile);
-        rootScopes = loadAncestorScopes(projectRoot, root, rootScopes, stats);
+        checkpoint();
+        rootScopes = loadAncestorScopes(projectRoot, root, rootScopes, stats, checkpoint);
     }
 
     function visitDirectory(directory, relativeDirectory, depth, ancestors, inheritedScopes) {
+        checkpoint();
+
         if (stats.stopped) return;
 
         if (depth >= maxDepth) {
@@ -240,18 +248,25 @@ function walkDirectory(root, options, visitor) {
             addProjectIgnore(directory, scopes, stats);
         }
 
+        checkpoint();
+
         let entries;
 
         try {
             entries = fs.readdirSync(directory, { withFileTypes: true });
         } catch {
+            checkpoint();
             stats.unreadableDirectories++;
             return;
         }
 
+        checkpoint();
         entries.sort(compareDirectoryEntries);
+        checkpoint();
 
         for (const entry of entries) {
+            checkpoint();
+
             if (stats.stopped) return;
 
             if (stats.scannedEntries >= scanLimit) {
@@ -321,6 +336,8 @@ function walkDirectory(root, options, visitor) {
                 stats
             });
 
+            checkpoint();
+
             const count = typeof result === "number"
                 ? result
                 : Number(result?.count ?? 0);
@@ -372,6 +389,7 @@ function walkDirectory(root, options, visitor) {
     }
 
     visitDirectory(root, "", 0, [], rootScopes);
+    checkpoint();
 
     return stats;
 }

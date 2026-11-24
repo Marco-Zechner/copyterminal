@@ -29,7 +29,14 @@ function run(args, context) {
         `all=${all}`
     ].join(" "));
 
+    const checkpoint = () => {
+        context.checkpoint?.();
+        context.signal?.throwIfAborted();
+    };
+
     try {
+        checkpoint();
+
         if (!query) throw new Error("Missing query argument.");
         if (!args.path) throw new Error("Missing path argument.");
 
@@ -57,6 +64,8 @@ function run(args, context) {
             if (error.code === "ENOENT") throw new Error(`Path not found: ${args.path}`);
             throw error;
         }
+        checkpoint();
+
         const results = [];
 
         let totalMatches = 0;
@@ -70,56 +79,78 @@ function run(args, context) {
         let rootIsSymlink = false;
 
         function searchFile(file, remainingMatches) {
+            checkpoint();
+
+            let stat;
+
             try {
-                const stat = fs.lstatSync(file.absolute);
-
-                if (stat.isSymbolicLink() || !stat.isFile()) {
-                    unreadableFiles++;
-                    return 0;
-                }
-
-                if (stat.size > MAX_FILE_SIZE) {
-                    largeFiles++;
-                    return 0;
-                }
-
-                const buffer = fs.readFileSync(file.absolute);
-
-                if (buffer.subarray(0, Math.min(buffer.length, 8192)).includes(0)) {
-                    binaryFiles++;
-                    return 0;
-                }
-
-                const lines = buffer.toString("utf8").split(/\r\n|\r|\n/);
-                let foundInFile = 0;
-
-                filesSearched++;
-
-                for (let i = 0; i < lines.length; i++) {
-                    if (!matches(lines[i])) continue;
-
-                    foundInFile++;
-                    totalMatches++;
-
-                    const from = Math.max(0, i - linesAround);
-                    const to = Math.min(lines.length - 1, i + linesAround);
-
-                    results.push({
-                        file: file.relative,
-                        line: i + 1,
-                        lines: lines.slice(from, to + 1),
-                        from: from + 1,
-                        matchIndex: i - from
-                    });
-
-                    if (foundInFile >= remainingMatches) break;
-                }
-
-                return foundInFile;
+                stat = fs.lstatSync(file.absolute);
             } catch {
+                checkpoint();
                 unreadableFiles++;
                 return 0;
             }
+
+            checkpoint();
+
+            if (stat.isSymbolicLink() || !stat.isFile()) {
+                unreadableFiles++;
+                return 0;
+            }
+
+            if (stat.size > MAX_FILE_SIZE) {
+                largeFiles++;
+                return 0;
+            }
+
+            let buffer;
+
+            try {
+                buffer = fs.readFileSync(file.absolute);
+            } catch {
+                checkpoint();
+                unreadableFiles++;
+                return 0;
+            }
+
+            // Cancellation checks must remain outside filesystem error handlers.
+            checkpoint();
+
+            if (buffer.subarray(0, Math.min(buffer.length, 8192)).includes(0)) {
+                binaryFiles++;
+                return 0;
+            }
+
+            const lines = buffer.toString("utf8").split(/\r\n|\r|\n/);
+            let foundInFile = 0;
+
+            filesSearched++;
+
+            for (let i = 0; i < lines.length; i++) {
+                if (i % 256 === 0) checkpoint();
+
+                if (!matches(lines[i])) continue;
+
+                foundInFile++;
+                totalMatches++;
+
+                const from = Math.max(0, i - linesAround);
+                const to = Math.min(lines.length - 1, i + linesAround);
+
+                results.push({
+                    file: file.relative,
+                    line: i + 1,
+                    lines: lines.slice(from, to + 1),
+                    from: from + 1,
+                    matchIndex: i - from
+                });
+
+                if (foundInFile >= remainingMatches) break;
+            }
+
+            checkpoint();
+
+            return foundInFile;
         }
 
         if (rootStats.isSymbolicLink()) {
@@ -132,6 +163,7 @@ function run(args, context) {
             walkStats = walkDirectory(root, {
                 projectRoot,
                 globalIgnoreFile: context.globalIgnoreFile,
+                checkpoint,
                 maxDepth: depth,
                 maxEntries,
                 maxFiles,
@@ -176,9 +208,12 @@ function run(args, context) {
             output += "[NO MATCHES] No matching lines found in the searched files.\r\n";
         } else {
             for (const result of results) {
+                checkpoint();
+
                 output += `FILE ${JSON.stringify(result.file)}:${result.line}\r\n`;
 
                 for (let i = 0; i < result.lines.length; i++) {
+                    if (i % 256 === 0) checkpoint();
                     const lineNumber = result.from + i;
                     const marker = i === result.matchIndex ? ">" : " ";
                     output += `${marker} ${String(lineNumber).padStart(5)} | ${result.lines[i]}\r\n`;
@@ -234,6 +269,8 @@ function run(args, context) {
         }
 
         if (all) output += "[ALL] Ignore filtering disabled; safety limits remain active.\r\n";
+
+        checkpoint();
 
         return success(output);
     } catch (error) {

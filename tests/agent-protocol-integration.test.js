@@ -84,7 +84,7 @@ test("sections are native directives and not counted as tool executions", async 
 test("unsupported section arguments fail before any tools execute", () => {
     const source = wrap([
         "~~:echo must-not-run",
-        "~~:section maxOutputChars=1000"
+        "~~:section unsupportedSetting=1000"
     ]);
 
     const result = agent.parse(source);

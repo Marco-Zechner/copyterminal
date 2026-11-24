@@ -30,11 +30,13 @@ function parseBoolean(value, name) {
     throw new Error(`${name} must be true or false.`);
 }
 
-function getLineStarts(lines) {
+function getLineStarts(lines, checkpoint) {
     const starts = [];
     let offset = 0;
 
     for (const line of lines) {
+        if (starts.length % 256 === 0) checkpoint();
+
         starts.push(offset);
         offset += line.length + 1;
     }
@@ -55,11 +57,13 @@ function lineNumberAt(starts, position) {
     return Math.max(1, low);
 }
 
-function findExactMatches(source, search, limit) {
+function findExactMatches(source, search, limit, checkpoint) {
     const matches = [];
     let position = 0;
 
     while (matches.length < limit) {
+        if (matches.length % 256 === 0) checkpoint();
+
         const found = source.indexOf(search, position);
         if (found === -1) break;
 
@@ -76,24 +80,36 @@ function normalizeWhitespace(line) {
     return line.replace(/^[ \t]+|[ \t]+$/g, "").replace(/[ \t]+/g, " ");
 }
 
-function findWhitespaceMatches(lines, search, limit = 2) {
-    const wanted = search.split("\n").map(normalizeWhitespace);
+function findWhitespaceMatches(lines, search, checkpoint, limit = 2) {
+    function normalizeLines(input) {
+        return input.map((line, index) => {
+            if (index % 256 === 0) checkpoint();
+
+            return normalizeWhitespace(line);
+        });
+    }
+
+    const wanted = normalizeLines(search.split("\n"));
 
     if (!wanted.some(Boolean)) {
         throw new Error("Whitespace-insensitive matching requires non-whitespace old content.");
     }
 
-    const normalized = lines.map(normalizeWhitespace);
+    const normalized = normalizeLines(lines);
     const source = "\n" + normalized.join("\n") + "\n";
     const needle = "\n" + wanted.join("\n") + "\n";
 
-    const normalizedStarts = getLineStarts(normalized);
-    const originalStarts = getLineStarts(lines);
+    checkpoint();
+
+    const normalizedStarts = getLineStarts(normalized, checkpoint);
+    const originalStarts = getLineStarts(lines, checkpoint);
 
     const matches = [];
     let position = 0;
 
     while (matches.length < limit) {
+        checkpoint();
+
         const found = source.indexOf(needle, position);
         if (found === -1) break;
 
@@ -127,14 +143,17 @@ function describeMatches(matches, starts) {
     return numbers.join(", ") + (omitted > 0 ? ` (+${omitted} more)` : "");
 }
 
-function describeMismatch(lines, search, starts) {
+function describeMismatch(lines, search, starts, checkpoint) {
+    checkpoint();
     const candidate = search.replace(/\n$/, "");
 
     if (!candidate.split("\n").some(line => normalizeWhitespace(line))) {
         return "";
     }
 
-    const matches = findWhitespaceMatches(lines, candidate, 2);
+    const matches = findWhitespaceMatches(lines, candidate, checkpoint, 2);
+
+    checkpoint();
 
     if (!matches.length) return "";
 
@@ -142,11 +161,15 @@ function describeMismatch(lines, search, starts) {
         "\r\nCheck indentation, tabs and trailing spaces. No fuzzy replacement was applied.";
 }
 
-function applyMatches(source, replacement, matches) {
+function applyMatches(source, replacement, matches, checkpoint) {
     const parts = [];
     let position = 0;
 
-    for (const match of matches) {
+    for (let i = 0; i < matches.length; i++) {
+        if (i % 256 === 0) checkpoint();
+
+        const match = matches[i];
+
         parts.push(source.slice(position, match.start), replacement);
         position = match.end;
     }
@@ -187,7 +210,14 @@ function run(args = {}, context = {}) {
             .filter(key => args[key] !== undefined)
             .map(key => ` ${key}=${args[key]}`).join(""));
 
+    const checkpoint = () => {
+        context.checkpoint?.();
+        context.signal?.throwIfAborted();
+    };
+
     try {
+        checkpoint();
+
         for (const key of Object.keys(args)) {
             if (!ALLOWED_ARGS.has(key)) throw new Error(`Unknown replace argument: ${key}`);
         }
@@ -223,19 +253,24 @@ function run(args = {}, context = {}) {
             }
         }
 
+        checkpoint();
+
         const file = resolveFile(args.path, context.cwd);
         const original = readTextSnapshot(file);
 
+        checkpoint();
+
         verifyExpectedHash(original, args.expectedHash);
         assertEditableText(original);
-        context.signal?.throwIfAborted();
 
         const source = normalizeLineEndings(original.text);
-        const starts = getLineStarts(original.lines);
+        const starts = getLineStarts(original.lines, checkpoint);
 
         const matches = whitespaceInsensitive
-            ? findWhitespaceMatches(original.lines, oldContent)
-            : findExactMatches(source, oldContent, limit);
+            ? findWhitespaceMatches(original.lines, oldContent, checkpoint)
+            : findExactMatches(source, oldContent, limit, checkpoint);
+
+        checkpoint();
 
         const locations = describeMatches(matches, starts);
 
@@ -244,7 +279,9 @@ function run(args = {}, context = {}) {
         }
 
         if (!matches.length) {
-            const hint = whitespaceInsensitive ? "" : describeMismatch(original.lines, oldContent, starts);
+            const hint = whitespaceInsensitive ? "" : describeMismatch(original.lines, oldContent, starts, checkpoint);
+
+            checkpoint();
 
             if (expected === 0) {
                 return success(`${call}0 replacements - expected zero; file unchanged.\r\nSHA-256: ${original.hash}\r\n`);
@@ -258,9 +295,14 @@ function run(args = {}, context = {}) {
             throw new Error(`Replacement count mismatch: expected ${expected}, found ${matches.length} selected matches at original lines ${locations}. File was not modified.`);
         }
 
-        const updated = preserveTextFormat(applyMatches(source, newContent, matches), original);
+        const updated = preserveTextFormat(applyMatches(source, newContent, matches, checkpoint), original);
+
+        checkpoint();
+
         const bytes = encodeText(updated, original);
         const proposedHash = sha256(bytes);
+
+        checkpoint();
 
         if (dryRun) {
             return success(
@@ -275,7 +317,7 @@ function run(args = {}, context = {}) {
 
         const unchanged = proposedHash === original.hash;
         const hash = unchanged ? original.hash : atomicWriteFile(file, bytes, {
-            original, expectedHash: args.expectedHash, signal: context.signal
+            original, expectedHash: args.expectedHash, signal: context.signal, checkpoint
         });
 
         return success(

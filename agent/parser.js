@@ -1,4 +1,5 @@
 const { INVOCATION_PREFIX, START_MARKER, END_MARKER } = require("./protocol");
+const { normalizeSectionConfig } = require("./section-config");
 
 const RAW_COMMANDS = new Set(["echo", "git"]);
 const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "pwsh"]);
@@ -280,10 +281,10 @@ function parseHeader(line, transportEscaped, toolNames) {
     const args = parseArguments(raw, offset);
 
     if (type === "section") {
-        const unsupported = Object.keys(args).filter(key => key !== "title");
-
-        if (unsupported.length) {
-            syntaxError(`Unsupported section argument: ${unsupported.join(", ")}.`, offset);
+        try {
+            normalizeSectionConfig(args);
+        } catch (error) {
+            syntaxError(error.message, offset);
         }
     }
 

@@ -10,7 +10,14 @@ function run(args = {}, context = {}) {
 
     const call = toolCall("write", `path="${args.path}" overwrite=${overwrite}${args.expectedHash !== undefined ? ` expectedHash=${args.expectedHash}` : ""}`);
 
+    const checkpoint = () => {
+        context.checkpoint?.();
+        context.signal?.throwIfAborted();
+    };
+
     try {
+        checkpoint();
+
         if (!context.validCodeBlock) throw new Error("Missing or invalid code block. Write was not executed.");
         if (typeof args.content !== "string") throw new Error("Write content must be text.");
 
@@ -33,19 +40,24 @@ function run(args = {}, context = {}) {
 
         const original = exists ? readTextSnapshot(file) : null;
 
+        checkpoint();
+
         verifyExpectedHash(original, args.expectedHash);
 
         const text = original ? preserveTextFormat(args.content, original) : args.content;
         const bytes = encodeText(text, original ?? {});
 
+        const lines = splitTextLines(text).length;
+        const chars = Array.from(text).length;
+
+        checkpoint();
+
         const hash = atomicWriteFile(file, bytes, {
             original,
             expectedHash: args.expectedHash,
-            signal: context.signal
+            signal: context.signal,
+            checkpoint
         });
-
-        const lines = splitTextLines(text).length;
-        const chars = Array.from(text).length;
 
         return success(`${call}${lines} lines - ${chars} char\r\nSHA-256: ${hash}\r\n`);
     } catch (error) {

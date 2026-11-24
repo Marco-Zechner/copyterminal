@@ -148,7 +148,10 @@ test("the processor rejects missing and malformed results and continues after fa
         good: { run: () => success("FINAL SUCCESS\r\n", 0) }
     };
 
-    const run = startRun(Object.keys(tools).map(type => ({ type, value: "" })), tools, cwd);
+    const run = startRun([
+        { type: "section", args: { error: "continue-next-tool" } },
+        ...Object.keys(tools).map(type => ({ type, value: "" }))
+    ], tools, cwd);
     const exit = await run.done;
 
     assert.equal(exit.code, 1);
@@ -198,7 +201,10 @@ test("streamed output is not duplicated by returned tool output", async t => {
         }
     };
 
-    const run = startRun(Object.keys(tools).map(type => ({ type })), tools, cwd);
+    const run = startRun([
+        { type: "section", args: { error: "continue-next-tool" } },
+        ...Object.keys(tools).map(type => ({ type }))
+    ], tools, cwd);
 
     assert.equal((await run.done).code, 1);
 
@@ -273,7 +279,7 @@ test("stopping an Agent run aborts the tool and retains the execution lock until
     assert.match(run.output.join(""), /Tool execution failures \(thrown\/structured\): 0/);
 
     assert.deepEqual(run.events.filter(event => event.event === "tool-end").map(event => event.status), [
-        "interrupted"
+        "interrupted", "skipped"
     ]);
 
     const freshRun = startRun([{ type: "next" }], tools, cwd);

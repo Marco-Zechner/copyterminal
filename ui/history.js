@@ -564,6 +564,7 @@
             case "failed": return "✕";
             case "running": return "●";
             case "interrupted": return "■";
+            case "skipped": return "–";
             default: return "○";
         }
     }
@@ -713,16 +714,28 @@
             let sectionIndex = 0, toolIndex = 0;
             let parent = null;
             for (const module of input) {
-                if (!module || ["text", "unknown"].includes(module.type)) continue;
+                if (!module || module.type === "text") continue;
+
                 if (module.type === "section") {
                     parent = createSection(`agent-section-${++sectionIndex}`, module.args?.title?.trim() || "(untitled)");
                     entry.sections.push(parent);
-                } else {
-                    const detail = module.args?.path || (module.type === "git" ? module.value : "");
-                    const tool = createSection(`agent-tool-${++toolIndex}`, `${window.AgentProtocol.INVOCATION_PREFIX}${module.type}${detail ? ` ${detail}` : ""}`);
-                    tool.kind = "tool";
-                    (parent ? parent.children : entry.sections).push(tool);
+                    continue;
                 }
+
+                if (module.type === "unknown" && !String(module.value ?? "").trim()) continue;
+
+                if (!parent) {
+                    parent = createSection("agent-section-0", "Default section");
+                    entry.sections.push(parent);
+                }
+
+                if (module.type === "unknown") continue;
+
+                const detail = module.args?.path || (module.type === "git" ? module.value : "");
+                const tool = createSection(`agent-tool-${++toolIndex}`, `${window.AgentProtocol.INVOCATION_PREFIX}${module.type}${detail ? ` ${detail}` : ""}`);
+
+                tool.kind = "tool";
+                parent.children.push(tool);
             }
         }
 
@@ -786,9 +799,12 @@
             if (current.rawLineBuffer) { inspectRawLine(current, current.rawLineBuffer); current.rawLineBuffer = ""; }
             const tool = findSection(current.sections, metadata.toolId);
             const status = metadata.status || "done";
-            if (tool && metadata.error) tool.error = metadata.error;
             if (current.activeAgentTool?.id === metadata.toolId) closeAgentTool(current, status);
-            else if (tool && tool.status !== "failed") tool.status = status;
+
+            if (tool) {
+                tool.status = status;
+                if (metadata.error) tool.error = metadata.error;
+            }
         } else if (event === "section-failed") {
             const section = findSection(current.sections, metadata.sectionId);
 
@@ -803,13 +819,13 @@
         } else if (event === "section-end") {
             const section = findSection(current.sections, metadata.sectionId);
 
-            if (section && section.status !== "failed") {
-                section.status = metadata.status || "done";
-            }
+            const status = metadata.status || "done";
 
             if (current.activeAgentSection?.id === metadata.sectionId) {
-                closeAgentSection(current, metadata.status || "done");
+                closeAgentSection(current, status);
             }
+
+            if (section) section.status = status;
         }
 
         render();

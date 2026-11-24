@@ -28,7 +28,13 @@ function run(args, context) {
 
     const call = toolCall("tree", callArgs);
 
+    const checkpoint = () => {
+        context.checkpoint?.();
+        context.signal?.throwIfAborted();
+    };
+
     try {
+        checkpoint();
         if (!args.path) throw new Error("Missing path argument.");
         if (!Number.isInteger(depth) || depth < 0) throw new Error("depth must be a non-negative integer.");
         if (!Number.isInteger(maxEntries) || maxEntries < 1) throw new Error("maxEntries must be a positive integer.");
@@ -52,6 +58,8 @@ function run(args, context) {
             if (error.code === "ENOENT") throw new Error(`Path not found: ${args.path}`);
             throw error;
         }
+        checkpoint();
+
         const displayRoot = String(args.path).replace(/\\/g, "/");
 
         if (rootStats.isSymbolicLink()) {
@@ -75,6 +83,7 @@ function run(args, context) {
         const stats = walkDirectory(root, {
             projectRoot,
             globalIgnoreFile: context.globalIgnoreFile,
+            checkpoint,
             maxDepth: depth,
             maxEntries,
             all
@@ -177,6 +186,8 @@ function run(args, context) {
         }
 
         if (all) output.push("[ALL] Ignore filtering disabled; safety limits remain active.\r\n");
+
+        checkpoint();
 
         return success(output.join(""));
     } catch (error) {

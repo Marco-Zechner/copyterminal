@@ -1,25 +1,88 @@
 const path = require("node:path");
 const os = require("node:os");
+const { performance } = require("node:perf_hooks");
+
+const MAX_TIMER_DELAY = 2147483647;
+
 const { validateToolResult } = require("../../tools/tool-result");
+const { normalizeSectionConfig } = require("../../section-config");
+const { toolCall, ensureNewline } = require("../../tools/file-utils");
 
 let activeRun = null;
+
+function buildExecutionPlan(input, tools) {
+    const sections = [];
+    let section = null;
+    let sectionIndex = 0;
+    let toolIndex = 0;
+
+    function createSection(id, settings, implicit = false) {
+        section = { id, settings, implicit, items: [], status: "pending" };
+        sections.push(section);
+    }
+
+    for (const module of input) {
+        if (!module || module.type === "text") continue;
+
+        if (module.type === "section") {
+            createSection(`agent-section-${++sectionIndex}`, normalizeSectionConfig(module.args ?? {}));
+            continue;
+        }
+
+        if (module.type === "unknown" && !String(module.value ?? "").trim()) continue;
+
+        if (module.type !== "unknown" && !Object.hasOwn(tools, module.type)) {
+            throw new Error(`Unknown tool: ${module.type}`);
+        }
+
+        if (!section) {
+            createSection("agent-section-0", normalizeSectionConfig(), true);
+        }
+
+        section.items.push({
+            module,
+            id: module.type === "unknown" ? null : `agent-tool-${++toolIndex}`,
+            status: "pending"
+        });
+    }
+
+    return { sections, requestedToolCalls: toolIndex };
+}
+
+function getToolArguments(module) {
+    switch (module.type) {
+        case "write":
+            return { ...module.args, content: module.value };
+        case "replace":
+            return { ...module.args, oldContent: module.oldContent, newContent: module.newContent };
+        case "overwrite-lines":
+            return { ...module.args, content: module.value, expectedContent: module.expectedContent };
+        case "pwsh":
+            return { script: module.value };
+        case "read":
+        case "delete":
+        case "tree":
+        case "search":
+            return module.args;
+        default:
+            return module.value;
+    }
+}
+
+function yieldExecution() {
+    return new Promise(resolve => setTimeout(resolve, 1));
+}
 
 function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", onOutput, onExit }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
-    for (const module of input) {
-        if (module?.type !== "section") continue;
+    let plan;
 
-        const unsupported = Object.keys(module.args || {}).filter(key => key !== "title");
-
-        if (unsupported.length) {
-            return { ok: false, error: `Unsupported section argument: ${unsupported.join(", ")}` };
-        }
-
-        if (module.args?.title !== undefined && typeof module.args.title !== "string") {
-            return { ok: false, error: "Section title must be text." };
-        }
+    try {
+        plan = buildExecutionPlan(input, tools);
+    } catch (error) {
+        return { ok: false, error: error.message };
     }
 
     const startedAt = Date.now();
@@ -27,43 +90,259 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     const availableTools = Object.keys(tools);
 
     const stats = {
-        requestedToolCalls: input.filter(module => module && module.type !== "text" && module.type !== "unknown" && Object.hasOwn(tools, module.type)).length,
+        requestedToolCalls: plan.requestedToolCalls,
         startedToolCalls: 0,
         returnedToolCalls: 0,
         failedToolCalls: 0,
+        skippedToolCalls: 0,
+        interruptedToolCalls: 0,
+        timedOutSections: 0,
         unknownBlocks: 0,
         outputChars: 0
     };
 
-    const state = { stopped: false, onExit, activeController: null, finished: false, sectionCount: 0, activeSectionId: null, activeSectionFailed: false, toolCount: 0, activeToolId: null };
+    const state = {
+        stopped: false,
+        activeController: null,
+        activeSection: null,
+        finished: false
+    };
 
     function emit(value, countAsOutput = true, metadata = { stream: "agent" }) {
         const text = String(value ?? "");
         if (!text && !metadata?.event) return;
 
-        if (text && countAsOutput && metadata?.stream !== "diagnostic") stats.outputChars += text.length;
+        if (text && countAsOutput && metadata?.stream !== "diagnostic") {
+            stats.outputChars += text.length;
+        }
+
         onOutput(text, metadata);
     }
 
-    function closeSection(status) {
-        if (!state.activeSectionId) return;
+    function event(name, metadata = {}) {
+        emit("", false, { stream: "ui", event: name, ...metadata });
+    }
 
-        emit("", false, { stream: "ui", event: "section-end", sectionId: state.activeSectionId, status });
-        state.activeSectionId = null;
-        state.activeSectionFailed = false;
+    function clearDeadlineTimer(section) {
+        if (section.timer !== undefined) {
+            clearTimeout(section.timer);
+            section.timer = undefined;
+        }
+    }
+
+    function remainingTime(section) {
+        return Math.max(0, section.deadline - performance.now());
+    }
+
+    function checkDeadline(section) {
+        if (section.timedOut) return true;
+
+        if (state.stopped || state.activeSection !== section || remainingTime(section) > 0) {
+            return false;
+        }
+
+        section.timedOut = true;
+        stats.timedOutSections++;
+
+        clearDeadlineTimer(section);
+
+        state.activeController?.abort(new Error("Section deadline exceeded."));
+
+        return true;
+    }
+
+    function scheduleDeadline(section) {
+        if (!Number.isFinite(section.deadline) || state.stopped || state.activeSection !== section) return;
+
+        if (checkDeadline(section)) return;
+
+        const delay = Math.min(MAX_TIMER_DELAY, Math.max(1, Math.ceil(remainingTime(section))));
+
+        section.timer = setTimeout(() => {
+            section.timer = undefined;
+            scheduleDeadline(section);
+        }, delay);
+    }
+
+    function startSection(section) {
+        state.activeSection = section;
+        section.status = "running";
+        section.timedOut = false;
+
+        section.deadline = Number.isFinite(section.settings.timeout)
+            ? performance.now() + section.settings.timeout
+            : Infinity;
+
+        scheduleDeadline(section);
+
+        event("section-start", {
+            sectionId: section.id,
+            title: section.settings.title,
+            settings: section.settings,
+            implicit: section.implicit
+        });
+    }
+
+    function endSection(section, status) {
+        clearDeadlineTimer(section);
+
+        section.status = status;
+
+        event("section-end", {
+            sectionId: section.id,
+            status
+        });
+
+        if (state.activeSection === section) state.activeSection = null;
+    }
+
+    function endTool(section, item, status, error = null, exitCode) {
+        item.status = status;
+
+        if (status === "failed") stats.failedToolCalls++;
+        if (status === "skipped") stats.skippedToolCalls++;
+        if (status === "interrupted") stats.interruptedToolCalls++;
+
+        event("tool-end", {
+            sectionId: section.id,
+            toolId: item.id,
+            status,
+            ...(error ? { error } : {}),
+            ...(exitCode !== undefined ? { exitCode } : {})
+        });
+    }
+
+    function skipPendingItems(section, reason) {
+        for (const item of section.items) {
+            if (item.status !== "pending") continue;
+
+            if (item.id) endTool(section, item, "skipped", reason);
+            else item.status = "skipped";
+        }
+    }
+
+    function skipPendingSections(reason) {
+        for (const section of plan.sections) {
+            if (section.status !== "pending") continue;
+
+            skipPendingItems(section, reason);
+            endSection(section, "skipped");
+        }
+    }
+
+    async function executeTool(section, item) {
+        const module = item.module;
+        const tool = tools[module.type];
+        const controller = new AbortController();
+
+        state.activeController = controller;
+        item.status = "running";
+        stats.startedToolCalls++;
+
+        event("tool-start", {
+            toolId: item.id,
+            sectionId: section.id,
+            title: module.type
+        });
+
+        let error = null;
+        let exitCode;
+        let streamedOutput = false;
+
+        function checkpoint() {
+            checkDeadline(section);
+
+            if (state.stopped) {
+                throw new Error("Execution stopped.");
+            }
+
+            if (section.timedOut) {
+                throw new Error("Section deadline exceeded.");
+            }
+
+            controller.signal.throwIfAborted();
+        }
+
+        try {
+            if (!state.stopped && !checkDeadline(section)) {
+                const rawResult = await tool.run(getToolArguments(module), {
+                    cwd: rootFolder,
+                    signal: controller.signal,
+                    sectionSettings: section.settings,
+                    deadline: section.deadline,
+                    remainingTime: () => remainingTime(section),
+                    checkpoint,
+                    validCodeBlock: module.validCodeBlock,
+                    onOutput: (value, metadata) => {
+                        if (activeRun !== state || state.stopped || item.status !== "running" || checkDeadline(section)) return;
+
+                        if (String(value ?? "").length && !metadata?.event && metadata?.stream !== "diagnostic") {
+                            streamedOutput = true;
+                        }
+
+                        emit(value, true, metadata);
+                    }
+                });
+
+                stats.returnedToolCalls++;
+
+                if (!state.stopped && !checkDeadline(section)) {
+                    const result = validateToolResult(rawResult);
+
+                    exitCode = result.exitCode;
+
+                    if (streamedOutput && result.output?.length) {
+                        throw new Error("Invalid tool result: a tool cannot both stream and return content output.");
+                    }
+
+                    if (result.output !== undefined) emit(result.output);
+
+                    if (!result.ok) {
+                        error = result.error;
+
+                        if (!result.output) emit(`[Tool error] ${error}\r\n`);
+                    }
+                }
+            }
+        } catch (failure) {
+            if (!state.stopped && !checkDeadline(section)) {
+                error = failure?.message || String(failure) || "Tool failed.";
+                emit(`[Tool error] ${error}\r\n`);
+            }
+        } finally {
+            state.activeController = null;
+        }
+
+        if (state.stopped) {
+            endTool(section, item, "interrupted", "Execution stopped.");
+            return "interrupted";
+        }
+
+        if (checkDeadline(section)) {
+            endTool(section, item, "interrupted", "Section deadline exceeded.", exitCode);
+            return "interrupted";
+        }
+
+        if (error) {
+            endTool(section, item, "failed", error, exitCode);
+
+            event("section-failed", {
+                sectionId: section.id,
+                error
+            });
+
+            return "failed";
+        }
+
+        endTool(section, item, "done", null, exitCode);
+        return "done";
     }
 
     function finish(code, signal, error = null) {
         if (state.finished) return;
-        if (state.activeToolId) {
-            emit("", false, { stream: "ui", event: "tool-end", toolId: state.activeToolId, status: signal === "stopped" ? "interrupted" : "failed", error: error?.message });
-            state.activeToolId = null;
-        }
-        if (state.activeSectionId) closeSection(signal === "stopped" ? "interrupted" : error || state.activeSectionFailed ? "failed" : "done");
         state.finished = true;
 
         if (error) {
-            stats.failedToolCalls++;
             emit(`\r\n[Agent error] ${error.message ?? String(error)}\r\n`);
         }
 
@@ -80,6 +359,9 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
             `Tool calls started: ${stats.startedToolCalls}`,
             `Tool calls returned: ${stats.returnedToolCalls}`,
             `Tool execution failures (thrown/structured): ${stats.failedToolCalls}`,
+            `Tool calls skipped: ${stats.skippedToolCalls}`,
+            `Tool calls interrupted: ${stats.interruptedToolCalls}`,
+            `Sections timed out: ${stats.timedOutSections}`,
             `Unknown content blocks: ${stats.unknownBlocks}`,
             `Run output: ${stats.outputChars.toLocaleString()} characters`,
             `Finished: ${new Date(finishedAt).toLocaleString()}`,
@@ -88,7 +370,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         ].join("\r\n"), false, { stream: "ui" });
 
         if (activeRun === state) activeRun = null;
-        state.onExit({ code, signal });
+
+        onExit({ code, signal });
     }
 
     activeRun = state;
@@ -108,158 +391,110 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
     void (async () => {
         try {
-            for (const module of input) {
-                if (activeRun !== state || state.stopped) return;
-                if (!module || module.type === "text") continue;
+            let stopAfterSection = false;
+            let stoppedByTimeout = false;
 
-                if (module.type === "section") {
-                    closeSection(state.activeSectionFailed ? "failed" : "done");
+            for (const section of plan.sections) {
+                if (state.stopped || stopAfterSection) break;
 
-                    state.activeSectionId = `agent-section-${++state.sectionCount}`;
-                    state.activeSectionFailed = false;
+                startSection(section);
 
-                    emit("", false, {
-                        stream: "ui",
-                        event: "section-start",
-                        sectionId: state.activeSectionId,
-                        title: String(module.args?.title ?? "").trim()
+                let failed = false;
+
+                for (const item of section.items) {
+                    if (state.stopped || checkDeadline(section)) break;
+
+                    if (!item.id) {
+                        stats.unknownBlocks++;
+                        emit(toolCall("unknown") + ensureNewline(String(item.module.value)));
+                        item.status = "done";
+                    } else {
+                        const status = await executeTool(section, item);
+
+                        if (status === "interrupted") break;
+
+                        if (status === "failed") {
+                            failed = true;
+
+                            if (section.settings.error !== "continue-next-tool") {
+                                const policy = section.settings.error;
+
+                                emit(`[Error policy] ${policy}: skipping remaining operations.\r\n`);
+
+                                skipPendingItems(section, `Skipped by error=${policy}.`);
+                                stopAfterSection = policy === "stop";
+
+                                break;
+                            }
+                        }
+                    }
+
+                    await yieldExecution();
+                }
+
+                if (state.stopped) {
+                    skipPendingItems(section, "Execution stopped.");
+                    endSection(section, "interrupted");
+                    break;
+                }
+
+                if (checkDeadline(section)) {
+                    const reason = `Section deadline exceeded (${section.settings.timeout} ms).`;
+
+                    emit(`[Section timeout] ${reason}\r\n`);
+
+                    event("section-failed", {
+                        sectionId: section.id,
+                        error: reason
                     });
 
-                    await new Promise(resolve => setTimeout(resolve, 1));
-                    continue;
-                }
+                    skipPendingItems(section, reason);
+                    endSection(section, "interrupted");
 
-                if (module.type === "unknown") {
-                    const value = String(module.value ?? "");
-
-                    if (!value.trim()) continue;
-
-                    stats.unknownBlocks++;
-
-                    const { toolCall, ensureNewline } = require("../../tools/file-utils");
-                    emit(toolCall("unknown") + ensureNewline(value));
+                    if (section.settings.error === "stop") {
+                        stopAfterSection = true;
+                        stoppedByTimeout = true;
+                    }
                 } else {
-                    const tool = tools[module.type];
+                    endSection(section, failed ? "failed" : "done");
+                }
 
-                    if (!tool) throw new Error(`Unknown tool: ${module.type}`);
+                if (!stopAfterSection) await yieldExecution();
+            }
 
-                    stats.startedToolCalls++;
+            if (state.stopped) {
+                skipPendingSections("Execution stopped.");
+                finish(null, "stopped");
+            } else {
+                if (stopAfterSection) {
+                    skipPendingSections(stoppedByTimeout
+                        ? "Skipped after section timeout with error=stop."
+                        : "Skipped by error=stop.");
+                }
 
-                    let args;
+                if (stoppedByTimeout) {
+                    finish(null, "timeout");
+                } else {
+                    finish(stats.failedToolCalls > 0 || stats.timedOutSections > 0 ? 1 : 0, null);
+                }
+            }
+        } catch (error) {
+            const section = state.activeSection;
 
-                    switch (module.type) {
-                        case "write":
-                            args = { ...module.args, content: module.value };
-                            break;
-                        case "replace":
-                            args = { ...module.args, oldContent: module.oldContent, newContent: module.newContent };
-                            break;
-                        case "overwrite-lines":
-                            args = { ...module.args, content: module.value, expectedContent: module.expectedContent };
-                            break;
-                        case "pwsh":
-                            args = { script: module.value };
-                            break;
-
-                        case "read":
-                        case "delete":
-                        case "tree":
-                        case "search":
-                            args = module.args;
-                            break;
-                        case "git":
-                            args = module.value;
-                            break;
-                        default:
-                            args = module.value;
-                            break;
-                    }
-
-                    state.activeToolId = `agent-tool-${++state.toolCount}`;
-                    emit("", false, { stream: "ui", event: "tool-start", toolId: state.activeToolId, sectionId: state.activeSectionId, title: module.type });
-
-                    if (state.stopped) return;
-
-                    const controller = new AbortController();
-
-                    state.activeController = controller;
-
-                    let error = null;
-                    let exitCode;
-                    let streamedOutput = false;
-
-                    try {
-                        const rawResult = await tool.run(args, {
-                            cwd: rootFolder,
-                            signal: controller.signal,
-                            validCodeBlock: module.validCodeBlock,
-                            onOutput: (value, metadata) => {
-                                if (activeRun !== state || state.stopped) return;
-
-                                if (String(value ?? "").length && !metadata?.event && metadata?.stream !== "diagnostic") {
-                                    streamedOutput = true;
-                                }
-
-                                emit(value, true, metadata);
-                            }
-                        });
-
-                        stats.returnedToolCalls++;
-
-                        if (activeRun !== state || state.stopped) return;
-
-                        const result = validateToolResult(rawResult);
-
-                        exitCode = result.exitCode;
-
-                        if (streamedOutput && result.output?.length) {
-                            throw new Error("Invalid tool result: a tool cannot both stream and return content output.");
-                        }
-
-                        if (result.output !== undefined) emit(result.output);
-
-                        if (!result.ok) {
-                            error = result.error;
-
-                            if (!result.output) emit(`[Tool error] ${error}\r\n`);
-                        }
-                    } catch (failure) {
-                        if (activeRun !== state || state.stopped) return;
-
-                        error = failure?.message || String(failure) || "Tool failed.";
-                        emit(`[Tool error] ${error}\r\n`);
-                    } finally {
-                        state.activeController = null;
-                    }
-                    if (error) {
-                        stats.failedToolCalls++;
-                        if (state.activeSectionId) {
-                            state.activeSectionFailed = true;
-                            emit("", false, { stream: "ui", event: "section-failed", sectionId: state.activeSectionId, error });
-                        }
-                    }
-                    if (state.activeToolId) {
-                        emit("", false, { stream: "ui", event: "tool-end", toolId: state.activeToolId, status: error ? "failed" : "done", error, exitCode });
-                        state.activeToolId = null;
+            if (section) {
+                for (const item of section.items) {
+                    if (item.id && item.status === "running") {
+                        endTool(section, item, state.stopped ? "interrupted" : "failed", error.message);
                     }
                 }
 
-                await new Promise(resolve => setTimeout(resolve, 1));
+                skipPendingItems(section, "Execution aborted.");
+                endSection(section, state.stopped ? "interrupted" : "failed");
             }
 
-            if (activeRun !== state || state.stopped) return;
+            skipPendingSections("Execution aborted.");
 
-            finish(stats.failedToolCalls > 0 ? 1 : 0, null);
-        } catch (error) {
-            if (activeRun !== state || state.stopped) return;
-
-            finish(1, null, error);
-        } finally {
-            // Do not release the execution lock while an interrupted tool
-            // or external process is still settling.
-            if (activeRun === state && state.stopped) {
-                finish(null, "stopped");
-            }
+            finish(state.stopped ? null : 1, state.stopped ? "stopped" : null, error);
         }
     })();
 
@@ -276,7 +511,7 @@ function stop() {
     state.stopped = true;
     state.activeController?.abort();
 
-    // The execution loop finishes the run after the active tool settles.
+    // The execution lock remains held until the active tool settles.
     return { ok: true };
 }
 

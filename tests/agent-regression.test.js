@@ -98,7 +98,7 @@ test("actual rendered forms do not normalize source unless edited", () => {
 test("file operations execute with four lines; errors propagate; history groups tools", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copyterminal-regression-"));
     try {
-        const source = ["@agent-start", '~~:section title="Files"', '~~:write path="test.txt" overwrite=false', fence, "One", "Two", "Three", "Four", fence, '~~:read path="test.txt"', '~~:replace path="test.txt" count=1', fence, "Two", fence, fence, "Second", fence, '~~:overwrite-lines path="test.txt" start=2 endExclude=3 startsWith="Three"', fence, "Third", fence, '~~:delete path="test.txt" has-lines=4', '~~:section title="Expected failure"', '~~:read path="missing.txt"', '~~:echo continued', "@agent-end"].join("\n");
+        const source = ["@agent-start", '~~:section title="Files"', '~~:write path="test.txt" overwrite=false', fence, "One", "Two", "Three", "Four", fence, '~~:read path="test.txt"', '~~:replace path="test.txt" count=1', fence, "Two", fence, fence, "Second", fence, '~~:overwrite-lines path="test.txt" start=2 endExclude=3 startsWith="Three"', fence, "Third", fence, '~~:delete path="test.txt" has-lines=4', '~~:section title="Expected failure" error=continue-next-tool', '~~:read path="missing.txt"', '~~:echo continued', "@agent-end"].join("\n");
         const parsed = agent.parse(source);
         assert.equal(parsed.ok, true);
         const { context, document, load } = createDom();
@@ -422,6 +422,154 @@ test("adding an exact-range guard creates two valid payload blocks, including em
     assert.equal(applyRenderedChanges(dom, changed), changed);
 });
 
+
+test("section settings round-trip through the rendered directive", () => {
+    const dom = createDom();
+
+    dom.load("agent/modules/text/ui.js");
+    dom.load("agent/modules/raw/ui.js");
+    dom.load("agent/tools/ui.js");
+    dom.load("agent/tools/section/ui.js");
+    dom.load("agent/ui.js");
+
+    const source = [
+        "@agent-start",
+        '~~:section title="Inspection" maxOutputChars=5000 maxLineLength=120 timeout=30000 truncateDirection=end combineLines=false error=stop',
+        "@agent-end"
+    ].join("\n");
+
+    const parsed = agent.parse(source);
+
+    assert.equal(parsed.ok, true, parsed.error);
+
+    dom.context.AgentUI.loadModules(parsed.modules);
+
+    assert.equal(dom.context.AgentUI.getChanges().length, 0);
+    assert.equal(applyRenderedChanges(dom, source), source);
+
+    const sectionIndex = parsed.modules.findIndex(module => module.type === "section");
+    const element = dom.document.getElementById("agentInputArea").children[sectionIndex];
+
+    const field = name => {
+        const input = findElement(element, item => item.name === name);
+        assert.ok(input, `Missing section field ${name}`);
+        return input;
+    };
+
+    assert.equal(field("title").value, "Inspection");
+    assert.equal(field("maxOutputChars").value, "5000");
+    assert.equal(field("maxLineLength").value, "120");
+    assert.equal(field("timeout").value, "30000");
+    assert.equal(field("combineLines").checked, false);
+
+    field("title").value = "Updated";
+    field("maxOutputChars").value = "0";
+    field("maxLineLength").value = "";
+    field("timeout").value = "1000";
+    field("combineLines").checked = true;
+    field("truncateDirection").value = "start";
+    field("error").value = "skip-section";
+
+    const changed = applyRenderedChanges(dom, source);
+    const reparsed = agent.parse(changed);
+
+    assert.equal(reparsed.ok, true, reparsed.error);
+
+    const args = reparsed.modules.find(module => module.type === "section").args;
+
+    assert.deepEqual(args, {
+        title: "Updated",
+        maxOutputChars: "0",
+        timeout: "1000",
+        truncateDirection: "start",
+        combineLines: "true",
+        error: "skip-section"
+    });
+
+    dom.context.AgentUI.loadModules(reparsed.modules);
+
+    assert.equal(dom.context.AgentUI.getChanges().length, 0);
+    assert.equal(applyRenderedChanges(dom, changed), changed);
+});
+
+test("history preserves section and tool identities when execution skips operations", async () => {
+    const { context, document, load } = createDom();
+
+    load("ui/history.js");
+
+    let entry;
+
+    context.RunHistory.init(loaded => { entry = loaded; });
+
+    const processor = require("../agent/modules/text/processor");
+    const { success, failure } = require("../agent/tools/tool-result");
+
+    const input = [
+        { type: "echo", value: "first" },
+        { type: "section", args: { title: "Failing section", error: "skip-section" } },
+        { type: "echo", value: "failure" },
+        { type: "echo", value: "skipped" },
+        { type: "section", args: { title: "Final section" } },
+        { type: "echo", value: "last" }
+    ];
+
+    context.RunHistory.start({
+        mode: "agent",
+        input,
+        outputView: "processed"
+    });
+
+    const exit = await new Promise(resolve => {
+        const started = processor.run({
+            input,
+            tools: {
+                echo: {
+                    run(value) {
+                        return value === "failure"
+                            ? failure("Expected failure")
+                            : success(value + "\r\n");
+                    }
+                }
+            },
+            onOutput(text, metadata) {
+                if (metadata?.event) context.RunHistory.handleEvent(metadata);
+                else context.RunHistory.appendOutput(text, metadata?.stream);
+            },
+            onExit: resolve
+        });
+
+        assert.equal(started.ok, true, started.error);
+    });
+
+    context.RunHistory.finish(exit);
+
+    const list = document.getElementById("historyList");
+    const button = findElement(list, element => element.dataset.historyLoad);
+
+    list.listeners.click({
+        target: {
+            closest: selector => selector === "[data-history-load]" ? button : null
+        }
+    });
+
+    assert.equal(entry.status, "failed");
+
+    assert.deepEqual(Array.from(entry.sections, section => section.id), [
+        "agent-section-0",
+        "agent-section-1",
+        "agent-section-2"
+    ]);
+
+    assert.deepEqual(Array.from(entry.sections, section => section.status), [
+        "done", "failed", "done"
+    ]);
+
+    assert.deepEqual(Array.from(entry.sections.flatMap(section => section.children), tool => tool.status), [
+        "done", "failed", "skipped", "done"
+    ]);
+
+    assert.equal(entry.sections[2].children[0].id, "agent-tool-4");
+});
 
 test("history run headers expose the current execution result", () => {
     const { context, document, load } = createDom();

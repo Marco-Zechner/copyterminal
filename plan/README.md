@@ -31,7 +31,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 ## Phase 3 - Agent protocol and execution
 
 - [x] 07 - Invocation syntax and parser robustness
-- [ ] 08 - Section directives and execution policies
+- [x] 08 - Section directives and execution policies
 - [ ] 09 - Streaming output processor
 - [ ] 10 - Generic output compression
 - [ ] 11 - Output limits and truncation

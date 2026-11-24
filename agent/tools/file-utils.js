@@ -254,11 +254,16 @@ function assertUnchanged(file, snapshot) {
     return current;
 }
 
-function atomicWriteFile(file, bytes, { original = null, expectedHash, signal } = {}) {
+function atomicWriteFile(file, bytes, { original = null, expectedHash, signal, checkpoint } = {}) {
+    const check = () => {
+        checkpoint?.();
+        signal?.throwIfAborted();
+    };
+
     if (!Buffer.isBuffer(bytes)) throw new Error("Atomic write requires a byte buffer.");
 
     verifyExpectedHash(original, expectedHash);
-    signal?.throwIfAborted();
+    check();
 
     if (original) {
         assertUnchanged(file, original);
@@ -266,10 +271,14 @@ function atomicWriteFile(file, bytes, { original = null, expectedHash, signal } 
         throw new Error("File already exists. New-file overwrite protection refused the write.");
     }
 
+    check();
+
     const directory = path.dirname(file);
 
     fs.mkdirSync(directory, { recursive: true });
     inspectFilePath(file);
+
+    check();
 
     const temporary = path.join(directory, `.copyterminal-${randomUUID()}.tmp`);
 
@@ -282,7 +291,12 @@ function atomicWriteFile(file, bytes, { original = null, expectedHash, signal } 
         fd = fs.openSync(temporary, "wx", mode);
         ownsTemporary = true;
 
+        check();
+
         fs.writeFileSync(fd, bytes);
+
+        check();
+
         fs.fsyncSync(fd);
 
         fs.closeSync(fd);
@@ -292,12 +306,14 @@ function atomicWriteFile(file, bytes, { original = null, expectedHash, signal } 
             fs.chmodSync(temporary, mode);
         }
 
-        signal?.throwIfAborted();
+        check();
 
         if (original) {
             // Recheck the complete original bytes immediately before replacement.
             const current = assertUnchanged(file, original);
             verifyExpectedHash(current, expectedHash);
+
+            check();
 
             fs.renameSync(temporary, file);
             ownsTemporary = false;
@@ -305,6 +321,8 @@ function atomicWriteFile(file, bytes, { original = null, expectedHash, signal } 
             // Hard-link publication is atomic and fails if the destination
             // already exists. Unlike rename, it cannot overwrite a new file.
             inspectFilePath(file);
+            check();
+
             fs.linkSync(temporary, file);
         }
     } finally {
