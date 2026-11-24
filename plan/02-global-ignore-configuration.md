@@ -1,6 +1,6 @@
 # 02 - Global ignore configuration UI
 
-Status: Pending
+Status: Completed
 
 Source: raw.txt section 3.2.
 

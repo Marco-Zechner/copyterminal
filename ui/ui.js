@@ -212,6 +212,7 @@
 
         toolsInputModeButton.disabled = state.mode !== "agent";
         $("inputViewToggle").hidden = state.mode !== "agent";
+        $("globalIgnorePanel").hidden = state.mode !== "agent";
 
         if (state.mode === "shell") {
             inputCenterTitle.textContent = "Raw input";

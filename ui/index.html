@@ -88,6 +88,27 @@
                             <div class="agent-empty">Switch to Tools after entering valid Agent input.</div>
                         </div>
                     </div>
+
+                    <details id="globalIgnorePanel" class="global-ignore-panel" hidden>
+                        <summary>
+                            <span>Global ignore rules</span>
+                            <span id="globalIgnoreDirty" class="global-ignore-dirty" hidden>Unsaved</span>
+                        </summary>
+
+                        <div class="global-ignore-body">
+                            <div class="global-ignore-description">
+                                Applies to tree and search across all projects. Uses .gitignore syntax. Bypass with all=true.
+                            </div>
+
+                            <textarea id="globalIgnoreInput" aria-label="Global ignore rules" spellcheck="false" placeholder="node_modules/&#10;*.log&#10;build/" readonly></textarea>
+
+                            <div class="global-ignore-actions">
+                                <span id="globalIgnoreStatus" role="status" aria-live="polite">Loading...</span>
+                                <button id="globalIgnoreReload" disabled>Reload</button>
+                                <button id="globalIgnoreSave" class="primary" disabled>Save</button>
+                            </div>
+                        </div>
+                    </details>
                 </div>
 
                 <div id="inputSuffixSplitter" class="splitter splitter-horizontal" title="Resize suffix input"></div>
@@ -164,5 +185,6 @@
     <script src="workspace-layout.js"></script>
     <script src="agent-source.js"></script>
     <script src="ui.js"></script>
+    <script src="global-ignore.js"></script>
 </body>
 </html>

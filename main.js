@@ -1,6 +1,9 @@
 const { app, BrowserWindow, dialog, ipcMain, clipboard } = require("electron");
 const path = require("node:path");
+const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config");
 const APP_STARTED_AT = new Date().toLocaleString();
+
+const globalIgnoreConfig = createGlobalIgnoreConfig();
 
 const modules = {
     shell: require("./shell"),
@@ -55,6 +58,22 @@ ipcMain.handle("copy-text", (_event, value) => {
 ipcMain.handle("read-text", () => clipboard.readText());
 ipcMain.handle("app:info", () => ({ version: app.getVersion(), startedAt: APP_STARTED_AT }));
 ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
+
+ipcMain.handle("global-ignore:load", () => {
+    try {
+        return { ok: true, ...globalIgnoreConfig.load() };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
+ipcMain.handle("global-ignore:save", (_event, request) => {
+    try {
+        return { ok: true, ...globalIgnoreConfig.save(request?.text, request?.revision) };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
 
 ipcMain.handle("terminal:start", (event, request) => {
     if (activeMode) return { ok: false, error: "A process is already running." };

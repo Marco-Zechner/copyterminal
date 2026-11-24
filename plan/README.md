@@ -19,7 +19,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 ## Phase 1 - Directory traversal
 
 - [x] 01 - Shared traversal and Git-compatible ignore rules
-- [ ] 02 - Global ignore configuration UI
+- [x] 02 - Global ignore configuration UI
 - [ ] 03 - Optimize tree and search
 
 ## Phase 2 - Reliability and file operations

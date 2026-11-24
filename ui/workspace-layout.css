@@ -68,6 +68,88 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
 .stack-fixed[data-collapsed="true"] > :not(.stack-block-title) { display: none !important; }
 .splitter.is-folded { display: none !important; }
 
+/* Global ignore configuration below the main input editor. */
+.global-ignore-panel {
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 28px;
+    max-height: 55%;
+    overflow: auto;
+    border: 1px solid #353a44;
+    border-radius: 5px;
+    background: #15181e;
+}
+
+.global-ignore-panel > summary {
+    padding: 6px 9px;
+    color: #aebbd0;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+}
+
+.global-ignore-panel > summary:hover {
+    background: #292e38;
+}
+
+.global-ignore-panel > summary:focus-visible {
+    outline: 1px solid #657da8;
+    outline-offset: -1px;
+}
+
+.global-ignore-dirty {
+    float: right;
+    color: #e5bd69;
+    font-size: 11px;
+    font-weight: 400;
+}
+
+.global-ignore-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 8px;
+    padding: 8px;
+    border-top: 1px solid #303540;
+}
+
+.global-ignore-description {
+    color: #9299a6;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.global-ignore-body > textarea,
+.global-ignore-body > .line-editor {
+    flex: 0 0 130px;
+    height: 130px;
+    min-height: 90px;
+}
+
+.global-ignore-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.global-ignore-actions > button {
+    padding: 4px 10px;
+}
+
+#globalIgnoreStatus {
+    flex: 1 1 120px;
+    min-width: 0;
+    color: #9299a6;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+#globalIgnoreStatus[data-state="success"] { color: #79c99b; }
+#globalIgnoreStatus[data-state="error"] { color: #e17b7b; }
+
 /* The input-view switch is centered independently of the other controls. */
 .toolbar-top { min-height: 44px; padding: 6px 12px; gap: 12px; flex-wrap: nowrap; }
 .toolbar-top .brand { font-size: 16px; }
