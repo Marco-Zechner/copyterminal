@@ -715,11 +715,11 @@
             for (const module of input) {
                 if (!module || ["text", "unknown"].includes(module.type)) continue;
                 if (module.type === "section") {
-                    parent = createSection(`agent-section-${++sectionIndex}`, module.args?.title || module.args?.name || "(untitled)");
+                    parent = createSection(`agent-section-${++sectionIndex}`, module.args?.title?.trim() || "(untitled)");
                     entry.sections.push(parent);
                 } else {
                     const detail = module.args?.path || (module.type === "git" ? module.value : "");
-                    const tool = createSection(`agent-tool-${++toolIndex}`, `:${module.type}${detail ? ` ${detail}` : ""}`);
+                    const tool = createSection(`agent-tool-${++toolIndex}`, `${window.AgentProtocol.INVOCATION_PREFIX}${module.type}${detail ? ` ${detail}` : ""}`);
                     tool.kind = "tool";
                     (parent ? parent.children : entry.sections).push(tool);
                 }

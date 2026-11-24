@@ -279,7 +279,7 @@ test("new replace arguments pass through the actual Agent parser and processor",
 
     const source = [
         "@agent-start",
-        ':replace path="file.txt" count=0 expected=3 dryRun=true',
+        '~~:replace path="file.txt" count=0 expected=3 dryRun=true',
         fence, "old", fence,
         fence, "new", fence,
         "@agent-end"

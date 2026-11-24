@@ -3,6 +3,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { createHash, randomUUID } = require("node:crypto");
 const { TextDecoder } = require("node:util");
+const { INVOCATION_PREFIX } = require("../protocol");
 
 function resolveFile(filePath, cwd) {
     if (!filePath || typeof filePath !== "string") throw new Error("Missing path argument.");
@@ -347,7 +348,7 @@ function timestamp() {
 }
 
 function toolCall(name, args = "") {
-    return `${timestamp()} :${name}${args ? ` ${args}` : ""}\r\n`;
+    return `${timestamp()} ${INVOCATION_PREFIX}${name}${args ? ` ${args}` : ""}\r\n`;
 }
 
 function ensureNewline(value) {

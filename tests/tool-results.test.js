@@ -15,7 +15,7 @@ const replace = require("../agent/tools/replace");
 const overwriteLines = require("../agent/tools/overwrite-lines");
 const tree = require("../agent/tools/tree");
 const search = require("../agent/tools/search");
-const section = require("../agent/tools/section");
+
 const git = require("../agent/tools/git");
 const pwsh = require("../agent/tools/pwsh");
 
@@ -92,15 +92,7 @@ test("all synchronous tools return explicit successful results", t => {
         path: ".", query: "second", all: true
     }, context)).output, /second/);
 
-    const events = [];
 
-    const sectionResult = section.run({ title: "Example", sectionId: "section-1" }, {
-        onOutput: (text, metadata) => events.push(metadata)
-    });
-
-    assertSuccess(sectionResult);
-    assert.equal(sectionResult.output, undefined);
-    assert.equal(events[0].event, "section-start");
 
     assertSuccess(remove.run({ path: "file.txt", "has-lines": 3 }, context));
 
@@ -116,7 +108,7 @@ test("validation failures return structured failures without modifying files", a
     assertFailure(tree.run({ path: "missing" }, context));
     assertFailure(search.run({ path: ".", query: "" }, context));
     assertFailure(echo.run(null));
-    assertFailure(section.run({ title: "" }, context));
+
     assertFailure(await git.run("", context));
     assertFailure(await pwsh.run({}, context));
 

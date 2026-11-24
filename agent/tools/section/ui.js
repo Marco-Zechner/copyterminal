@@ -19,7 +19,7 @@ window.AgentToolUI.section = {
 
         const input = document.createElement("input");
         input.className = "agent-tool-path";
-        input.value = module.args?.title ?? module.args?.name ?? "";
+        input.value = module.args?.title ?? "";
 
         function updateHeader() {
             header.textContent = `--- section: ${input.value.trim() || "(untitled)"} ---`;

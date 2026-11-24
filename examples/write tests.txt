@@ -2,11 +2,11 @@
 
 """
 @agent-start
-:write `path="WriteMe.md"`
+~~:write `path="WriteMe.md"`
 ```markdown
 # Test
 ```
-:write `path="WriteMe.md"`
+~~:write `path="WriteMe.md"`
 ```markdown
 # Not overwritten
 ```
@@ -24,11 +24,11 @@ Expected: refuses to overwrite.
 
 """
 @agent-start
-:write `path="WriteMe.md"`
+~~:write `path="WriteMe.md"`
 ```markdown
 # Test
 ```
-:write `path="WriteMe.md" overwrite=true` 
+~~:write `path="WriteMe.md" overwrite=true`
 ```markdown
 # Not overwritten
 ```
@@ -45,7 +45,7 @@ Expected: overwrites and reports the line and character count.
 
 """
 @agent-start
-:write `path="WriteMe.md"`
+~~:write `path="WriteMe.md"`
 ```markdown
 # Hello
 ```
@@ -59,14 +59,14 @@ Expected: the final sentence becomes an `unknown` module and is printed to Outpu
 
 """
 @agent-start
-:write `path="WriteMe.md"`
+~~:write `path="WriteMe.md"`
 This is not a valid code block.
 @agent-end
 """
 
 """
 @agent-start
-:write `path="WriteMe.md"`
+~~:write `path="WriteMe.md"`
 This is not a valid code block.
 ```markdown
 # Hello

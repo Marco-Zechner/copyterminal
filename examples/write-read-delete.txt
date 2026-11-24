@@ -1,5 +1,5 @@
 @agent-start
-:write `path="WriteMe.md"`
+~~:write `path="WriteMe.md"`
 ```anything and nothing can be here. aka codeblock type doesn't matter.
 #outputText {
     resize: vertical;
@@ -11,6 +11,6 @@
 }
 ```
 //empty lines or not, if like this it will be put into "unknown"
-:read `path="WriteMe.md" start=1 lines=6`
-:delete `path="WriteMe.md"`
+~~:read `path="WriteMe.md" start=1 lines=6`
+~~:delete `path="WriteMe.md"`
 @agent-end

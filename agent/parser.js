@@ -1,0 +1,504 @@
+const { INVOCATION_PREFIX, START_MARKER, END_MARKER } = require("./protocol");
+
+const RAW_COMMANDS = new Set(["echo", "git"]);
+const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "pwsh"]);
+
+function syntaxError(message, index) {
+    throw { agentParseError: true, message, index };
+}
+
+function splitLines(source) {
+    const lines = [];
+    const pattern = /([^\r\n]*)(\r\n|\r|\n|$)/g;
+
+    for (const match of source.matchAll(pattern)) {
+        if (!match[0].length) continue;
+
+        const start = match.index;
+        const text = match[1];
+        const eol = match[2];
+
+        lines.push({
+            text, eol, start,
+            end: start + text.length,
+            next: start + match[0].length
+        });
+    }
+
+    return lines;
+}
+
+function decodedLine(line, transportEscaped) {
+    return transportEscaped ? line.text.slice(0, -1) : line.text;
+}
+
+function structuralText(text) {
+    let value = text.trim();
+
+    if (value.startsWith("\\")) {
+        const candidate = value.slice(1);
+
+        if (candidate.startsWith(INVOCATION_PREFIX) ||
+            candidate.startsWith("@agent-") ||
+            candidate.startsWith("```")) {
+            value = candidate;
+        }
+    }
+
+    return value;
+}
+
+function marker(text) {
+    let value = structuralText(text);
+
+    if (value.endsWith("\\")) value = value.slice(0, -1).trimEnd();
+
+    if (value === START_MARKER) return "start";
+    if (value === END_MARKER) return "end";
+
+    return null;
+}
+
+function fenceText(text) {
+    let value = structuralText(text);
+
+    if (value.endsWith("\\")) value = value.slice(0, -1).trimEnd();
+
+    return value;
+}
+
+function openingFence(text) {
+    const match = fenceText(text).match(/^(`{3,})([^`]*)$/);
+
+    return match ? match[1].length : 0;
+}
+
+function closingFence(text, length) {
+    const value = fenceText(text);
+
+    return /^`+$/.test(value) && value.length >= length;
+}
+
+// Boundaries inside fenced examples or tool payloads are literal content.
+function findBoundary(lines, start) {
+    let fence = 0;
+
+    for (let i = start; i < lines.length; i++) {
+        const text = lines[i].text;
+
+        if (fence) {
+            if (closingFence(text, fence)) fence = 0;
+            continue;
+        }
+
+        const boundary = marker(text);
+
+        if (boundary) return { index: i, type: boundary };
+
+        const opening = openingFence(text);
+
+        if (opening) fence = opening;
+    }
+
+    return null;
+}
+
+function detectTransport(lines, start, end) {
+    const startEscaped = lines[start].text.endsWith("\\");
+    const endEscaped = lines[end].text.endsWith("\\");
+
+    if (!startEscaped || !endEscaped) return false;
+
+    for (let i = start; i <= end; i++) {
+        if (!lines[i].text.endsWith("\\")) {
+            syntaxError(
+                "Ambiguous escaped-line transport: both boundary markers end with a backslash, but not every line does. Use a consistent transport format or remove the boundary escaping.",
+                lines[i].end
+            );
+        }
+    }
+
+    return true;
+}
+
+function parseArguments(raw, offset) {
+    const result = {};
+    let i = 0;
+
+    const skipWhitespace = () => {
+        while (i < raw.length && /[ \t]/.test(raw[i])) i++;
+    };
+
+    while (i < raw.length) {
+        skipWhitespace();
+
+        if (i === raw.length) break;
+
+        const keyStart = i;
+        const key = raw.slice(i).match(/^[A-Za-z_][\w-]*/)?.[0];
+
+        if (!key) syntaxError("Expected an argument name.", offset + i);
+
+        i += key.length;
+
+        if (raw[i] !== "=") {
+            syntaxError(`Expected '=' after argument '${key}'.`, offset + i);
+        }
+
+        if (Object.hasOwn(result, key)) {
+            syntaxError(`Duplicate argument '${key}'.`, offset + keyStart);
+        }
+
+        i++;
+
+        if (i === raw.length || /[ \t]/.test(raw[i])) {
+            syntaxError(`Missing value for argument '${key}'.`, offset + i);
+        }
+
+        let value = "";
+
+        if (raw[i] === '"' || raw[i] === "'") {
+            const quote = raw[i++];
+            const valueStart = i - 1;
+            let closed = false;
+
+            while (i < raw.length) {
+                const char = raw[i++];
+
+                if (char === quote) {
+                    closed = true;
+                    break;
+                }
+
+                if (char === "\\" && i < raw.length &&
+                    (raw[i] === quote || raw[i] === "\\")) {
+                    value += raw[i++];
+                } else {
+                    value += char;
+                }
+            }
+
+            if (!closed) {
+                syntaxError(`Unterminated quoted value for '${key}'.`, offset + valueStart);
+            }
+        } else {
+            const valueStart = i;
+
+            while (i < raw.length && !/[ \t]/.test(raw[i])) {
+                if (/["'`]/.test(raw[i])) {
+                    syntaxError(`Unexpected quotation mark in argument '${key}'.`, offset + i);
+                }
+
+                i++;
+            }
+
+            value = raw.slice(valueStart, i);
+        }
+
+        if (i < raw.length && !/[ \t]/.test(raw[i])) {
+            syntaxError("Arguments must be separated by whitespace.", offset + i);
+        }
+
+        // Define an ordinary own property without invoking inherited setters.
+        Object.defineProperty(result, key, {
+            value,
+            enumerable: true,
+            writable: true,
+            configurable: true
+        });
+    }
+
+    return result;
+}
+
+function parseHeader(line, transportEscaped, toolNames) {
+    const text = decodedLine(line, transportEscaped);
+    const leading = text.match(/^[ \t]*/)[0].length;
+
+    let cursor = leading;
+
+    if (text[cursor] === "\\" &&
+        text.startsWith(INVOCATION_PREFIX, cursor + 1)) {
+        cursor++;
+    }
+
+    if (!text.startsWith(INVOCATION_PREFIX, cursor)) {
+        const legacy = text.slice(leading).match(/^:([A-Za-z][\w-]*)(?:[ \t]|$)/);
+
+        if (legacy && (toolNames.has(legacy[1].toLowerCase()) || legacy[1].toLowerCase() === "section")) {
+            syntaxError(`Legacy invocation syntax is not supported. Use ${INVOCATION_PREFIX}${legacy[1]}.`, line.start + leading);
+        }
+
+        return null;
+    }
+
+    const invocationStart = cursor;
+    cursor += INVOCATION_PREFIX.length;
+
+    const name = text.slice(cursor).match(/^[A-Za-z][\w-]*/)?.[0];
+
+    if (!name) syntaxError("Expected a tool or directive name.", line.start + cursor);
+
+    const type = name.toLowerCase();
+
+    cursor += name.length;
+
+    if (cursor < text.length && !/[ \t]/.test(text[cursor])) {
+        syntaxError("Expected whitespace after invocation name.", line.start + cursor);
+    }
+
+    if (type !== "section" && !toolNames.has(type)) {
+        syntaxError(`Unknown Agent invocation: ${INVOCATION_PREFIX}${name}.`, line.start + invocationStart);
+    }
+
+    while (/[ \t]/.test(text[cursor] || "") && cursor < text.length) cursor++;
+
+    let raw = text.slice(cursor).trimEnd();
+    let offset = line.start + cursor;
+
+    // Raw commands are not key/value arguments and retain literal backslashes.
+    if (RAW_COMMANDS.has(type)) {
+        return { type, args: {}, value: raw };
+    }
+
+    // A continuation slash is structural only when separated by whitespace
+    // or directly following a closing quote/backtick. Unquoted paths retain
+    // their trailing backslash.
+    if (!transportEscaped) {
+        raw = raw.replace(/(?:[ \t]+\\|(?<=["'`])\\)$/, "").trimEnd();
+    }
+
+    if (raw.startsWith("`")) {
+        if (raw.length < 2 || !raw.endsWith("`")) {
+            syntaxError("Missing closing inline-code backtick.", offset);
+        }
+
+        raw = raw.slice(1, -1);
+        offset++;
+    }
+
+    const args = parseArguments(raw, offset);
+
+    if (type === "section") {
+        const unsupported = Object.keys(args).filter(key => key !== "title");
+
+        if (unsupported.length) {
+            syntaxError(`Unsupported section argument: ${unsupported.join(", ")}.`, offset);
+        }
+    }
+
+    if (type === "pwsh" && Object.keys(args).length) {
+        syntaxError("pwsh accepts a fenced script, not header arguments.", offset);
+    }
+
+    return { type, args, value: raw };
+}
+
+function parseFence(lines, index, end, transportEscaped, endOffset) {
+    while (index < end && !decodedLine(lines[index], transportEscaped).trim()) index++;
+
+    const opening = index < end ? openingFence(decodedLine(lines[index], transportEscaped)) : 0;
+
+    if (!opening) {
+        syntaxError("Missing or malformed opening code fence.", lines[index]?.start ?? endOffset);
+    }
+
+    const openingIndex = index++;
+    const content = [];
+
+    while (index < end) {
+        const line = lines[index];
+        const text = decodedLine(line, transportEscaped);
+
+        if (closingFence(text, opening)) {
+            return {
+                value: content.join("").replace(/(?:\r\n|\r|\n)$/, ""),
+                nextIndex: index + 1
+            };
+        }
+
+        content.push(text + line.eol);
+        index++;
+    }
+
+    syntaxError(`Missing closing code fence of at least ${opening} backticks.`, lines[openingIndex].start);
+}
+
+function parseBody(source, lines, first, end, transportEscaped, toolNames) {
+    const modules = [];
+    let unknownStart = null;
+
+    function flushUnknown(index) {
+        if (unknownStart === null) return;
+
+        const sourceStart = lines[unknownStart].start;
+        const sourceEnd = lines[index]?.start ?? source.length;
+        const raw = source.slice(sourceStart, sourceEnd);
+
+        if (raw.trim()) {
+            modules.push({
+                type: "unknown",
+                value: raw,
+                sourceStart,
+                sourceEnd,
+                transportEscaped
+            });
+        }
+
+        unknownStart = null;
+    }
+
+    for (let i = first; i < end;) {
+        const line = lines[i];
+        const text = decodedLine(line, transportEscaped);
+
+        if (marker(text)) {
+            syntaxError("Unexpected Agent boundary marker.", line.start);
+        }
+
+        // Standalone fenced examples are non-executable unknown content.
+        if (openingFence(text)) {
+            if (unknownStart === null) unknownStart = i;
+
+            const block = parseFence(lines, i, end, transportEscaped, source.length);
+
+            i = block.nextIndex;
+            continue;
+        }
+
+        if (fenceText(text).startsWith("```")) {
+            syntaxError("Malformed code fence.", line.start);
+        }
+
+        const header = parseHeader(line, transportEscaped, toolNames);
+
+        if (!header) {
+            if (text.trim() && unknownStart === null) unknownStart = i;
+            i++;
+            continue;
+        }
+
+        flushUnknown(i);
+
+        const module = {
+            ...header,
+            sourceStart: line.start,
+            transportEscaped
+        };
+
+        i++;
+
+        if (FENCED_TOOLS.has(module.type)) {
+            const block = parseFence(lines, i, end, transportEscaped, source.length);
+
+            i = block.nextIndex;
+
+            if (module.type === "replace") {
+                const next = parseFence(lines, i, end, transportEscaped, source.length);
+
+                i = next.nextIndex;
+                module.oldContent = block.value;
+                module.newContent = next.value;
+
+                delete module.value;
+            } else if (module.type === "overwrite-lines" && module.args.expectedRange === "true") {
+                const next = parseFence(lines, i, end, transportEscaped, source.length);
+
+                i = next.nextIndex;
+                module.expectedContent = block.value;
+                module.value = next.value;
+            } else {
+                module.value = block.value;
+
+                if (module.type === "write") module.validCodeBlock = true;
+            }
+        }
+
+        module.sourceEnd = lines[i - 1].end;
+
+        modules.push(module);
+    }
+
+    flushUnknown(end);
+
+    return modules;
+}
+
+function parse(source, toolNames) {
+    if (typeof source !== "string") {
+        return { ok: false, error: "Invalid input.", line: 1, column: 1 };
+    }
+
+    const lines = splitLines(source);
+
+    try {
+        const start = findBoundary(lines, 0);
+
+        if (!start) syntaxError(`Missing ${START_MARKER} marker.`, source.length);
+
+        if (start.type !== "start") {
+            syntaxError(`${END_MARKER} appears before ${START_MARKER}.`, lines[start.index].start);
+        }
+
+        const end = findBoundary(lines, start.index + 1);
+
+        if (end?.type === "start") {
+            syntaxError(`Duplicate ${START_MARKER} marker.`, lines[end.index].start);
+        }
+
+        // Parse the body even when a closing marker was not found so malformed
+        // payload fences receive a useful diagnostic instead of a generic error.
+        const transportEscaped = end
+            ? detectTransport(lines, start.index, end.index)
+            : false;
+
+        const body = parseBody(source, lines, start.index + 1, end?.index ?? lines.length, transportEscaped, toolNames);
+
+        if (!end) {
+            syntaxError(`Missing ${END_MARKER} marker.`, source.length);
+        }
+
+        const extra = findBoundary(lines, end.index + 1);
+
+        if (extra) {
+            syntaxError(`Duplicate Agent boundary marker.`, lines[extra.index].start);
+        }
+
+        const firstOffset = lines[start.index].next;
+        const lastOffset = lines[end.index].start;
+
+        return {
+            ok: true,
+            modules: [
+                {
+                    type: "text",
+                    value: source.slice(0, firstOffset),
+                    sourceStart: 0,
+                    sourceEnd: firstOffset
+                },
+                ...body,
+                {
+                    type: "text",
+                    value: source.slice(lastOffset),
+                    sourceStart: lastOffset,
+                    sourceEnd: source.length
+                }
+            ],
+            cleanedInput: source
+        };
+    } catch (error) {
+        if (!error.agentParseError) throw error;
+
+        const prefix = source.slice(0, error.index).split(/\r\n|\r|\n/);
+
+        return {
+            ok: false,
+            error: error.message,
+            line: prefix.length,
+            column: Array.from(prefix.at(-1)).length + 1,
+            cleanedInput: source
+        };
+    }
+}
+
+module.exports = { parse };

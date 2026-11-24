@@ -10,7 +10,7 @@ const { applyChanges } = require("../ui/agent-source");
 const { attachPowerShellStreams } = require("../shell/powershell");
 
 const fence = "```";
-const body = ["A description.", "", "@agent-start", ':section title="Files"', "", ':write path="fixture.txt" overwrite=false', fence + "text", "First line", "Second line", "Third line", "Fourth line", fence, "", "", ':tree path="." all=true', "", ":echo hello", "@agent-end", "", "A footer."].join("\n");
+const body = ["A description.", "", "@agent-start", '~~:section title="Files"', "", '~~:write path="fixture.txt" overwrite=false', fence + "text", "First line", "Second line", "Third line", "Fourth line", fence, "", "", '~~:tree path="." all=true', "", "~~:echo hello", "@agent-end", "", "A footer."].join("\n");
 const combine = parts => parts.prefix + parts.raw + parts.suffix;
 
 test("parser preserves markers, text, whitespace and literal payloads", () => {
@@ -27,9 +27,9 @@ test("parser preserves markers, text, whitespace and literal payloads", () => {
         for (const module of result.modules) assert.ok(source.slice(module.sourceStart, module.sourceEnd).length);
         assert.equal(combine(applyChanges({ prefix: "", raw: source, suffix: "" }, [])), source);
     }
-    const literal = ["@agent-start", ':write path="a.txt"', fence, "C:\\folder\\", "", fence, "@agent-end"].join("\n");
+    const literal = ["@agent-start", '~~:write path="a.txt"', fence, "C:\\folder\\", "", fence, "@agent-end"].join("\n");
     assert.equal(agent.parse(literal).modules.find(m => m.type === "write").value, "C:\\folder\\\n");
-    assert.equal(agent.parse(":echo no markers").ok, false);
+    assert.equal(agent.parse("~~:echo no markers").ok, false);
     assert.equal(agent.parse("@agent-start\n@agent-start\n@agent-end").ok, false);
 });
 
@@ -41,7 +41,7 @@ test("editing one rendered tool changes only its source span", () => {
     const changed = applyChanges(parts, [{ original: echo, updated: { ...echo, value: "edited" } }, { original: tree, updated: { ...tree, args: { ...tree.args, depth: "2" } } }]);
     assert.equal(changed.prefix, parts.prefix);
     assert.equal(changed.suffix, parts.suffix);
-    assert.equal(changed.raw, body.replace(':tree path="." all=true', ':tree path=. all=true depth=2').replace(":echo hello", ":echo edited"));
+    assert.equal(changed.raw, body.replace('~~:tree path="." all=true', '~~:tree path=. all=true depth=2').replace("~~:echo hello", "~~:echo edited"));
     assert.equal(agent.parse(combine(changed)).modules.find(m => m.type === "tree").args.all, "true");
     const write = parsed.modules.find(m => m.type === "write");
     const renamed = applyChanges(parts, [{ original: write, updated: { ...write, args: { ...write.args, path: "a b.txt" } } }]);
@@ -49,7 +49,8 @@ test("editing one rendered tool changes only its source span", () => {
     assert.equal(agent.parse(combine(renamed)).modules.find(m => m.type === "write").args.path, "a b.txt");
     const edited = applyChanges(parts, [{ original: write, updated: { ...write, value: "First line\nEdited\nThird line\nFourth line" } }]);
     assert.equal(agent.parse(combine(edited)).modules.find(m => m.type === "write").value.split("\n").length, 4);
-    assert.throws(() => applyChanges(parts, [{ original: write, updated: { ...write, value: fence } }]), /reserved/);
+    const nested = applyChanges(parts, [{ original: write, updated: { ...write, value: fence } }]);
+    assert.equal(agent.parse(combine(nested)).modules.find(m => m.type === "write").value, fence);
 });
 
 function createDom() {
@@ -65,6 +66,7 @@ function createDom() {
     const context = vm.createContext({ document, console, LineEditor: { attach() {} } });
     context.window = context;
     const load = relative => vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", relative), "utf8"), context);
+    load("agent/protocol.js");
     return { context, document, load };
 }
 function findElement(element, predicate) {
@@ -90,13 +92,13 @@ test("actual rendered forms do not normalize source unless edited", () => {
     findElement(modules[echoIndex], element => element.tagName === "TEXTAREA").value = "hello edited";
     const changes = context.AgentUI.getChanges();
     assert.equal(changes.length, 1);
-    assert.equal(combine(applyChanges({ prefix: "", raw: body, suffix: "" }, changes)), body.replace(":echo hello", ":echo hello edited"));
+    assert.equal(combine(applyChanges({ prefix: "", raw: body, suffix: "" }, changes)), body.replace("~~:echo hello", "~~:echo hello edited"));
 });
 
 test("file operations execute with four lines; errors propagate; history groups tools", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copyterminal-regression-"));
     try {
-        const source = ["@agent-start", ':section title="Files"', ':write path="test.txt" overwrite=false', fence, "One", "Two", "Three", "Four", fence, ':read path="test.txt"', ':replace path="test.txt" count=1', fence, "Two", fence, fence, "Second", fence, ':overwrite-lines path="test.txt" start=2 endExclude=3 startsWith="Three"', fence, "Third", fence, ':delete path="test.txt" has-lines=4', ':section title="Expected failure"', ':read path="missing.txt"', ':echo continued', "@agent-end"].join("\n");
+        const source = ["@agent-start", '~~:section title="Files"', '~~:write path="test.txt" overwrite=false', fence, "One", "Two", "Three", "Four", fence, '~~:read path="test.txt"', '~~:replace path="test.txt" count=1', fence, "Two", fence, fence, "Second", fence, '~~:overwrite-lines path="test.txt" start=2 endExclude=3 startsWith="Three"', fence, "Third", fence, '~~:delete path="test.txt" has-lines=4', '~~:section title="Expected failure"', '~~:read path="missing.txt"', '~~:echo continued', "@agent-end"].join("\n");
         const parsed = agent.parse(source);
         assert.equal(parsed.ok, true);
         const { context, document, load } = createDom();
@@ -123,6 +125,10 @@ test("file operations execute with four lines; errors propagate; history groups 
         list.listeners.click({ target: { closest: selector => selector === "[data-history-load]" ? button : null } });
         assert.equal(entry.status, "failed");
         assert.equal(entry.sections[0].children.length, 5);
+        assert.match(entry.sections[0].children[0].title, /^~~:write/);
+        assert.match(output.join(""), /Tool calls requested: 7/);
+        assert.match(output.join(""), /Tool calls started: 7/);
+        assert.match(output.join(""), /Tool calls returned: 7/);
         assert.equal(entry.sections[1].children.length, 2);
         assert.equal(entry.sections[1].children[0].status, "failed");
         assert.equal(entry.sections[1].children[1].status, "done");
@@ -197,10 +203,10 @@ test("all modification forms preserve and update expectedHash arguments", () => 
     const updatedHash = "b".repeat(64);
 
     const examples = [
-        [`:write path="file.txt" overwrite=true expectedHash=${originalHash}`, fence, "content", fence],
-        [`:delete path="file.txt" expectedHash=${originalHash}`],
-        [`:replace path="file.txt" expectedHash=${originalHash}`, fence, "old", fence, fence, "new", fence],
-        [`:overwrite-lines path="file.txt" start=0 endExclude=1 expectedHash=${originalHash}`, fence, "new", fence]
+        [`~~:write path="file.txt" overwrite=true expectedHash=${originalHash}`, fence, "content", fence],
+        [`~~:delete path="file.txt" expectedHash=${originalHash}`],
+        [`~~:replace path="file.txt" expectedHash=${originalHash}`, fence, "old", fence, fence, "new", fence],
+        [`~~:overwrite-lines path="file.txt" start=0 endExclude=1 expectedHash=${originalHash}`, fence, "new", fence]
     ];
 
     for (const eol of ["\n", "\r\n"]) {
@@ -256,7 +262,7 @@ test("replace count, expected and matching options round-trip through the render
     for (const eol of ["\n", "\r\n"]) {
         const source = [
             "@agent-start",
-            ':replace path="file.txt" count=0 expected=3 dryRun=true whitespaceInsensitive=false',
+            '~~:replace path="file.txt" count=0 expected=3 dryRun=true whitespaceInsensitive=false',
             fence, "old", fence,
             fence, "new", fence,
             "@agent-end"
@@ -300,7 +306,7 @@ test("replace count, expected and matching options round-trip through the render
 test("overwrite-lines exact range and replacement payloads round-trip independently", () => {
     const source = [
         "@agent-start",
-        ':overwrite-lines path="file.txt" start=0 endExclude=2 expectedRange=true',
+        '~~:overwrite-lines path="file.txt" start=0 endExclude=2 expectedRange=true',
         fence,
         "old first",
         "  old second",
@@ -378,7 +384,7 @@ test("overwrite-lines exact range and replacement payloads round-trip independen
 test("adding an exact-range guard creates two valid payload blocks, including empty guards", () => {
     const source = [
         "@agent-start",
-        ':overwrite-lines path="file.txt" start=0 endExclude=0',
+        '~~:overwrite-lines path="file.txt" start=0 endExclude=0',
         fence,
         "inserted content",
         fence,

@@ -1,6 +1,6 @@
 # 07 - Agent parser and invocation syntax
 
-Status: Pending
+Status: Completed
 
 Source: raw.txt sections 1, 2 and 12.
 

@@ -320,7 +320,7 @@ test("expected range payloads are parsed and passed through Agent execution", as
 
     const source = [
         "@agent-start",
-        ':overwrite-lines path="file.txt" start=0 endExclude=1 expectedRange=true',
+        '~~:overwrite-lines path="file.txt" start=0 endExclude=1 expectedRange=true',
         fence,
         "one",
         fence,

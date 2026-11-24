@@ -8,6 +8,20 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
+    for (const module of input) {
+        if (module?.type !== "section") continue;
+
+        const unsupported = Object.keys(module.args || {}).filter(key => key !== "title");
+
+        if (unsupported.length) {
+            return { ok: false, error: `Unsupported section argument: ${unsupported.join(", ")}` };
+        }
+
+        if (module.args?.title !== undefined && typeof module.args.title !== "string") {
+            return { ok: false, error: "Section title must be text." };
+        }
+    }
+
     const startedAt = Date.now();
     const rootFolder = path.resolve(cwd?.trim() || os.homedir());
     const availableTools = Object.keys(tools);
@@ -85,6 +99,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         `app-process-started: ${appStartedAt}`,
         `Root folder: ${rootFolder}`,
         `Available tools: ${availableTools.join(", ") || "(none)"}`,
+        "Available directives: section",
         `Tool calls requested: ${stats.requestedToolCalls}`,
         `Started: ${new Date(startedAt).toLocaleString()}`,
         "========== RUN OUTPUT ==========",
@@ -96,6 +111,23 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
             for (const module of input) {
                 if (activeRun !== state || state.stopped) return;
                 if (!module || module.type === "text") continue;
+
+                if (module.type === "section") {
+                    closeSection(state.activeSectionFailed ? "failed" : "done");
+
+                    state.activeSectionId = `agent-section-${++state.sectionCount}`;
+                    state.activeSectionFailed = false;
+
+                    emit("", false, {
+                        stream: "ui",
+                        event: "section-start",
+                        sectionId: state.activeSectionId,
+                        title: String(module.args?.title ?? "").trim()
+                    });
+
+                    await new Promise(resolve => setTimeout(resolve, 1));
+                    continue;
+                }
 
                 if (module.type === "unknown") {
                     const value = String(module.value ?? "");
@@ -128,12 +160,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                         case "pwsh":
                             args = { script: module.value };
                             break;
-                        case "section":
-                            closeSection(state.activeSectionFailed ? "failed" : "done");
-                            state.activeSectionId = `agent-section-${++state.sectionCount}`;
-                            state.activeSectionFailed = false;
-                            args = { ...module.args, sectionId: state.activeSectionId };
-                            break;
+
                         case "read":
                         case "delete":
                         case "tree":
@@ -148,10 +175,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             break;
                     }
 
-                    if (module.type !== "section") {
-                        state.activeToolId = `agent-tool-${++state.toolCount}`;
-                        emit("", false, { stream: "ui", event: "tool-start", toolId: state.activeToolId, sectionId: state.activeSectionId, title: module.type });
-                    }
+                    state.activeToolId = `agent-tool-${++state.toolCount}`;
+                    emit("", false, { stream: "ui", event: "tool-start", toolId: state.activeToolId, sectionId: state.activeSectionId, title: module.type });
 
                     if (state.stopped) return;
 
