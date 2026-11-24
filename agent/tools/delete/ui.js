@@ -22,11 +22,19 @@
         linesInput.value = module.args["has-lines"] ?? "";
         linesInput.placeholder = "Expected line count (optional)";
 
+        const hashInput = document.createElement("input");
+        hashInput.className = "agent-tool-path";
+        hashInput.placeholder = "64 hexadecimal characters";
+        hashInput.value = module.args.expectedHash ?? "";
+        hashInput.spellcheck = false;
+
         content.append(
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Path" }),
             pathInput,
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Expected lines (optional)" }),
-            linesInput
+            linesInput,
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Expected SHA-256 (optional)" }),
+            hashInput
         );
 
         element.append(header, content);
@@ -54,6 +62,8 @@
             getModule: () => {
                 const args = { path: pathInput.value };
                 if (linesInput.value !== "") args["has-lines"] = linesInput.value;
+                if (hashInput.value !== "") args.expectedHash = hashInput.value;
+
                 return { type: "delete", args, value: "" };
             }
         };

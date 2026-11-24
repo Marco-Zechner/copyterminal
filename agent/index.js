@@ -110,6 +110,11 @@ function parseSection(value, baseIndex = 0) {
                 module.oldContent = block.content;
                 module.newContent = next.content;
                 delete module.value;
+            } else if (header.type === "overwrite-lines" && args.expectedRange === "true") {
+                const next = parseFence(lines, i, baseIndex);
+                i = next.nextIndex;
+                module.expectedContent = block.content;
+                module.value = next.content;
             } else {
                 module.value = block.content;
                 if (header.type === "write") module.validCodeBlock = true;

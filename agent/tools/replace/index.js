@@ -1,10 +1,9 @@
-﻿const fs = require("node:fs");
-const { resolveFile, toolCall } = require("../file-utils");
-const { success } = require("../tool-result");
-
-function normalize(value, eol) {
-    return value.replace(/\r\n|\r|\n/g, eol);
-}
+const {
+    resolveFile, readTextSnapshot, normalizeLineEndings, assertEditableText,
+    validateExpectedHash, verifyExpectedHash, preserveTextFormat,
+    encodeText, atomicWriteFile, toolCall
+} = require("../file-utils");
+const { success, failure } = require("../tool-result");
 
 function replaceOccurrences(source, search, replacement, limit) {
     if (!search.length) throw new Error("Old content cannot be empty.");
@@ -25,34 +24,48 @@ function replaceOccurrences(source, search, replacement, limit) {
     return { content: result + source.slice(position), count };
 }
 
-function run(args, context) {
-    const call = toolCall("replace", `path="${args.path}"${args.count !== undefined ? ` count=${args.count}` : ""}`);
+function run(args = {}, context = {}) {
+    const call = toolCall("replace", `path="${args.path}"${args.count !== undefined ? ` count=${args.count}` : ""}${args.expectedHash !== undefined ? ` expectedHash=${args.expectedHash}` : ""}`);
 
     try {
-        if (!args.path) throw new Error("Missing path argument.");
+        validateExpectedHash(args.expectedHash);
+
+        if (typeof args.oldContent !== "string" || typeof args.newContent !== "string") {
+            throw new Error("Old and new content must be text.");
+        }
 
         const file = resolveFile(args.path, context.cwd);
-        if (!fs.existsSync(file)) throw new Error(`File not found: ${args.path}`);
+        const original = readTextSnapshot(file);
 
-        const original = fs.readFileSync(file, "utf8");
-        const eol = original.includes("\r\n") ? "\r\n" : "\n";
+        verifyExpectedHash(original, args.expectedHash);
+        assertEditableText(original);
 
-        const oldContent = normalize(args.oldContent, eol);
-        const newContent = normalize(args.newContent, eol);
+        const oldContent = normalizeLineEndings(args.oldContent, original.eol);
+        const newContent = normalizeLineEndings(args.newContent, original.eol);
 
         const limit = args.count === undefined ? Infinity : Number(args.count);
 
-        if (limit !== Infinity && (!Number.isInteger(limit) || limit < 0)) {
+        if (limit !== Infinity && (!Number.isSafeInteger(limit) || limit < 0)) {
             throw new Error("count must be a non-negative integer.");
         }
 
-        const result = replaceOccurrences(original, oldContent, newContent, limit);
+        const result = replaceOccurrences(original.text, oldContent, newContent, limit);
 
-        if (result.count > 0) fs.writeFileSync(file, result.content, "utf8");
+        let hash = original.hash;
 
-        return success(`${call}${result.count} replacements - ${result.content.length} chars\r\n`);
+        if (result.count > 0) {
+            result.content = preserveTextFormat(result.content, original);
+
+            hash = atomicWriteFile(file, encodeText(result.content, original), {
+                original,
+                expectedHash: args.expectedHash,
+                signal: context.signal
+            });
+        }
+
+        return success(`${call}${result.count} replacements - ${result.content.length} chars\r\nSHA-256: ${hash}\r\n`);
     } catch (error) {
-        return { ok: false, output: `${call}[replace error] ${error.message}\r\n`, error: error.message };
+        return failure(error, `${call}[replace error] ${error.message}\r\n`);
     }
 }
 

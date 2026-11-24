@@ -25,7 +25,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 ## Phase 2 - Reliability and file operations
 
 - [x] 04 - Structured tool results and failure handling
-- [ ] 05 - File modification safeguards
+- [x] 05 - File modification safeguards
 - [ ] 06 - Replace tool improvements
 
 ## Phase 3 - Agent protocol and execution
@@ -76,3 +76,16 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 Resolve these decisions in their corresponding tasks.
 
 Reminder: commit after completing each verified task.
+
+## Single-version development policy
+
+CopyTerminal has only one supported version. Backward compatibility with earlier versions is not a development requirement.
+
+- Prefer the simplest and most appropriate design for the current version.
+- Breaking changes to invocation syntax, arguments, defaults, internal contracts and configuration formats are allowed.
+- Remove obsolete implementations and compatibility shims instead of maintaining multiple versions.
+- Update affected tools, renderers, parsers, examples, tests and documentation together.
+- Do not preserve old behavior solely for compatibility.
+- Regression tests must verify current intended behavior, not obsolete contracts.
+- Clearly communicate breaking changes and restart requirements.
+- Continue protecting user files and configuration from unintended data loss.

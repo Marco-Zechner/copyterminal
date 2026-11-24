@@ -26,6 +26,12 @@ window.AgentToolUI.replace = {
         countInput.placeholder = "Count (unlimited)";
         countInput.value = module.args.count ?? "";
 
+        const hashInput = document.createElement("input");
+        hashInput.className = "agent-tool-path";
+        hashInput.placeholder = "64 hexadecimal characters";
+        hashInput.value = module.args.expectedHash ?? "";
+        hashInput.spellcheck = false;
+
         const oldArea = document.createElement("textarea");
         oldArea.className = "agent-module-editor";
         oldArea.placeholder = "Old content...";
@@ -41,6 +47,8 @@ window.AgentToolUI.replace = {
             pathInput,
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Count (unlimited by default)" }),
             countInput,
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Expected SHA-256 (optional)" }),
+            hashInput,
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Old content" }),
             oldArea,
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "New content" }),
@@ -66,7 +74,11 @@ window.AgentToolUI.replace = {
             element,
             getModule: () => ({
                 type: "replace",
-                args: { path: pathInput.value, ...(countInput.value !== "" ? { count: countInput.value } : {}) },
+                args: {
+                    path: pathInput.value,
+                    ...(countInput.value !== "" ? { count: countInput.value } : {}),
+                    ...(hashInput.value !== "" ? { expectedHash: hashInput.value } : {})
+                },
                 oldContent: oldArea.value,
                 newContent: newArea.value
             })

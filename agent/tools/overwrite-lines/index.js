@@ -1,31 +1,53 @@
-﻿const fs = require("node:fs");
-const { resolveFile, toolCall } = require("../file-utils");
-const { success } = require("../tool-result");
+const {
+    resolveFile, readTextSnapshot, normalizeLineEndings, assertEditableText,
+    validateExpectedHash, verifyExpectedHash, encodeText, atomicWriteFile, toolCall
+} = require("../file-utils");
+const { success, failure } = require("../tool-result");
 
-function run(args, context) {
-    const call = toolCall("overwrite-lines", `path="${args.path}" start=${args.start} endExclude=${args.endExclude}${args.startsWith !== undefined ? ` startsWith="${args.startsWith}"` : ""}`);
+function run(args = {}, context = {}) {
+    const expectedRange = args.expectedRange === true || args.expectedRange === "true";
+
+    const call = toolCall("overwrite-lines", `path="${args.path}" start=${args.start} endExclude=${args.endExclude}${args.startsWith !== undefined ? ` startsWith="${args.startsWith}"` : ""}${expectedRange ? " expectedRange=true" : ""}${args.expectedHash !== undefined ? ` expectedHash=${args.expectedHash}` : ""}`);
 
     try {
-        if (!args.path) throw new Error("Missing path argument.");
+        validateExpectedHash(args.expectedHash);
+
+        if (typeof args.content !== "string") throw new Error("Replacement content must be text.");
+
+        if (args.expectedRange !== undefined && ![true, false, "true", "false"].includes(args.expectedRange)) {
+            throw new Error("expectedRange must be true or false.");
+        }
+
+        if (expectedRange && typeof args.expectedContent !== "string") {
+            throw new Error("expectedRange=true requires an expected original content block.");
+        }
+
+        if (!expectedRange && args.expectedContent !== undefined) {
+            throw new Error("Expected original content requires expectedRange=true.");
+        }
 
         const start = Number(args.start);
-        const endExclude = Number(args.endExclude);
+        const end = Number(args.endExclude);
 
-        if (!Number.isInteger(start) || start < 0) throw new Error("start must be a non-negative integer.");
-        if (!Number.isInteger(endExclude) || endExclude < start) throw new Error("endExclude must be an integer greater than or equal to start.");
+        if (!Number.isSafeInteger(start) || start < 0) {
+            throw new Error("start must be a non-negative integer.");
+        }
+
+        if (!Number.isSafeInteger(end) || end < start) {
+            throw new Error("endExclude must be an integer greater than or equal to start.");
+        }
 
         const file = resolveFile(args.path, context.cwd);
-        if (!fs.existsSync(file)) throw new Error(`File not found: ${args.path}`);
+        const original = readTextSnapshot(file);
 
-        const original = fs.readFileSync(file, "utf8");
-        const eol = original.includes("\r\n") ? "\r\n" : original.includes("\r") ? "\r" : "\n";
-        const hadFinalNewline = /(?:\r\n|\r|\n)$/.test(original);
+        verifyExpectedHash(original, args.expectedHash);
+        assertEditableText(original);
 
-        let lines = original.length ? original.split(/\r\n|\r|\n/) : [];
+        const lines = original.lines.slice();
 
-        if (hadFinalNewline) lines.pop();
-
-        if (start > lines.length) throw new Error(`start ${start} exceeds file length (${lines.length} lines).`);
+        if (start > lines.length || end > lines.length) {
+            throw new Error(`Range [${start}, ${end}) exceeds file length (${lines.length} lines).`);
+        }
 
         if (args.startsWith !== undefined) {
             const existing = lines[start];
@@ -35,17 +57,40 @@ function run(args, context) {
             }
         }
 
-        const newLines = args.content.length ? args.content.split(/\r\n|\r|\n/) : [];
-        const end = Math.min(endExclude, lines.length);
+        if (expectedRange) {
+            const actual = lines.slice(start, end).join("\n");
+            const expected = normalizeLineEndings(args.expectedContent);
 
-        lines.splice(start, end - start, ...newLines);
+            if (actual !== expected) {
+                throw new Error(`Expected original range mismatch at lines [${start}, ${end}). File was not modified.`);
+            }
+        }
 
-        const updated = lines.join(eol) + (hadFinalNewline ? eol : "");
-        fs.writeFileSync(file, updated, "utf8");
+        const newLines = args.content.length ? normalizeLineEndings(args.content).split("\n") : [];
 
-        return success(`${call}${end - start} lines replaced with ${newLines.length} lines\r\n`);
+        const updatedLines = [
+            ...lines.slice(0, start),
+            ...newLines,
+            ...lines.slice(end)
+        ];
+
+        let updated = updatedLines.join(original.eol);
+
+        if (updatedLines.length && original.hasFinalNewline) {
+            updated += original.eol;
+        } else if (updated.endsWith(original.eol)) {
+            throw new Error("Replacement would introduce a final newline into a file without one.");
+        }
+
+        const hash = atomicWriteFile(file, encodeText(updated, original), {
+            original,
+            expectedHash: args.expectedHash,
+            signal: context.signal
+        });
+
+        return success(`${call}${end - start} lines replaced with ${newLines.length} lines\r\nSHA-256: ${hash}\r\n`);
     } catch (error) {
-        return { ok: false, output: `${call}[overwrite-lines error] ${error.message}\r\n`, error: error.message };
+        return failure(error, `${call}[overwrite-lines error] ${error.message}\r\n`);
     }
 }
 

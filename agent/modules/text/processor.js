@@ -123,7 +123,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             args = { ...module.args, oldContent: module.oldContent, newContent: module.newContent };
                             break;
                         case "overwrite-lines":
-                            args = { ...module.args, content: module.value };
+                            args = { ...module.args, content: module.value, expectedContent: module.expectedContent };
                             break;
                         case "pwsh":
                             args = { script: module.value };

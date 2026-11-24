@@ -1,27 +1,45 @@
-﻿const fs = require("node:fs");
-const { resolveFile, readLines, toolCall } = require("../file-utils");
-const { success } = require("../tool-result");
+const fs = require("node:fs");
+const {
+    resolveFile, readRawSnapshot, decodeSnapshot,
+    verifyExpectedHash, validateExpectedHash, assertUnchanged, toolCall
+} = require("../file-utils");
+const { success, failure } = require("../tool-result");
 
-function run(args, context) {
-    const call = toolCall("delete", `path="${args.path}"${args["has-lines"] !== undefined ? ` has-lines=${args["has-lines"]}` : ""}`);
+function run(args = {}, context = {}) {
+    const call = toolCall("delete", `path="${args.path}"${args["has-lines"] !== undefined ? ` has-lines=${args["has-lines"]}` : ""}${args.expectedHash !== undefined ? ` expectedHash=${args.expectedHash}` : ""}`);
 
     try {
-        const file = resolveFile(args.path, context.cwd);
+        validateExpectedHash(args.expectedHash);
 
-        if (!fs.existsSync(file)) throw new Error(`File not found: ${args.path}`);
+        const file = resolveFile(args.path, context.cwd);
+        const original = readRawSnapshot(file);
+
+        verifyExpectedHash(original, args.expectedHash);
 
         if (args["has-lines"] !== undefined) {
             const expected = Number(args["has-lines"]);
-            const actual = readLines(file).length;
 
-            if (!Number.isInteger(expected) || expected < 0) throw new Error("Invalid has-lines value.");
-            if (actual !== expected) throw new Error(`Delete check failed: expected ${expected} lines, found ${actual}.`);
+            if (!Number.isSafeInteger(expected) || expected < 0) {
+                throw new Error("Invalid has-lines value.");
+            }
+
+            const actual = decodeSnapshot(original).lines.length;
+
+            if (actual !== expected) {
+                throw new Error(`Delete check failed: expected ${expected} lines, found ${actual}.`);
+            }
         }
 
+        context.signal?.throwIfAborted();
+
+        const current = assertUnchanged(file, original);
+        verifyExpectedHash(current, args.expectedHash);
+
         fs.unlinkSync(file);
+
         return success(`${call}[delete] Deleted ${args.path}\r\n`);
     } catch (error) {
-        return { ok: false, output: `${call}[delete error] ${error.message}\r\n`, error: error.message };
+        return failure(error, `${call}[delete error] ${error.message}\r\n`);
     }
 }
 

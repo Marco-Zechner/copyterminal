@@ -147,3 +147,226 @@ test("PowerShell keeps human output separate from diagnostics", () => {
     other.stderr.emit("data", Buffer.from('[CopyTerminal diagnostic] {"type":"error","message":"Test failure"}\n'));
     assert.equal(failing.finish(), "Test failure");
 });
+
+function createFileToolDom() {
+    const dom = createDom();
+
+    dom.load("agent/modules/text/ui.js");
+    dom.load("agent/modules/raw/ui.js");
+    dom.load("agent/tools/ui.js");
+
+    for (const name of ["read", "write", "delete", "replace", "overwrite-lines"]) {
+        dom.load(`agent/tools/${name}/ui.js`);
+    }
+
+    dom.load("agent/ui.js");
+
+    return dom;
+}
+
+function loadFileToolSource(dom, source) {
+    const parsed = agent.parse(source);
+
+    assert.equal(parsed.ok, true);
+
+    dom.context.AgentUI.loadModules(parsed.modules);
+
+    const index = parsed.modules.findIndex(module => module.args?.path);
+
+    assert.ok(index >= 0);
+
+    return {
+        parsed,
+        module: parsed.modules[index],
+        element: dom.document.getElementById("agentInputArea").children[index]
+    };
+}
+
+function applyRenderedChanges(dom, source) {
+    const changes = dom.context.AgentUI.getChanges();
+
+    return combine(applyChanges({
+        prefix: "",
+        raw: source,
+        suffix: ""
+    }, changes));
+}
+
+test("all modification forms preserve and update expectedHash arguments", () => {
+    const originalHash = "a".repeat(64);
+    const updatedHash = "b".repeat(64);
+
+    const examples = [
+        [`:write path="file.txt" overwrite=true expectedHash=${originalHash}`, fence, "content", fence],
+        [`:delete path="file.txt" expectedHash=${originalHash}`],
+        [`:replace path="file.txt" expectedHash=${originalHash}`, fence, "old", fence, fence, "new", fence],
+        [`:overwrite-lines path="file.txt" start=0 endExclude=1 expectedHash=${originalHash}`, fence, "new", fence]
+    ];
+
+    for (const eol of ["\n", "\r\n"]) {
+        for (const lines of examples) {
+            const source = ["@agent-start", ...lines, "@agent-end"].join(eol);
+            const dom = createFileToolDom();
+            const loaded = loadFileToolSource(dom, source);
+
+            assert.equal(dom.context.AgentUI.getChanges().length, 0);
+            assert.equal(applyRenderedChanges(dom, source), source);
+
+            const field = findElement(loaded.element, item =>
+                item.tagName === "INPUT" && item.placeholder === "64 hexadecimal characters"
+            );
+
+            assert.ok(field);
+            assert.equal(field.value, originalHash);
+
+            field.value = updatedHash;
+
+            const changed = applyRenderedChanges(dom, source);
+            const reparsed = agent.parse(changed);
+
+            assert.equal(reparsed.ok, true);
+
+            const updated = reparsed.modules.find(item => item.type === loaded.module.type);
+
+            assert.equal(updated.args.expectedHash, updatedHash);
+            assert.deepEqual(updated.args, { ...loaded.module.args, expectedHash: updatedHash });
+
+            if (loaded.module.type !== "delete") {
+                assert.equal(updated.value, loaded.module.value);
+            }
+            assert.equal(updated.oldContent, loaded.module.oldContent);
+            assert.equal(updated.newContent, loaded.module.newContent);
+
+            const firstEnding = changed.match(/\r\n|\r|\n/);
+
+            assert.equal(firstEnding[0], eol);
+            assert.ok(!/\r\r\n/.test(changed));
+
+            field.value = "";
+
+            const removed = agent.parse(applyRenderedChanges(dom, source));
+
+            assert.equal(removed.ok, true);
+            assert.equal(removed.modules.find(item => item.type === loaded.module.type).args.expectedHash, undefined);
+        }
+    }
+});
+
+test("overwrite-lines exact range and replacement payloads round-trip independently", () => {
+    const source = [
+        "@agent-start",
+        ':overwrite-lines path="file.txt" start=0 endExclude=2 expectedRange=true',
+        fence,
+        "old first",
+        "  old second",
+        fence,
+        fence,
+        "new first",
+        "  new second",
+        fence,
+        "@agent-end"
+    ].join("\n");
+
+    const dom = createFileToolDom();
+    const { element } = loadFileToolSource(dom, source);
+
+    assert.equal(dom.context.AgentUI.getChanges().length, 0);
+    assert.equal(applyRenderedChanges(dom, source), source);
+
+    const expected = findElement(element, item => item.placeholder === "Expected original content...");
+    const replacement = findElement(element, item => item.placeholder === "New content...");
+    const checkbox = findElement(element, item => item.name === "expectedRange");
+
+    assert.ok(expected);
+    assert.ok(replacement);
+    assert.ok(checkbox);
+    assert.equal(checkbox.checked, true);
+
+    expected.value = "changed first\n  old second";
+
+    let parsed = agent.parse(applyRenderedChanges(dom, source));
+
+    assert.equal(parsed.ok, true);
+
+    let module = parsed.modules.find(item => item.type === "overwrite-lines");
+
+    assert.equal(module.expectedContent, "changed first\n  old second");
+    assert.equal(module.value, "new first\n  new second");
+
+    replacement.value = "replacement";
+
+    parsed = agent.parse(applyRenderedChanges(dom, source));
+    module = parsed.modules.find(item => item.type === "overwrite-lines");
+
+    assert.equal(parsed.ok, true);
+    assert.equal(module.expectedContent, expected.value);
+    assert.equal(module.value, "replacement");
+
+    checkbox.checked = false;
+    checkbox.listeners.change();
+
+    const removedSource = applyRenderedChanges(dom, source);
+
+    parsed = agent.parse(removedSource);
+
+    assert.equal(parsed.ok, true);
+
+    module = parsed.modules.find(item => item.type === "overwrite-lines");
+
+    assert.equal(module.args.expectedRange, undefined);
+    assert.equal(module.expectedContent, undefined);
+    assert.equal(module.value, "replacement");
+    assert.equal(parsed.modules.filter(item => item.type === "unknown").length, 0);
+    assert.equal(removedSource.split(fence).length - 1, 2);
+
+    checkbox.checked = true;
+    checkbox.listeners.change();
+
+    parsed = agent.parse(applyRenderedChanges(dom, source));
+    module = parsed.modules.find(item => item.type === "overwrite-lines");
+
+    assert.equal(parsed.ok, true);
+    assert.equal(module.args.expectedRange, "true");
+    assert.equal(module.expectedContent, expected.value);
+});
+
+test("adding an exact-range guard creates two valid payload blocks, including empty guards", () => {
+    const source = [
+        "@agent-start",
+        ':overwrite-lines path="file.txt" start=0 endExclude=0',
+        fence,
+        "inserted content",
+        fence,
+        "@agent-end"
+    ].join("\n");
+
+    const dom = createFileToolDom();
+    const { element } = loadFileToolSource(dom, source);
+
+    const checkbox = findElement(element, item => item.name === "expectedRange");
+    const expected = findElement(element, item => item.placeholder === "Expected original content...");
+
+    assert.equal(checkbox.checked, false);
+    assert.equal(expected.value, "");
+
+    checkbox.checked = true;
+    checkbox.listeners.change();
+
+    const changed = applyRenderedChanges(dom, source);
+    const parsed = agent.parse(changed);
+
+    assert.equal(parsed.ok, true);
+
+    const module = parsed.modules.find(item => item.type === "overwrite-lines");
+
+    assert.equal(module.args.expectedRange, "true");
+    assert.equal(module.expectedContent, "");
+    assert.equal(module.value, "inserted content");
+    assert.equal(changed.split(fence).length - 1, 4);
+    assert.equal(parsed.modules.filter(item => item.type === "unknown").length, 0);
+
+    loadFileToolSource(dom, changed);
+
+    assert.equal(dom.context.AgentUI.getChanges().length, 0);
+    assert.equal(applyRenderedChanges(dom, changed), changed);
+});

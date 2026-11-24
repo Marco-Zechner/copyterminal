@@ -29,14 +29,27 @@
             return `:${module.type}${value ? ` ${value}` : ""}`;
         }
         const raw = source.slice(original.sourceStart, original.sourceEnd);
-        const newline = raw.indexOf("\n");
+        const newline = raw.search(/\r\n|\r|\n/);
         const sameArgs = JSON.stringify(module.args) === JSON.stringify(original.args);
         const args = sameArgs ? "" : formatArgs(module.args);
         const header = sameArgs ? (newline < 0 ? raw : raw.slice(0, newline)) : `:${module.type}${args ? ` ${args}` : ""}`;
         if (newline < 0) return header;
-        const samePayload = ["value", "oldContent", "newContent"].every(key => module[key] === original[key]);
+        const hasExpectedRange = item =>
+            item.args?.expectedRange === true || item.args?.expectedRange === "true";
+
+        const samePayload = ["value", "oldContent", "newContent", "expectedContent"].every(key => module[key] === original[key]) &&
+            hasExpectedRange(module) === hasExpectedRange(original);
+
         if (samePayload) return header + raw.slice(newline);
-        if (module.type === "replace") return `${header}\n${getCodeFence(module.oldContent)}\n${getCodeFence(module.newContent)}`;
+
+        if (module.type === "replace") {
+            return `${header}\n${getCodeFence(module.oldContent)}\n${getCodeFence(module.newContent)}`;
+        }
+
+        if (module.type === "overwrite-lines" && hasExpectedRange(module)) {
+            return `${header}\n${getCodeFence(module.expectedContent)}\n${getCodeFence(module.value)}`;
+        }
+
         return `${header}\n${getCodeFence(module.value, module.type === "pwsh" ? "powershell" : "")}`;
     }
 

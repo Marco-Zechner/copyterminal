@@ -73,7 +73,7 @@
             const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
             if (!changed(baseline, current)) return [];
             const updated = { ...original };
-            for (const key of ["value", "oldContent", "newContent"]) {
+            for (const key of ["value", "oldContent", "newContent", "expectedContent"]) {
                 if (changed(baseline[key], current[key])) updated[key] = current[key];
             }
             if (baseline.args || current.args) {

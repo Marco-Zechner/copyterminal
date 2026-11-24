@@ -1,27 +1,27 @@
-﻿const fs = require("node:fs");
-const { resolveFile, readLines, toolCall, ensureNewline } = require("../file-utils");
-const { success } = require("../tool-result");
+const { resolveFile, readTextSnapshot, describeTextSnapshot, toolCall } = require("../file-utils");
+const { success, failure } = require("../tool-result");
 
-function run(args, context) {
+function run(args = {}, context = {}) {
     const call = toolCall("read", `path="${args.path}"${args.start !== undefined ? ` start=${args.start}` : ""}${args.lines !== undefined ? ` lines=${args.lines}` : ""}`);
 
     try {
         const file = resolveFile(args.path, context.cwd);
 
-        if (!fs.existsSync(file)) throw new Error(`File not found: ${args.path}`);
-
         const start = args.start === undefined ? 0 : Number(args.start);
         const count = args.lines === undefined ? undefined : Number(args.lines);
 
-        if (!Number.isInteger(start) || start < 0) throw new Error("Invalid start line.");
-        if (count !== undefined && (!Number.isInteger(count) || count < 0)) throw new Error("Invalid line count.");
+        if (!Number.isSafeInteger(start) || start < 0) throw new Error("Invalid start line.");
+        if (count !== undefined && (!Number.isSafeInteger(count) || count < 0)) throw new Error("Invalid line count.");
 
-        const lines = readLines(file);
-        const content = lines.slice(start, count === undefined ? undefined : start + count).join("\r\n");
+        const snapshot = readTextSnapshot(file);
+        const selected = snapshot.lines.slice(start, count === undefined ? undefined : start + count);
 
-        return success(call + (content.length ? ensureNewline(content) : ""));
+        const metadata = describeTextSnapshot(snapshot);
+        const content = selected.length ? selected.join("\r\n") + "\r\n" : "";
+
+        return success(`${call}${metadata}Content (start=${start}, lines=${selected.length}):\r\n${content}`);
     } catch (error) {
-        return { ok: false, output: `${call}[read error] ${error.message}\r\n`, error: error.message };
+        return failure(error, `${call}[read error] ${error.message}\r\n`);
     }
 }
 

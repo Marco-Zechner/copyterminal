@@ -1,31 +1,55 @@
-﻿const fs = require("node:fs");
-const path = require("node:path");
-const { resolveFile, toolCall } = require("../file-utils");
-const { success } = require("../tool-result");
+const {
+    resolveFile, inspectFilePath, readTextSnapshot, verifyExpectedHash,
+    validateExpectedHash, preserveTextFormat, encodeText, atomicWriteFile,
+    splitTextLines, toolCall
+} = require("../file-utils");
+const { success, failure } = require("../tool-result");
 
-function run(args, context) {
+function run(args = {}, context = {}) {
     const overwrite = args.overwrite === true || args.overwrite === "true";
-    const call = toolCall("write", `path="${args.path}" overwrite=${overwrite}`);
+
+    const call = toolCall("write", `path="${args.path}" overwrite=${overwrite}${args.expectedHash !== undefined ? ` expectedHash=${args.expectedHash}` : ""}`);
 
     try {
         if (!context.validCodeBlock) throw new Error("Missing or invalid code block. Write was not executed.");
-        if (!args.path) throw new Error("Missing path argument.");
         if (typeof args.content !== "string") throw new Error("Write content must be text.");
 
+        if (args.overwrite !== undefined && ![true, false, "true", "false"].includes(args.overwrite)) {
+            throw new Error("overwrite must be true or false.");
+        }
+
+        validateExpectedHash(args.expectedHash);
+
         const file = resolveFile(args.path, context.cwd);
-        const exists = fs.existsSync(file);
+        const exists = inspectFilePath(file);
 
-        if (exists && !overwrite) throw new Error("File already exists. Set overwrite=true to replace it.");
+        if (exists && !overwrite) {
+            throw new Error("File already exists. Set overwrite=true to replace it.");
+        }
 
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, args.content, "utf8");
+        if (args.expectedHash !== undefined && (!exists || !overwrite)) {
+            throw new Error("expectedHash requires overwriting an existing file.");
+        }
 
-        const lines = args.content.length ? args.content.split(/\r\n|\r|\n/).length : 0;
-        const chars = Array.from(args.content).length;
+        const original = exists ? readTextSnapshot(file) : null;
 
-        return success(`${call}${lines} lines - ${chars} char\r\n`);
+        verifyExpectedHash(original, args.expectedHash);
+
+        const text = original ? preserveTextFormat(args.content, original) : args.content;
+        const bytes = encodeText(text, original ?? {});
+
+        const hash = atomicWriteFile(file, bytes, {
+            original,
+            expectedHash: args.expectedHash,
+            signal: context.signal
+        });
+
+        const lines = splitTextLines(text).length;
+        const chars = Array.from(text).length;
+
+        return success(`${call}${lines} lines - ${chars} char\r\nSHA-256: ${hash}\r\n`);
     } catch (error) {
-        return { ok: false, output: `${call}[write error] ${error.message}\r\n`, error: error.message };
+        return failure(error, `${call}[write error] ${error.message}\r\n`);
     }
 }
 

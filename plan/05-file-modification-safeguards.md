@@ -1,6 +1,6 @@
 # 05 - File modification safeguards
 
-Status: Pending
+Status: Completed
 
 Source: raw.txt section 7.
 
@@ -60,6 +60,36 @@ Do not claim hash validation provides a complete filesystem transaction or elimi
 - Preserve existing supported encoding, BOM, line endings and final-newline behavior.
 - Reject unsupported encodings rather than silently corrupting files.
 - Preserve new-file overwrite protection.
+
+## Implemented conventions
+
+- SHA-256 hashes are calculated from the complete original bytes, including any BOM.
+- expectedHash accepts exactly 64 hexadecimal characters.
+- A hash mismatch prevents modification.
+- expectedHash on write requires an existing target and overwrite=true.
+- Empty text files contain zero lines.
+- A final line terminator does not create an additional line.
+- Read start and overwrite-lines start/endExclude are zero-based.
+- Overwrite-lines rejects ranges extending past the file instead of clamping them.
+- Supported text encodings are UTF-8 with or without BOM and UTF-16 LE/BE with BOM.
+- Mixed line endings can be read but are rejected for automatic modifications.
+- Existing symbolic links and junctions are not followed.
+- Existing supported text formatting is preserved during modifications.
+- New files use UTF-8 without an added BOM.
+- New-file publication uses hard links to provide atomic no-overwrite behavior.
+- Atomic replacement and hash checks reduce race windows but are not complete filesystem transactions.
+
+### Exact range payload
+
+For overwrite-lines, expectedRange=true requires two fenced payload blocks.
+
+The first block contains the expected original range. The second block contains the replacement content.
+
+Without expectedRange=true, only the replacement block is required.
+
+The expected content is compared literally, including indentation and whitespace, after normalizing line terminators. The range boundaries identify the number of original lines.
+
+An empty expected block can be used to validate an empty insertion range or a selected blank line.
 
 ## Renderer
 

@@ -23,6 +23,16 @@ window.AgentToolUI.write = {
         pathInput.value = module.args.path ?? "";
         pathInput.placeholder = "File path...";
 
+        const hashLabel = document.createElement("div");
+        hashLabel.className = "agent-module-title";
+        hashLabel.textContent = "Expected SHA-256 (optional)";
+
+        const hashInput = document.createElement("input");
+        hashInput.className = "agent-tool-path";
+        hashInput.placeholder = "64 hexadecimal characters";
+        hashInput.value = module.args.expectedHash ?? "";
+        hashInput.spellcheck = false;
+
         const overwriteLabel = document.createElement("label");
         overwriteLabel.className = "agent-tool-checkbox";
 
@@ -41,7 +51,7 @@ window.AgentToolUI.write = {
         textarea.value = module.value;
         textarea.spellcheck = false;
 
-        content.append(pathLabel, pathInput, overwriteLabel, textLabel, textarea);
+        content.append(pathLabel, pathInput, overwriteLabel, hashLabel, hashInput, textLabel, textarea);
         element.append(header, content);
 
         const toggle = () => {
@@ -61,7 +71,11 @@ window.AgentToolUI.write = {
             element,
             getModule: () => ({
                 type: "write",
-                args: { path: pathInput.value, overwrite: overwriteInput.checked },
+                args: {
+                    path: pathInput.value,
+                    overwrite: overwriteInput.checked,
+                    ...(hashInput.value !== "" ? { expectedHash: hashInput.value } : {})
+                },
                 value: textarea.value,
                 validCodeBlock: module.validCodeBlock
             })

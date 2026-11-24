@@ -14,45 +14,80 @@ window.AgentToolUI["overwrite-lines"] = {
         content.className = "agent-module-content";
         content.hidden = true;
 
-        const pathInput = document.createElement("input");
-        pathInput.className = "agent-tool-path";
-        pathInput.placeholder = "File path";
-        pathInput.value = module.args.path ?? "";
+        function label(text) {
+            return Object.assign(document.createElement("div"), {
+                className: "agent-module-title",
+                textContent: text
+            });
+        }
 
-        const startInput = document.createElement("input");
-        startInput.className = "agent-tool-path";
-        startInput.type = "number";
-        startInput.min = "0";
-        startInput.placeholder = "Start line (0-based)";
-        startInput.value = module.args.start ?? "0";
+        function input(value, placeholder, type = "text") {
+            const field = document.createElement("input");
 
-        const endInput = document.createElement("input");
-        endInput.className = "agent-tool-path";
-        endInput.type = "number";
-        endInput.min = "0";
-        endInput.placeholder = "End exclude";
-        endInput.value = module.args.endExclude ?? "0";
+            field.className = "agent-tool-path";
+            field.type = type;
+            field.value = value ?? "";
+            field.placeholder = placeholder;
+            field.spellcheck = false;
 
-        const startsWithInput = document.createElement("input");
-        startsWithInput.className = "agent-tool-path";
-        startsWithInput.placeholder = "Starts with (optional)";
-        startsWithInput.value = module.args.startsWith ?? "";
+            if (type === "number") field.min = "0";
+
+            return field;
+        }
+
+        const pathInput = input(module.args.path, "File path");
+        const startInput = input(module.args.start ?? "0", "Start line (0-based)", "number");
+        const endInput = input(module.args.endExclude ?? "0", "End exclude", "number");
+        const hashInput = input(module.args.expectedHash, "64 hexadecimal characters");
+        const startsWithInput = input(module.args.startsWith, "Starts with (optional)");
+
+        const rangeLabel = document.createElement("label");
+        rangeLabel.className = "agent-tool-checkbox";
+
+        const rangeInput = document.createElement("input");
+        rangeInput.type = "checkbox";
+        rangeInput.name = "expectedRange";
+        rangeInput.checked = module.args.expectedRange === true || module.args.expectedRange === "true";
+
+        rangeLabel.append(rangeInput, document.createTextNode(" Validate exact original range"));
+
+        const expectedSection = document.createElement("div");
+
+        const expectedArea = document.createElement("textarea");
+        expectedArea.className = "agent-module-editor";
+        expectedArea.value = module.expectedContent ?? "";
+        expectedArea.placeholder = "Expected original content...";
+        expectedArea.spellcheck = false;
+
+        expectedSection.append(label("Expected original content"), expectedArea);
+
+        function updateRangeVisibility() {
+            expectedSection.hidden = !rangeInput.checked;
+        }
+
+        rangeInput.addEventListener("change", updateRangeVisibility);
+        updateRangeVisibility();
 
         const textarea = document.createElement("textarea");
         textarea.className = "agent-module-editor";
-        textarea.value = module.value;
+        textarea.value = module.value ?? "";
         textarea.placeholder = "New content...";
+        textarea.spellcheck = false;
 
         content.append(
-            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Path" }),
+            label("Path"),
             pathInput,
-            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Start (0-based)" }),
+            label("Start (0-based)"),
             startInput,
-            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "End (exclusive)" }),
+            label("End (exclusive)"),
             endInput,
-            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Starts with (optional)" }),
+            label("Expected SHA-256 (optional)"),
+            hashInput,
+            label("Starts with (optional)"),
             startsWithInput,
-            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "New content" }),
+            rangeLabel,
+            expectedSection,
+            label("New content"),
             textarea
         );
 
@@ -79,8 +114,11 @@ window.AgentToolUI["overwrite-lines"] = {
                     path: pathInput.value,
                     start: startInput.value,
                     endExclude: endInput.value,
-                    ...(startsWithInput.value !== "" ? { startsWith: startsWithInput.value } : {})
+                    ...(hashInput.value !== "" ? { expectedHash: hashInput.value } : {}),
+                    ...(startsWithInput.value !== "" ? { startsWith: startsWithInput.value } : {}),
+                    ...(rangeInput.checked ? { expectedRange: true } : {})
                 },
+                expectedContent: rangeInput.checked ? expectedArea.value : undefined,
                 value: textarea.value
             })
         };
