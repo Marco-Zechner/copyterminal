@@ -62,6 +62,7 @@ function run(args, context) {
         let binaryFiles = 0;
         let largeFiles = 0;
         let unreadableFiles = 0;
+        let filesConsidered = 0;
         let filesSearched = 0;
         let walkStats = null;
         let rootEntryLimitReached = false;
@@ -90,6 +91,8 @@ function run(args, context) {
 
                 const lines = buffer.toString("utf8").split(/\r\n|\r|\n/);
                 let foundInFile = 0;
+
+                filesSearched++;
 
                 for (let i = 0; i < lines.length; i++) {
                     if (!matches(lines[i])) continue;
@@ -121,7 +124,7 @@ function run(args, context) {
         if (rootStats.isSymbolicLink()) {
             rootIsSymlink = true;
         } else if (rootStats.isFile()) {
-            filesSearched = 1;
+            filesConsidered = 1;
             searchFile({ absolute: root, relative: path.basename(root) }, maxEntries);
             rootEntryLimitReached = totalMatches >= maxEntries;
         } else if (rootStats.isDirectory()) {
@@ -132,21 +135,35 @@ function run(args, context) {
                 maxEntries,
                 maxFiles,
                 all
-            }, entry => {
+            }, (entry, traversal) => {
                 if (entry.type !== "file") return 0;
 
                 return searchFile({
                     absolute: entry.absolutePath,
                     relative: entry.relativePath
-                }, maxEntries - totalMatches);
+                }, traversal.remainingEntries);
             });
 
-            filesSearched = walkStats.filesVisited;
+            filesConsidered = walkStats.filesVisited;
         } else {
             throw new Error("Path is not a regular file or directory.");
         }
 
         const entryLimitReached = rootEntryLimitReached || Boolean(walkStats?.entryLimitReached);
+
+        const incomplete = Boolean(
+            entryLimitReached ||
+            walkStats?.fileLimitReached ||
+            walkStats?.scanLimitReached ||
+            walkStats?.depthLimitReachedAtRoot ||
+            walkStats?.depthLimitedDirectories ||
+            walkStats?.unreadableDirectories ||
+            walkStats?.unreadableIgnoreFiles ||
+            walkStats?.invalidIgnoreFiles ||
+            unreadableFiles ||
+            largeFiles ||
+            rootIsSymlink
+        );
 
         let output = call;
         output += `ROOT ${JSON.stringify(args.path)}\r\n`;
@@ -171,9 +188,14 @@ function run(args, context) {
         }
 
         output += "SUMMARY\r\n";
+        output += `  Files considered: ${filesConsidered}\r\n`;
         output += `  Files searched: ${filesSearched}\r\n`;
-        output += `  Matches found in searched files: ${entryLimitReached ? "at least " : ""}${totalMatches}\r\n`;
+        output += `  Matches found: ${incomplete ? "at least " : ""}${totalMatches}\r\n`;
         output += `  Matches displayed: ${results.length}\r\n`;
+
+        if (incomplete) {
+            output += "[INCOMPLETE] Results are partial; additional matching lines may exist.\r\n";
+        }
 
         if (entryLimitReached) {
             output += `[ENTRY LIMIT] Stopped after maxEntries=${maxEntries} matches; additional matches may exist.\r\n`;

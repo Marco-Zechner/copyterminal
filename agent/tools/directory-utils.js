@@ -4,6 +4,15 @@ const ignore = require("ignore");
 
 const GLOBAL_IGNORE_FILE = path.resolve(__dirname, "../../default.gitignore");
 const DEFAULT_SCAN_LIMIT = 50000;
+const DIRECTORY_COLLATOR = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+function compareDirectoryEntries(a, b) {
+    const aDir = a.isDirectory() ? 0 : 1;
+    const bDir = b.isDirectory() ? 0 : 1;
+
+    return aDir - bDir || DIRECTORY_COLLATOR.compare(a.name, b.name) ||
+        (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
 
 function parseBoolean(value) {
     return value === true || String(value).toLowerCase() === "true";
@@ -240,15 +249,7 @@ function walkDirectory(root, options, visitor) {
             return;
         }
 
-        entries.sort((a, b) => {
-            const aDir = a.isDirectory() ? 0 : 1;
-            const bDir = b.isDirectory() ? 0 : 1;
-
-            return aDir - bDir || a.name.localeCompare(b.name, "en", {
-                numeric: true,
-                sensitivity: "base"
-            }) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-        });
+        entries.sort(compareDirectoryEntries);
 
         for (const entry of entries) {
             if (stats.stopped) return;

@@ -78,13 +78,13 @@ function run(args, context) {
             maxEntries,
             all
         }, (entry, traversal) => {
-            const inheritedMatch = entry.ancestors.some(parent =>
+            const inheritedMatch = regex && entry.ancestors.some(parent =>
                 matchedDirectories.has(parent.relativePath)
             );
 
             const ownMatch = !regex || matchesRegex(entry.relativePath);
 
-            if (entry.type === "directory" && ownMatch) {
+            if (regex && entry.type === "directory" && ownMatch) {
                 matchedDirectories.add(entry.relativePath);
             }
 
@@ -93,19 +93,22 @@ function run(args, context) {
             let emitted = 0;
 
             function emitDirectory(directory) {
-                if (printedDirectories.has(directory.relativePath)) return true;
+                if (regex && printedDirectories.has(directory.relativePath)) return true;
                 if (emitted >= traversal.remainingEntries) return false;
 
                 const indent = "  ".repeat(Math.max(0, directory.depth - 1));
                 output.push(`${indent}DIR ${JSON.stringify(directory.name)}/\r\n`);
 
-                printedDirectories.add(directory.relativePath);
+                if (regex) printedDirectories.add(directory.relativePath);
                 emitted++;
                 return true;
             }
 
-            for (const ancestor of entry.ancestors) {
-                if (!emitDirectory(ancestor)) return emitted;
+            // Without a regex, DFS has already emitted every parent directory.
+            if (regex) {
+                for (const ancestor of entry.ancestors) {
+                    if (!emitDirectory(ancestor)) return emitted;
+                }
             }
 
             if (entry.type === "directory") {
@@ -138,7 +141,7 @@ function run(args, context) {
 
         if (!stats.outputEntries) {
             if (regex) {
-                output.push(`[NO MATCHES] No entries matched ${JSON.stringify(regexSource)}.\r\n`);
+                output.push(`[NO MATCHES] No visited entries matched ${JSON.stringify(regexSource)}.\r\n`);
             } else {
                 output.push("[EMPTY] No visible entries found; the directory may be empty or all entries may be ignored.\r\n");
             }

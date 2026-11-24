@@ -1,6 +1,6 @@
 # 03 - Optimize tree and search
 
-Status: Pending
+Status: Completed
 
 Source: raw.txt section 3.4.
 
