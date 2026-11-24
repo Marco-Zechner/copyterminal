@@ -9,55 +9,60 @@ function parseBoolean(value) {
     return value === true || String(value).toLowerCase() === "true";
 }
 
-function addIgnoreMatcher(contents, baseRelativePath, scopes, stats) {
-    try {
-        const matcher = ignore();
-        if (contents.length) matcher.add(contents);
-        scopes.push({ baseRelativePath, matcher });
-    } catch {
-        stats.invalidIgnoreFiles++;
+function relativeTo(base, target) {
+    const relative = path.relative(base, target);
+
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        return null;
     }
+
+    return relative.split(path.sep).join("/");
 }
 
-function addGlobalIgnore(scopes, stats) {
-    try {
-        const stat = fs.lstatSync(GLOBAL_IGNORE_FILE);
-        if (!stat.isFile() || stat.isSymbolicLink()) return;
+function createIgnoreScope(base, contents, allowedDirectories = []) {
+    const matcher = ignore({ ignorecase: false });
 
-        const contents = fs.readFileSync(GLOBAL_IGNORE_FILE, "utf8").replace(/^\uFEFF/, "");
-        addIgnoreMatcher(contents, "", scopes, stats);
-    } catch (error) {
-        if (error.code !== "ENOENT") stats.unreadableIgnoreFiles++;
-    }
+    matcher.add(contents);
+    matcher.add(allowedDirectories);
+
+    return { base, contents, allowedDirectories, matcher };
 }
 
-function addProjectIgnore(directory, baseRelativePath, scopes, stats) {
-    const file = path.join(directory, ".gitignore");
-
+function addIgnoreFile(file, base, scopes, stats) {
     try {
         const stat = fs.lstatSync(file);
+
         if (!stat.isFile() || stat.isSymbolicLink()) return;
 
         const contents = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-        addIgnoreMatcher(contents, baseRelativePath, scopes, stats);
+
+        try {
+            scopes.push(createIgnoreScope(base, contents));
+        } catch {
+            stats.invalidIgnoreFiles++;
+        }
     } catch (error) {
         if (error.code !== "ENOENT") stats.unreadableIgnoreFiles++;
     }
 }
 
-function isIgnored(relativePath, isDirectory, scopes) {
-    const normalized = relativePath.replace(/\\/g, "/");
+function addGlobalIgnore(root, scopes, stats, file = GLOBAL_IGNORE_FILE) {
+    addIgnoreFile(file, root, scopes, stats);
+}
+
+function addProjectIgnore(directory, scopes, stats) {
+    addIgnoreFile(path.join(directory, ".gitignore"), directory, scopes, stats);
+}
+
+function isIgnored(absolutePath, isDirectory, scopes) {
     let ignored = false;
 
     for (const scope of scopes) {
-        const local = path.posix.relative(scope.baseRelativePath || ".", normalized);
+        const local = relativeTo(scope.base, absolutePath);
 
-        if (!local || local === "." || local === ".." || local.startsWith("../")) continue;
+        if (!local) continue;
 
-        const testPath = isDirectory
-            ? `${local.replace(/\/+$/, "")}/`
-            : local;
-
+        const testPath = isDirectory ? `${local}/` : local;
         const result = scope.matcher.test(testPath);
 
         if (result.ignored) ignored = true;
@@ -65,6 +70,79 @@ function isIgnored(relativePath, isDirectory, scopes) {
     }
 
     return ignored;
+}
+
+// Only called for directories that are visible after evaluating all scopes,
+// or that belong to the explicitly selected traversal root.
+function allowDirectory(scopes, directory) {
+    return scopes.map(scope => {
+        const local = relativeTo(scope.base, directory);
+
+        if (!local || !scope.matcher.test(`${local}/`).ignored) {
+            return scope;
+        }
+
+        // Override the exclusion of this specific parent directory, while
+        // preserving rules that independently exclude its children.
+        const escaped = local.replace(/([\\*?\[\]])/g, "\\$1");
+        const rule = `!/${escaped}/`;
+
+        return createIgnoreScope(scope.base, scope.contents, [
+            ...scope.allowedDirectories,
+            rule
+        ]);
+    });
+}
+
+function loadAncestorScopes(projectRoot, root, scopes, stats) {
+    const relative = relativeTo(projectRoot, root);
+
+    if (relative === null) {
+        throw new Error("Traversal root is outside the selected project.");
+    }
+
+    if (!relative) return scopes;
+
+    let directory = projectRoot;
+
+    for (const part of relative.split("/")) {
+        addProjectIgnore(directory, scopes, stats);
+
+        directory = path.join(directory, part);
+        scopes = allowDirectory(scopes, directory);
+    }
+
+    return scopes;
+}
+
+// Check every component before accessing the next one. A final symlink
+// may be reported by a tool, but intermediate symlinks must not be followed.
+function lstatTraversalRoot(target) {
+    const absolute = path.resolve(target);
+    const volume = path.parse(absolute).root;
+    const parts = absolute.slice(volume.length).split(path.sep).filter(Boolean);
+
+    if (!parts.length) return fs.lstatSync(volume);
+
+    let current = volume;
+
+    for (let i = 0; i < parts.length; i++) {
+        current = path.join(current, parts[i]);
+
+        const stat = fs.lstatSync(current);
+
+        if (i === parts.length - 1) return stat;
+
+        if (stat.isSymbolicLink()) {
+            throw new Error(`Symbolic link in traversal path will not be followed: ${current}`);
+        }
+
+        if (!stat.isDirectory()) {
+            throw new Error(`Traversal path component is not a directory: ${current}`);
+        }
+    }
+
+    throw new Error("Invalid traversal path.");
 }
 
 function createStats() {
@@ -87,6 +165,9 @@ function createStats() {
 }
 
 function walkDirectory(root, options, visitor) {
+    root = path.resolve(root);
+
+    const projectRoot = path.resolve(options.projectRoot ?? root);
     const maxDepth = options.maxDepth ?? 3;
     const maxEntries = options.maxEntries ?? Infinity;
     const maxFiles = options.maxFiles ?? Infinity;
@@ -113,7 +194,7 @@ function walkDirectory(root, options, visitor) {
         throw new Error("A directory visitor callback is required.");
     }
 
-    const rootStats = fs.lstatSync(root);
+    const rootStats = lstatTraversalRoot(root);
 
     if (rootStats.isSymbolicLink()) {
         throw new Error("The selected root is a symbolic link and will not be followed.");
@@ -124,9 +205,16 @@ function walkDirectory(root, options, visitor) {
     }
 
     const stats = createStats();
-    const globalScopes = [];
+    let rootScopes = [];
 
-    if (!all) addGlobalIgnore(globalScopes, stats);
+    if (relativeTo(projectRoot, root) === null) {
+        throw new Error("Traversal root is outside the selected project.");
+    }
+
+    if (!all) {
+        addGlobalIgnore(root, rootScopes, stats, options.globalIgnoreFile);
+        rootScopes = loadAncestorScopes(projectRoot, root, rootScopes, stats);
+    }
 
     function visitDirectory(directory, relativeDirectory, depth, ancestors, inheritedScopes) {
         if (stats.stopped) return;
@@ -140,7 +228,7 @@ function walkDirectory(root, options, visitor) {
         const scopes = inheritedScopes.slice();
 
         if (!all) {
-            addProjectIgnore(directory, relativeDirectory, scopes, stats);
+            addProjectIgnore(directory, scopes, stats);
         }
 
         let entries;
@@ -156,10 +244,10 @@ function walkDirectory(root, options, visitor) {
             const aDir = a.isDirectory() ? 0 : 1;
             const bDir = b.isDirectory() ? 0 : 1;
 
-            return aDir - bDir || a.name.localeCompare(b.name, undefined, {
+            return aDir - bDir || a.name.localeCompare(b.name, "en", {
                 numeric: true,
                 sensitivity: "base"
-            });
+            }) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
         });
 
         for (const entry of entries) {
@@ -182,7 +270,7 @@ function walkDirectory(root, options, visitor) {
             const isDirectory = entry.isDirectory();
             const isSymbolicLink = entry.isSymbolicLink();
 
-            if (!all && isDirectory && entry.name === ".git") {
+            if (!all && isDirectory && (entry.name === ".git" || (process.platform === "win32" && entry.name.toLowerCase() === ".git"))) {
                 stats.ignoredGitDirectories++;
 
                 if (stats.scannedEntries >= scanLimit) {
@@ -194,7 +282,7 @@ function walkDirectory(root, options, visitor) {
                 continue;
             }
 
-            if (!all && isIgnored(relative, isDirectory, scopes)) {
+            if (!all && isIgnored(absolute, isDirectory, scopes)) {
                 stats.ignoredEntries++;
 
                 if (stats.scannedEntries >= scanLimit) {
@@ -240,6 +328,10 @@ function walkDirectory(root, options, visitor) {
                 throw new Error("Directory visitor returned an invalid entry count.");
             }
 
+            if (count > maxEntries - stats.outputEntries) {
+                throw new Error("Directory visitor exceeded the remaining entry budget.");
+            }
+
             stats.outputEntries += count;
 
             if (maxEntries !== Infinity && stats.outputEntries >= maxEntries) {
@@ -273,18 +365,20 @@ function walkDirectory(root, options, visitor) {
                     absolutePath: absolute
                 });
 
-                visitDirectory(absolute, relative, entryDepth, nextAncestors, scopes);
+                visitDirectory(absolute, relative, entryDepth, nextAncestors, all ? scopes : allowDirectory(scopes, absolute));
             }
         }
     }
 
-    visitDirectory(root, "", 0, [], globalScopes);
+    visitDirectory(root, "", 0, [], rootScopes);
 
     return stats;
 }
 
 module.exports = {
     walkDirectory,
+    lstatTraversalRoot,
     parseBoolean,
+    GLOBAL_IGNORE_FILE,
     DEFAULT_SCAN_LIMIT
 };

@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { resolveFile, toolCall } = require("../file-utils");
-const { walkDirectory, parseBoolean } = require("../directory-utils");
+const { walkDirectory, lstatTraversalRoot, parseBoolean } = require("../directory-utils");
 
 function formatSize(bytes) {
     if (bytes === null || bytes === undefined) return "?";
@@ -40,11 +40,17 @@ function run(args, context) {
             return regex.test(value);
         }
 
+        const projectRoot = resolveFile(".", context.cwd);
         const root = resolveFile(args.path, context.cwd);
 
-        if (!fs.existsSync(root)) throw new Error(`Path not found: ${args.path}`);
+        let rootStats;
 
-        const rootStats = fs.lstatSync(root);
+        try {
+            rootStats = lstatTraversalRoot(root);
+        } catch (error) {
+            if (error.code === "ENOENT") throw new Error(`Path not found: ${args.path}`);
+            throw error;
+        }
         const displayRoot = String(args.path).replace(/\\/g, "/");
 
         if (rootStats.isSymbolicLink()) {
@@ -66,6 +72,8 @@ function run(args, context) {
         const matchedDirectories = new Set();
 
         const stats = walkDirectory(root, {
+            projectRoot,
+            globalIgnoreFile: context.globalIgnoreFile,
             maxDepth: depth,
             maxEntries,
             all

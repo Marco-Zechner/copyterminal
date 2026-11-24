@@ -1,6 +1,6 @@
 # 01 - Shared directory traversal and ignore rules
 
-Status: Pending
+Status: Completed
 
 Source: raw.txt sections 3.1, 3.3, 3.4 and 11.
 

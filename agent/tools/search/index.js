@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { resolveFile, toolCall } = require("../file-utils");
-const { walkDirectory, parseBoolean } = require("../directory-utils");
+const { walkDirectory, lstatTraversalRoot, parseBoolean } = require("../directory-utils");
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
@@ -45,11 +45,17 @@ function run(args, context) {
             return (caseSensitive ? line : line.toLowerCase()).includes(normalizedQuery);
         }
 
+        const projectRoot = resolveFile(".", context.cwd);
         const root = resolveFile(args.path, context.cwd);
 
-        if (!fs.existsSync(root)) throw new Error(`Path not found: ${args.path}`);
+        let rootStats;
 
-        const rootStats = fs.lstatSync(root);
+        try {
+            rootStats = lstatTraversalRoot(root);
+        } catch (error) {
+            if (error.code === "ENOENT") throw new Error(`Path not found: ${args.path}`);
+            throw error;
+        }
         const results = [];
 
         let totalMatches = 0;
@@ -120,6 +126,8 @@ function run(args, context) {
             rootEntryLimitReached = totalMatches >= maxEntries;
         } else if (rootStats.isDirectory()) {
             walkStats = walkDirectory(root, {
+                projectRoot,
+                globalIgnoreFile: context.globalIgnoreFile,
                 maxDepth: depth,
                 maxEntries,
                 maxFiles,
