@@ -45,6 +45,8 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 ## Phase 5 - Application improvements
 
 - [ ] 15 - Git commit reminders
+- [ ] 15A - Test result detection and history summaries
+- [ ] 16A - Persistent root folder
 - [ ] 16 - Multiple application instances
 - [ ] 17 - Interactive shell investigation
 

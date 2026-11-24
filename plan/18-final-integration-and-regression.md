@@ -4,7 +4,7 @@ Status: Pending
 
 Source: raw.txt sections 11, 12 and 13.
 
-Dependencies: 01-16 and the design deliverable from 17.
+Dependencies: 01-16, including 15A and 16A, and the design deliverable from 17.
 
 ## Objective
 
@@ -57,6 +57,11 @@ Verify that all completed features work together and that existing functionality
 - Workspace resizing and collapsed panels still work.
 - Global ignore editor behaves correctly.
 - Per-tool history statuses remain accurate.
+- Test-result detection works in Shell and Agent modes.
+- Test summaries remain accurate after output compression and truncation.
+- Test summaries use the full history panel width without indentation.
+- Selected project roots survive application restarts.
+- Missing saved roots fall back safely.
 - Commit reminders work across repositories.
 - Multiple instances remain isolated.
 - Stop cancels only the intended execution.
