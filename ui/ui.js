@@ -58,6 +58,20 @@
     }
 
 
+    function reportAgentParseError(result, source, action) {
+        const diagnostic = window.AgentDiagnostics.formatParseError(result, source, action);
+
+        state.rawOutput = diagnostic;
+        state.processedOutput = diagnostic;
+
+        renderOutput();
+        output.scrollTop = 0;
+        output.scrollLeft = 0;
+        ensureLineEditorRefresh(output);
+
+        setStatus("Agent syntax error", "error");
+    }
+
     function setRunning(running) {
         state.isRunning = running;
         runButton.disabled = running;
@@ -185,7 +199,7 @@
             const parsed = await window.copyTerminal.parseAgentInput(source);
             if (state.mode !== "agent" || source !== getAgentRawSource()) return false;
             if (!parsed.ok) {
-                setStatus(`${parsed.error} at line ${parsed.line}, column ${parsed.column}`, "error");
+                reportAgentParseError(parsed, source, "Tools");
                 return false;
             }
             window.AgentUI.loadModules(parsed.modules);
@@ -349,7 +363,7 @@
                 const parsed = await window.copyTerminal.parseAgentInput(source);
                 if (!parsed.ok) {
                     showInputView("raw");
-                    setStatus(`${parsed.error} at line ${parsed.line}, column ${parsed.column}`, "error");
+                    reportAgentParseError(parsed, source, "Run");
                     return;
                 }
                 if (source !== getAgentRawSource()) { showInputView("raw"); setStatus("Input changed during parsing; press Run again.", "error"); return; }
