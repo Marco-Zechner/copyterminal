@@ -1,3 +1,4 @@
+const { runOutput } = require("./tool-test-utils");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -295,8 +296,8 @@ test("tree and search both honor ancestor and global ignore rules", t => {
     f.write("src/global-hidden.txt");
     fs.writeFileSync(f.globalIgnoreFile, "/global-hidden.txt\n");
 
-    const treeOutput = tree.run({ path: "src", depth: 5 }, f.context);
-    const searchOutput = search.run({ path: "src", query: "needle", depth: 5 }, f.context);
+    const treeOutput = runOutput(tree, { path: "src", depth: 5 }, f.context);
+    const searchOutput = runOutput(search, { path: "src", query: "needle", depth: 5 }, f.context);
 
     assert.equal(typeof treeOutput, "string");
     assert.equal(typeof searchOutput, "string");
@@ -307,8 +308,8 @@ test("tree and search both honor ancestor and global ignore rules", t => {
         assert.doesNotMatch(output, /global-hidden\.txt/);
     }
 
-    const treeAll = tree.run({ path: "src", all: true }, f.context);
-    const searchAll = search.run({ path: "src", query: "needle", all: true }, f.context);
+    const treeAll = runOutput(tree, { path: "src", all: true }, f.context);
+    const searchAll = runOutput(search, { path: "src", query: "needle", all: true }, f.context);
 
     for (const output of [treeAll, searchAll]) {
         assert.match(output, /visible\.txt/);
@@ -335,8 +336,8 @@ test("symbolic links and Windows junctions are not traversed", t => {
 
     assert.throws(() => lstatTraversalRoot(path.join(link, "sub")), /Symbolic link/);
 
-    assert.match(tree.run({ path: "linked" }, f.context), /not followed/);
-    assert.match(search.run({ path: "linked", query: "needle" }, f.context), /not followed/);
+    assert.match(runOutput(tree, { path: "linked" }, f.context), /not followed/);
+    assert.match(runOutput(search, { path: "linked", query: "needle" }, f.context), /not followed/);
 
     const treeResult = tree.run({ path: "linked/sub" }, f.context);
     const searchResult = search.run({ path: "linked/sub", query: "needle" }, f.context);

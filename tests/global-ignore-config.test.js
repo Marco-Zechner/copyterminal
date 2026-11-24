@@ -1,3 +1,4 @@
+const { runOutput } = require("./tool-test-utils");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -97,8 +98,8 @@ test("saved global rules immediately affect tree and search across project roots
         const context = { cwd: root, globalIgnoreFile: file };
 
         return [
-            tree.run({ path: ".", all }, context),
-            search.run({ path: ".", query: "needle", all }, context)
+            runOutput(tree, { path: ".", all }, context),
+            runOutput(search, { path: ".", query: "needle", all }, context)
         ];
     }
 

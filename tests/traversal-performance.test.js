@@ -1,3 +1,4 @@
+const { runOutput } = require("./tool-test-utils");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -79,7 +80,7 @@ test("tree stops opening directories and inspecting files at its entry limit", t
     const f = fixture(t);
     populateLargeTree(f);
 
-    const { output, events } = observeFilesystem(f.root, () => tree.run({
+    const { output, events } = observeFilesystem(f.root, () => runOutput(tree, {
         path: ".", depth: 20, maxEntries: 2, all: true
     }, f.context));
 
@@ -98,7 +99,7 @@ test("search stops reading files and opening directories at its match limit", t 
     const f = fixture(t);
     populateLargeTree(f);
 
-    const { output, events } = observeFilesystem(f.root, () => search.run({
+    const { output, events } = observeFilesystem(f.root, () => runOutput(search, {
         path: ".", query: "needle", maxEntries: 1, depth: 20, all: true
     }, f.context));
 
@@ -120,7 +121,7 @@ test("search processes files incrementally and stops at its file limit", t => {
     f.write("b/second.txt", "needle");
     f.write("c/third.txt", "needle");
 
-    const { output, events } = observeFilesystem(f.root, () => search.run({
+    const { output, events } = observeFilesystem(f.root, () => runOutput(search, {
         path: ".", query: "needle", maxFiles: 2, maxEntries: 50, depth: 10, all: true
     }, f.context));
 
@@ -173,7 +174,7 @@ test("binary and oversized files consume the file budget without counting as sea
     fs.truncateSync(large, 5 * 1024 * 1024 + 1);
     f.write("c-visible.txt", "needle");
 
-    const { output, events } = observeFilesystem(f.root, () => search.run({
+    const { output, events } = observeFilesystem(f.root, () => runOutput(search, {
         path: ".", query: "needle", maxFiles: 2, all: true
     }, f.context));
 
@@ -188,7 +189,7 @@ test("binary and oversized files consume the file budget without counting as sea
     // Large files must be rejected before reading their content.
     assert.deepEqual(pathsFor(events, "readFileSync"), ["a-binary.dat"]);
 
-    const complete = search.run({
+    const complete = runOutput(search, {
         path: ".", query: "needle", maxFiles: 10, all: true
     }, f.context);
 
@@ -196,7 +197,7 @@ test("binary and oversized files consume the file budget without counting as sea
     assert.match(complete, /Files searched: 1/);
     assert.match(complete, /FILE "c-visible.txt":1/);
 
-    const explicit = search.run({
+    const explicit = runOutput(search, {
         path: "b-large.txt", query: "needle", all: true
     }, f.context);
 
@@ -210,7 +211,7 @@ test("search preserves regex, case sensitivity, context lines and complete-resul
 
     f.write("sample.txt", "before\nNeedle 42\nafter\nneedle 7\nend");
 
-    const insensitive = search.run({
+    const insensitive = runOutput(search, {
         path: "sample.txt",
         query: "needle [0-9]+",
         regex: true,
@@ -227,7 +228,7 @@ test("search preserves regex, case sensitivity, context lines and complete-resul
     assert.match(insensitive, /Matches found: 2/);
     assert.doesNotMatch(insensitive, /\[INCOMPLETE\]/);
 
-    const sensitive = search.run({
+    const sensitive = runOutput(search, {
         path: "sample.txt",
         query: "needle [0-9]+",
         regex: true,
@@ -238,7 +239,7 @@ test("search preserves regex, case sensitivity, context lines and complete-resul
     assert.match(sensitive, /FILE "sample.txt":4/);
     assert.match(sensitive, /Matches found: 1/);
 
-    const none = search.run({
+    const none = runOutput(search, {
         path: "sample.txt", query: "missing"
     }, f.context);
 
@@ -246,7 +247,7 @@ test("search preserves regex, case sensitivity, context lines and complete-resul
     assert.match(none, /Matches found: 0/);
     assert.doesNotMatch(none, /\[INCOMPLETE\]/);
 
-    const partial = search.run({
+    const partial = runOutput(search, {
         path: ".", query: "needle", depth: 0, all: true
     }, f.context);
 
@@ -263,7 +264,7 @@ test("tree preserves regex ancestor context and respects limits", t => {
     f.write("src/other.txt");
     f.write("z/hidden.txt");
 
-    const filtered = tree.run({
+    const filtered = runOutput(tree, {
         path: ".", regex: "target\\.txt$", depth: 10, all: true
     }, f.context);
 
@@ -274,7 +275,7 @@ test("tree preserves regex ancestor context and respects limits", t => {
     assert.doesNotMatch(filtered, /FILE "other.txt"/);
     assert.doesNotMatch(filtered, /DIR "z"/);
 
-    const inherited = tree.run({
+    const inherited = runOutput(tree, {
         path: ".", regex: "^src$", depth: 10, all: true
     }, f.context);
 
@@ -283,7 +284,7 @@ test("tree preserves regex ancestor context and respects limits", t => {
     assert.match(inherited, /FILE "other.txt"/);
     assert.doesNotMatch(inherited, /DIR "z"/);
 
-    const limited = tree.run({
+    const limited = runOutput(tree, {
         path: ".", regex: "target\\.txt$", maxEntries: 2, depth: 10, all: true
     }, f.context);
 

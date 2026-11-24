@@ -1,5 +1,6 @@
 ﻿const fs = require("node:fs");
 const { resolveFile, toolCall } = require("../file-utils");
+const { success } = require("../tool-result");
 
 function normalize(value, eol) {
     return value.replace(/\r\n|\r|\n/g, eol);
@@ -49,7 +50,7 @@ function run(args, context) {
 
         if (result.count > 0) fs.writeFileSync(file, result.content, "utf8");
 
-        return `${call}${result.count} replacements - ${result.content.length} chars\r\n`;
+        return success(`${call}${result.count} replacements - ${result.content.length} chars\r\n`);
     } catch (error) {
         return { ok: false, output: `${call}[replace error] ${error.message}\r\n`, error: error.message };
     }

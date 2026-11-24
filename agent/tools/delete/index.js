@@ -1,5 +1,6 @@
 ﻿const fs = require("node:fs");
 const { resolveFile, readLines, toolCall } = require("../file-utils");
+const { success } = require("../tool-result");
 
 function run(args, context) {
     const call = toolCall("delete", `path="${args.path}"${args["has-lines"] !== undefined ? ` has-lines=${args["has-lines"]}` : ""}`);
@@ -18,7 +19,7 @@ function run(args, context) {
         }
 
         fs.unlinkSync(file);
-        return `${call}[delete] Deleted ${args.path}\r\n`;
+        return success(`${call}[delete] Deleted ${args.path}\r\n`);
     } catch (error) {
         return { ok: false, output: `${call}[delete error] ${error.message}\r\n`, error: error.message };
     }

@@ -1,6 +1,7 @@
 ﻿const fs = require("node:fs");
 const path = require("node:path");
 const { resolveFile, toolCall } = require("../file-utils");
+const { success } = require("../tool-result");
 
 function run(args, context) {
     const overwrite = args.overwrite === true || args.overwrite === "true";
@@ -9,6 +10,7 @@ function run(args, context) {
     try {
         if (!context.validCodeBlock) throw new Error("Missing or invalid code block. Write was not executed.");
         if (!args.path) throw new Error("Missing path argument.");
+        if (typeof args.content !== "string") throw new Error("Write content must be text.");
 
         const file = resolveFile(args.path, context.cwd);
         const exists = fs.existsSync(file);
@@ -21,7 +23,7 @@ function run(args, context) {
         const lines = args.content.length ? args.content.split(/\r\n|\r|\n/).length : 0;
         const chars = Array.from(args.content).length;
 
-        return `${call}${lines} lines - ${chars} char\r\n`;
+        return success(`${call}${lines} lines - ${chars} char\r\n`);
     } catch (error) {
         return { ok: false, output: `${call}[write error] ${error.message}\r\n`, error: error.message };
     }

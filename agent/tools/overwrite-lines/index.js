@@ -1,5 +1,6 @@
 ﻿const fs = require("node:fs");
 const { resolveFile, toolCall } = require("../file-utils");
+const { success } = require("../tool-result");
 
 function run(args, context) {
     const call = toolCall("overwrite-lines", `path="${args.path}" start=${args.start} endExclude=${args.endExclude}${args.startsWith !== undefined ? ` startsWith="${args.startsWith}"` : ""}`);
@@ -42,7 +43,7 @@ function run(args, context) {
         const updated = lines.join(eol) + (hadFinalNewline ? eol : "");
         fs.writeFileSync(file, updated, "utf8");
 
-        return `${call}${end - start} lines replaced with ${newLines.length} lines\r\n`;
+        return success(`${call}${end - start} lines replaced with ${newLines.length} lines\r\n`);
     } catch (error) {
         return { ok: false, output: `${call}[overwrite-lines error] ${error.message}\r\n`, error: error.message };
     }

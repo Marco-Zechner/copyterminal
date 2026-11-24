@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { resolveFile, toolCall } = require("../file-utils");
+const { success } = require("../tool-result");
 const { walkDirectory, lstatTraversalRoot, parseBoolean } = require("../directory-utils");
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -234,7 +235,7 @@ function run(args, context) {
 
         if (all) output += "[ALL] Ignore filtering disabled; safety limits remain active.\r\n";
 
-        return output;
+        return success(output);
     } catch (error) {
         return { ok: false, output: `${call}[search error] ${error.message}\r\n`, error: error.message };
     }

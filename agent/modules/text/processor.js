@@ -1,5 +1,6 @@
 const path = require("node:path");
 const os = require("node:os");
+const { validateToolResult } = require("../../tools/tool-result");
 
 let activeRun = null;
 
@@ -8,7 +9,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
     const startedAt = Date.now();
-    const rootFolder = path.resolve(cwd || os.homedir());
+    const rootFolder = path.resolve(cwd?.trim() || os.homedir());
     const availableTools = Object.keys(tools);
 
     const stats = {
@@ -20,7 +21,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         outputChars: 0
     };
 
-    const state = { stopped: false, onExit, activeTool: null, finished: false, finish: null, sectionCount: 0, activeSectionId: null, activeSectionFailed: false, toolCount: 0, activeToolId: null };
+    const state = { stopped: false, onExit, activeController: null, finished: false, sectionCount: 0, activeSectionId: null, activeSectionFailed: false, toolCount: 0, activeToolId: null };
 
     function emit(value, countAsOutput = true, metadata = { stream: "agent" }) {
         const text = String(value ?? "");
@@ -76,7 +77,6 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         state.onExit({ code, signal });
     }
 
-    state.finish = finish;
     activeRun = state;
 
     emit([
@@ -111,7 +111,6 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
                     if (!tool) throw new Error(`Unknown tool: ${module.type}`);
 
-                    state.activeTool = tool;
                     stats.startedToolCalls++;
 
                     let args;
@@ -154,32 +153,59 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                         emit("", false, { stream: "ui", event: "tool-start", toolId: state.activeToolId, sectionId: state.activeSectionId, title: module.type });
                     }
 
-                    let result;
+                    if (state.stopped) return;
+
+                    const controller = new AbortController();
+
+                    state.activeController = controller;
+
                     let error = null;
+                    let exitCode;
+                    let streamedOutput = false;
+
                     try {
-                        result = await tool.run(args, {
-                            cwd,
+                        const rawResult = await tool.run(args, {
+                            cwd: rootFolder,
+                            signal: controller.signal,
                             validCodeBlock: module.validCodeBlock,
                             onOutput: (value, metadata) => {
-                                if (activeRun === state && !state.stopped) emit(value, true, metadata);
+                                if (activeRun !== state || state.stopped) return;
+
+                                if (String(value ?? "").length && !metadata?.event && metadata?.stream !== "diagnostic") {
+                                    streamedOutput = true;
+                                }
+
+                                emit(value, true, metadata);
                             }
                         });
-                        if (activeRun !== state || state.stopped) return;
+
                         stats.returnedToolCalls++;
-                        if (result && typeof result === "object" && Object.hasOwn(result, "ok")) {
-                            if (result.output != null) emit(result.output);
-                            if (!result.ok) {
-                                error = result.error || "Tool failed";
-                                if (result.output == null) emit(`[Tool error] ${error}\r\n`);
-                            }
-                        } else if (result != null) emit(String(result));
+
+                        if (activeRun !== state || state.stopped) return;
+
+                        const result = validateToolResult(rawResult);
+
+                        exitCode = result.exitCode;
+
+                        if (streamedOutput && result.output?.length) {
+                            throw new Error("Invalid tool result: a tool cannot both stream and return content output.");
+                        }
+
+                        if (result.output !== undefined) emit(result.output);
+
+                        if (!result.ok) {
+                            error = result.error;
+
+                            if (!result.output) emit(`[Tool error] ${error}\r\n`);
+                        }
                     } catch (failure) {
                         if (activeRun !== state || state.stopped) return;
-                        error = failure.message || String(failure);
-                        emit(`[Tool error] ${error}\r\n`);
-                    }
 
-                    state.activeTool = null;
+                        error = failure?.message || String(failure) || "Tool failed.";
+                        emit(`[Tool error] ${error}\r\n`);
+                    } finally {
+                        state.activeController = null;
+                    }
                     if (error) {
                         stats.failedToolCalls++;
                         if (state.activeSectionId) {
@@ -188,7 +214,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                         }
                     }
                     if (state.activeToolId) {
-                        emit("", false, { stream: "ui", event: "tool-end", toolId: state.activeToolId, status: error ? "failed" : "done", error });
+                        emit("", false, { stream: "ui", event: "tool-end", toolId: state.activeToolId, status: error ? "failed" : "done", error, exitCode });
                         state.activeToolId = null;
                     }
                 }
@@ -196,14 +222,19 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 await new Promise(resolve => setTimeout(resolve, 1));
             }
 
-            if (activeRun !== state) return;
+            if (activeRun !== state || state.stopped) return;
 
             finish(stats.failedToolCalls > 0 ? 1 : 0, null);
         } catch (error) {
-            if (activeRun !== state) return;
+            if (activeRun !== state || state.stopped) return;
 
-            state.activeTool = null;
             finish(1, null, error);
+        } finally {
+            // Do not release the execution lock while an interrupted tool
+            // or external process is still settling.
+            if (activeRun === state && state.stopped) {
+                finish(null, "stopped");
+            }
         }
     })();
 
@@ -214,14 +245,13 @@ function stop() {
     if (!activeRun) return { ok: false, error: "No agent process is running." };
 
     const state = activeRun;
+
+    if (state.stopped) return { ok: true };
+
     state.stopped = true;
+    state.activeController?.abort();
 
-    try {
-        state.activeTool?.stop?.();
-    } catch {}
-
-    state.finish?.(null, "stopped");
-
+    // The execution loop finishes the run after the active tool settles.
     return { ok: true };
 }
 

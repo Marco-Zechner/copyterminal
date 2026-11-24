@@ -1,6 +1,6 @@
 # 04 - Structured tool results and failure handling
 
-Status: Pending
+Status: Completed
 
 Source: raw.txt sections 5.5 and 11.
 

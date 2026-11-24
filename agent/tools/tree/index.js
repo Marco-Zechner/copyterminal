@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { resolveFile, toolCall } = require("../file-utils");
+const { success } = require("../tool-result");
 const { walkDirectory, lstatTraversalRoot, parseBoolean } = require("../directory-utils");
 
 function formatSize(bytes) {
@@ -54,15 +55,15 @@ function run(args, context) {
         const displayRoot = String(args.path).replace(/\\/g, "/");
 
         if (rootStats.isSymbolicLink()) {
-            return call + `ROOT ${JSON.stringify(displayRoot)}\r\nLINK ${JSON.stringify(path.basename(root))} [not followed]\r\n`;
+            return success(call + `ROOT ${JSON.stringify(displayRoot)}\r\nLINK ${JSON.stringify(path.basename(root))} [not followed]\r\n`);
         }
 
         if (rootStats.isFile()) {
             if (regex && !matchesRegex(path.basename(root))) {
-                return call + `[NO MATCHES] ${JSON.stringify(displayRoot)} does not match the regex.\r\n`;
+                return success(call + `[NO MATCHES] ${JSON.stringify(displayRoot)} does not match the regex.\r\n`);
             }
 
-            return call + `ROOT ${JSON.stringify(displayRoot)}\r\nFILE ${JSON.stringify(path.basename(root))} (${formatSize(rootStats.size)})\r\n`;
+            return success(call + `ROOT ${JSON.stringify(displayRoot)}\r\nFILE ${JSON.stringify(path.basename(root))} (${formatSize(rootStats.size)})\r\n`);
         }
 
         if (!rootStats.isDirectory()) throw new Error("Path is neither a file nor a directory.");
@@ -177,7 +178,7 @@ function run(args, context) {
 
         if (all) output.push("[ALL] Ignore filtering disabled; safety limits remain active.\r\n");
 
-        return output.join("");
+        return success(output.join(""));
     } catch (error) {
         return { ok: false, output: `${call}[tree error] ${error.message}\r\n`, error: error.message };
     }
