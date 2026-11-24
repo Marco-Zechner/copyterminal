@@ -225,6 +225,7 @@
             menuModeHint.textContent = "Agent runs prefix + raw + suffix, including the original markers.";
         }
 
+        menuModeHint.title = menuModeHint.textContent;
         ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, inputSuffix);
         window.WorkspaceLayout.refresh();
     }

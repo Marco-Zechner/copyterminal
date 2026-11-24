@@ -1,5 +1,13 @@
 const { app, BrowserWindow, dialog, ipcMain, clipboard } = require("electron");
 const path = require("node:path");
+
+// Use native overlay scrollbars without reserving editor space.
+const enabledFeatures = app.commandLine.getSwitchValue("enable-features")
+    .split(",")
+    .filter(feature => feature && !/^OverlayScrollbar(?:[:<]|$)/.test(feature));
+
+enabledFeatures.push("OverlayScrollbar:mode/overlay");
+app.commandLine.appendSwitch("enable-features", enabledFeatures.join(","));
 const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config");
 const APP_STARTED_AT = new Date().toLocaleString();
 

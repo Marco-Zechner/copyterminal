@@ -55,7 +55,7 @@
                 </div>
                 <div class="side-card">
                     <div class="side-card-title">Agent view</div>
-                    <div class="side-card-text">Tools view renders parsed agent modules. Raw view edits the body between the markers.</div>
+                    <div class="side-card-text" title="Tools view renders parsed agent modules. Raw view edits the body between the markers.">Tools view renders parsed agent modules. Raw view edits the body between the markers.</div>
                 </div>
             </div>
         </aside>
@@ -67,7 +67,7 @@
             <div id="inputPane" class="stack-pane panel-content">
                 <div id="inputPrefixBlock" class="stack-block stack-fixed">
                     <div class="stack-block-title">Prefix input</div>
-                    <textarea id="inputPrefix" spellcheck="false" placeholder="Prepended before every run..."></textarea>
+                    <textarea wrap="off" id="inputPrefix" spellcheck="false" placeholder="Prepended before every run..."></textarea>
                 </div>
 
                 <div id="inputPrefixSplitter" class="splitter splitter-horizontal" title="Resize prefix input"></div>
@@ -76,11 +76,11 @@
                     <div id="inputCenterTitle" class="stack-block-title">Raw input</div>
 
                     <div id="shellInputArea" class="editor-host">
-                        <textarea id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
+                        <textarea wrap="off" id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
                     </div>
 
                     <div id="agentRawInputArea" class="editor-host" hidden>
-                        <textarea id="agentRawInput" spellcheck="false" placeholder="Paste the full Agent response, including @agent-start and @agent-end..."></textarea>
+                        <textarea wrap="off" id="agentRawInput" spellcheck="false" placeholder="Paste the full Agent response, including @agent-start and @agent-end..."></textarea>
                     </div>
 
                     <div id="agentRenderedArea" class="editor-host" hidden>
@@ -100,7 +100,7 @@
                                 Applies to tree and search across all projects. Uses .gitignore syntax. Bypass with all=true.
                             </div>
 
-                            <textarea id="globalIgnoreInput" aria-label="Global ignore rules" spellcheck="false" placeholder="node_modules/&#10;*.log&#10;build/" readonly></textarea>
+                            <textarea wrap="off" id="globalIgnoreInput" aria-label="Global ignore rules" spellcheck="false" placeholder="node_modules/&#10;*.log&#10;build/" readonly></textarea>
 
                             <div class="global-ignore-actions">
                                 <span id="globalIgnoreStatus" role="status" aria-live="polite">Loading...</span>
@@ -115,7 +115,7 @@
 
                 <div id="inputSuffixBlock" class="stack-block stack-fixed">
                     <div class="stack-block-title">Suffix input</div>
-                    <textarea id="inputSuffix" spellcheck="false" placeholder="Appended after every run..."></textarea>
+                    <textarea wrap="off" id="inputSuffix" spellcheck="false" placeholder="Appended after every run..."></textarea>
                 </div>
             </div>
         </section>
@@ -127,21 +127,21 @@
             <div id="outputPane" class="stack-pane panel-content">
                 <div id="beforeOutputBlock" class="stack-block stack-fixed">
                     <div class="stack-block-title">Prefix output</div>
-                    <textarea id="beforeOutput" spellcheck="false" placeholder="Text added before every output..."></textarea>
+                    <textarea wrap="off" id="beforeOutput" spellcheck="false" placeholder="Text added before every output..."></textarea>
                 </div>
 
                 <div id="beforeOutputSplitter" class="splitter splitter-horizontal" title="Resize prefix output"></div>
 
                 <div id="outputCenterBlock" class="stack-block stack-fill">
                     <div id="outputCenterTitle" class="stack-block-title">Processed output</div>
-                    <textarea id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
+                    <textarea wrap="off" id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
                 </div>
 
                 <div id="afterOutputSplitter" class="splitter splitter-horizontal" title="Resize suffix output"></div>
 
                 <div id="afterOutputBlock" class="stack-block stack-fixed">
                     <div class="stack-block-title">Suffix output</div>
-                    <textarea id="afterOutput" spellcheck="false" placeholder="Text added after every output..."></textarea>
+                    <textarea wrap="off" id="afterOutput" spellcheck="false" placeholder="Text added after every output..."></textarea>
                 </div>
             </div>
 

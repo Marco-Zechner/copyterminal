@@ -370,3 +370,33 @@ test("adding an exact-range guard creates two valid payload blocks, including em
     assert.equal(dom.context.AgentUI.getChanges().length, 0);
     assert.equal(applyRenderedChanges(dom, changed), changed);
 });
+
+
+test("history run headers expose the current execution result", () => {
+    const { context, document, load } = createDom();
+
+    load("ui/history.js");
+    context.RunHistory.init(() => {});
+
+    const examples = [
+        { code: 0, signal: null, expected: "done" },
+        { code: 1, signal: null, expected: "failed" },
+        { code: null, signal: "stopped", expected: "stopped" },
+        { code: null, signal: "timeout", expected: "timed out" }
+    ];
+
+    function latestHeader() {
+        const list = document.getElementById("historyList");
+        return findElement(list.children.at(-1), item => item.className === "history-entry-header");
+    }
+
+    for (const example of examples) {
+        context.RunHistory.start({ mode: "agent", input: [], outputView: "processed" });
+
+        assert.equal(latestHeader().dataset.state, "running");
+
+        context.RunHistory.finish({ code: example.code, signal: example.signal });
+
+        assert.equal(latestHeader().dataset.state, example.expected);
+    }
+});

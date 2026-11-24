@@ -1,10 +1,9 @@
-/* Shared four-panel workspace. Only the visible viewport shrinks below 10%. */
+/* Side panels resize to their content minimum, then slide behind the viewport edge. */
 .workspace {
     display: grid;
     grid-template-columns: 40px 6px minmax(40px, 1fr) 6px minmax(40px, 1fr) 6px 40px;
     grid-template-rows: minmax(0, 1fr);
     gap: 0;
-    --panel-content-min: 10vw;
 }
 .workspace-panel {
     position: relative;
@@ -16,7 +15,7 @@
 .workspace-panel > .panel-content {
     position: absolute;
     inset-block: 0;
-    width: max(100%, var(--panel-content-min));
+    width: 100%;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
@@ -26,7 +25,27 @@
 #outputPanel > .panel-content, #historyShell > .panel-content { left: 0; }
 #menuPanel, #historyShell { background: #171a21; }
 #menuPanel > .panel-content, #historyShell > .panel-content { padding: 10px; }
-#menuPanel > .panel-content { overflow-y: auto; }
+#menuPanel > .panel-content {
+    width: max(100%, 300px);
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+#historyShell > .panel-content {
+    width: max(100%, 280px);
+}
+#menuPanel .side-card {
+    flex: none;
+    overflow: hidden;
+}
+#menuPanel .side-card-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: clip;
+}
+#menuPanel .side-card-text {
+    white-space: normal;
+    overflow-wrap: break-word;
+}
 .panel-rail {
     position: absolute;
     inset: 0;
@@ -70,14 +89,29 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
 
 /* Global ignore configuration below the main input editor. */
 .global-ignore-panel {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     min-width: 0;
     min-height: 28px;
-    max-height: 55%;
-    overflow: auto;
+    overflow: hidden;
     border: 1px solid #353a44;
     border-radius: 5px;
     background: #15181e;
+}
+
+.global-ignore-panel[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    flex: 0 1 280px;
+    max-height: 55%;
+    min-height: min(180px, 55%);
+}
+
+.global-ignore-panel[open]::details-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .global-ignore-panel > summary {
@@ -107,14 +141,18 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
 
 .global-ignore-body {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
     gap: 8px;
     padding: 8px;
     border-top: 1px solid #303540;
 }
 
 .global-ignore-description {
+    flex: none;
     color: #9299a6;
     font-size: 11px;
     line-height: 1.4;
@@ -122,13 +160,15 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
 
 .global-ignore-body > textarea,
 .global-ignore-body > .line-editor {
-    flex: 0 0 130px;
-    height: 130px;
-    min-height: 90px;
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    min-width: 0;
 }
 
 .global-ignore-actions {
     display: flex;
+    flex: none;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;

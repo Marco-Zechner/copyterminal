@@ -4,6 +4,7 @@
         if (!(textarea instanceof HTMLTextAreaElement)) {
             throw new Error("LineEditor.attach requires a textarea.");
         }
+        textarea.wrap = "off";
         if (editors.has(textarea)) return editors.get(textarea).wrapper;
         const parent = textarea.parentNode;
         if (!parent) throw new Error("Textarea must be attached to the DOM.");
@@ -34,11 +35,11 @@
             numbers.textContent = Array.from({ length: lineCount }, (_, i) => i + 1).join("\n");
             gutter.style.width = gutterWidth;
             gutter.style.flexBasis = gutterWidth;
-            gutter.scrollTop = textarea.scrollTop;
+            numbers.style.transform = `translateY(${-textarea.scrollTop}px)`;
         }
         textarea.addEventListener("input", update);
         textarea.addEventListener("scroll", () => {
-            gutter.scrollTop = textarea.scrollTop;
+            numbers.style.transform = `translateY(${-textarea.scrollTop}px)`;
         }, { passive: true });
         const editor = { wrapper, gutter, numbers, update };
         editors.set(textarea, editor);

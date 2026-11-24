@@ -1,5 +1,11 @@
 ﻿* { box-sizing: border-box; }
 
+:root {
+    color-scheme: dark;
+    scrollbar-width: thin;
+    scrollbar-color: #505966 transparent;
+}
+
 body {
     margin: 0;
     height: 100vh;
@@ -292,9 +298,13 @@ textarea {
     width: 100%;
     min-height: 0;
     resize: none;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    overflow: auto;
     border: 1px solid #353a44;
     border-radius: 5px;
-    padding: 12px;
+    padding: 12px 32px 12px 12px;
     background: #111318;
     color: #d8dee9;
     outline: none;
@@ -481,6 +491,7 @@ textarea[readonly] { color: #aebbd0; }
 
 .line-editor-numbers {
     white-space: pre;
+    will-change: transform;
 }
 
 .line-editor > textarea {
@@ -492,7 +503,7 @@ textarea[readonly] { color: #aebbd0; }
     min-height: 0;
     max-height: none;
     margin: 0;
-    padding: 12px;
+    padding: 12px 32px 12px 12px;
     border: 0;
     border-radius: 0;
     resize: none;
@@ -540,6 +551,7 @@ textarea[readonly] { color: #aebbd0; }
 }
 
 .history-panel {
+    container-type: inline-size;
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
@@ -553,6 +565,9 @@ textarea[readonly] { color: #aebbd0; }
 
 .history-panel-heading {
     flex: none;
+    gap: 10px;
+    white-space: nowrap;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -564,6 +579,10 @@ textarea[readonly] { color: #aebbd0; }
 }
 
 .history-panel-subtitle {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     color: #737b89;
     font-size: 10px;
     font-weight: 400;
@@ -571,7 +590,9 @@ textarea[readonly] { color: #aebbd0; }
 
 .history-list {
     flex: 1;
+    min-width: 0;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 5px;
 }
@@ -598,21 +619,28 @@ textarea[readonly] { color: #aebbd0; }
     background: #1c2028;
 }
 
+.history-entry-header[data-state="done"] { background: #20362b; color: #79c99b; }
+.history-entry-header[data-state="failed"] { background: #392629; color: #e17b7b; }
+.history-entry-header[data-state="running"] { background: #253347; color: #76a9ed; }
+.history-entry-header[data-state="stopped"],
+.history-entry-header[data-state="timed out"] { background: #383125; color: #e5bd69; }
+
 .history-toggle {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     border: 0;
     background: transparent;
-    color: #c4ccda;
+    color: inherit;
+    white-space: nowrap;
     text-align: left;
     text-overflow: ellipsis;
     font-family: Consolas, monospace;
     font-size: 11px;
 }
 
-.history-toggle:hover {
-    background: #292e38;
+.history-toggle:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.07);
 }
 
 .history-load {
@@ -640,6 +668,8 @@ textarea[readonly] { color: #aebbd0; }
 
 .history-section-row {
     display: flex;
+    white-space: nowrap;
+    overflow: hidden;
     align-items: baseline;
     gap: 7px;
     min-width: 0;
@@ -654,14 +684,22 @@ textarea[readonly] { color: #aebbd0; }
 }
 
 .history-section-title {
-    flex: 1;
+    flex: 0 0 auto;
     min-width: 0;
-    overflow-wrap: anywhere;
+    max-width: calc(100% - 21px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: clip;
     color: #c4ccda;
 }
 
 .history-section-stats {
-    flex: none;
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: right;
     color: #737b89;
     font-size: 10px;
 }
@@ -679,7 +717,9 @@ textarea[readonly] { color: #aebbd0; }
     margin: 2px 0 5px 22px;
     color: #e17b7b;
     font-size: 10px;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: clip;
 }
 
 .history-section-row.status-done .history-section-icon { color: #79c99b; }
@@ -690,6 +730,9 @@ textarea[readonly] { color: #aebbd0; }
 .history-section-row.status-interrupted .history-section-title { color: #b58ae8; }
 
 .history-summary {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     margin-top: 7px;
     padding-top: 6px;
     border-top: 1px solid #303540;
@@ -697,6 +740,14 @@ textarea[readonly] { color: #aebbd0; }
     font-family: Consolas, monospace;
     font-size: 10px;
     text-align: right;
+}
+
+/* Respond to the history panel's width, not the entire window. */
+@container (max-width: 350px) {
+    .history-panel-subtitle { display: none; }
+}
+@container (max-width: 290px) {
+    .history-section-stats { display: none; }
 }
 
 @media (max-width: 980px) {

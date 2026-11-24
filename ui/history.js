@@ -579,10 +579,12 @@
         const title = document.createElement("span");
         title.className = "history-section-title";
         title.textContent = section.title;
+        title.title = section.title;
 
         const stats = document.createElement("span");
         stats.className = "history-section-stats";
         stats.textContent = `${section.lines.toLocaleString()} lines · ${section.chars.toLocaleString()} chars`;
+        stats.title = stats.textContent;
 
         row.append(icon, title, stats);
         parent.append(row);
@@ -591,6 +593,7 @@
             const error = document.createElement("div");
             error.className = "history-section-error";
             error.textContent = section.error;
+            error.title = section.error;
             parent.append(error);
         }
 
@@ -623,11 +626,14 @@
 
             const header = document.createElement("div");
             header.className = "history-entry-header";
+            header.dataset.state = entry.status;
 
             const toggle = document.createElement("button");
             toggle.className = "history-toggle";
             toggle.dataset.historyToggle = String(entry.id);
             toggle.textContent = `${entry.mode === "agent" ? "Agent" : "Shell"} · ${new Date(entry.startedAt).toLocaleString()} · ${entry.status} · ${entry.expanded ? "Hide" : "Show"}`;
+
+            toggle.title = toggle.textContent;
 
             const load = document.createElement("button");
             load.className = "history-load";
@@ -661,6 +667,7 @@
                 summary.className = "history-summary";
                 summary.textContent = `${countLines(entry.processedOutput).toLocaleString()} total lines · ${entry.processedOutput.length.toLocaleString()} total chars`;
 
+                summary.title = summary.textContent;
                 details.append(summary);
                 item.append(details);
             }

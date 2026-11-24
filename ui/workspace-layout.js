@@ -27,7 +27,6 @@
     }
 
     function renderWidths() {
-        workspace.style.setProperty("--panel-content-min", `${workspace.clientWidth * 0.1}px`);
         workspace.style.gridTemplateColumns = widths.map(width => `${width}px`).join(` ${HANDLE}px `);
         panels.forEach((panel, i) => {
             panel.dataset.collapsed = String(widths[i] <= RAIL + 0.01);
@@ -108,7 +107,7 @@
         const blocks = [$(topId), $(bottomId)];
         const handles = [$(topHandleId), $(bottomHandleId)];
         const desired = [initialHeight, initialHeight];
-        const folded = [false, false];
+        const folded = [true, true];
         const visible = i => !blocks[i].hidden;
 
         function availableForFixed() {
