@@ -1,7 +1,6 @@
 const { spawn, execFile } = require("node:child_process");
-const { StringDecoder } = require("node:string_decoder");
 const fs = require("node:fs");
-const { createPowerShellRun } = require("./powershell");
+const { createPowerShellRun, attachPowerShellStreams } = require("./powershell");
 
 const DEFAULT_CWD = "C:\\Users\\marco";
 
@@ -50,29 +49,13 @@ function run({ input, cwd, onOutput, onExit }) {
     child = childProcess;
     exitCallback = onExit;
 
-    const stdoutDecoder = new StringDecoder("utf8");
-    const stderrDecoder = new StringDecoder("utf8");
-
-    childProcess.stdout.on("data", chunk => {
-        const text = stdoutDecoder.write(chunk);
-        if (text) onOutput(text, { stream: "processed" });
-    });
-
-    childProcess.stderr.on("data", chunk => {
-        const text = stderrDecoder.write(chunk);
-        if (text) onOutput(text, { stream: "raw" });
-    });
+    const streams = attachPowerShellStreams(childProcess, onOutput);
 
     childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent" }));
     childProcess.on("close", (code, signal) => {
-        const stdoutTail = stdoutDecoder.end();
-        const stderrTail = stderrDecoder.end();
-
-        if (stdoutTail) onOutput(stdoutTail, { stream: "processed" });
-        if (stderrTail) onOutput(stderrTail, { stream: "raw" });
-
+        const diagnosticError = streams.finish();
         powerShellRun.cleanup();
-        finish(childProcess, { code, signal });
+        finish(childProcess, { code: code === 0 && diagnosticError ? 1 : code, signal });
     });
 
     childProcess.stdin.on("error", error => {

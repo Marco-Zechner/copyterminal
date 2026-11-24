@@ -39,6 +39,8 @@ window.AgentToolUI.search = {
         const caseInput = input("", "Case-sensitive", "checkbox");
         caseInput.checked = module.args.caseSensitive === true || module.args.caseSensitive === "true";
 
+        const allInput = input("", "Include ignored files", "checkbox");
+        allInput.checked = String(module.args.all).toLowerCase() === "true";
         const aroundInput = input(module.args.linesAround ?? "0", "Context lines", "number");
         const entriesInput = input(module.args.maxEntries ?? "40", "Maximum matches", "number");
         const filesInput = input(module.args.maxFiles ?? "500", "Maximum files", "number");
@@ -58,6 +60,7 @@ window.AgentToolUI.search = {
             pathInput,
             checkboxLabel("Regex", regexInput),
             checkboxLabel("Case-sensitive", caseInput),
+            checkboxLabel("Include ignored files", allInput),
             label("Lines around match"),
             aroundInput,
             label("Maximum displayed matches"),
@@ -90,7 +93,7 @@ window.AgentToolUI.search = {
                 args: {
                     query: queryInput.value,
                     path: pathInput.value,
-                    regex: regexInput.checked,
+                    regex: regexInput.checked, all: allInput.checked,
                     caseSensitive: caseInput.checked,
                     linesAround: aroundInput.value,
                     maxEntries: entriesInput.value,

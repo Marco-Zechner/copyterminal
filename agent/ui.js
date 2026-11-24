@@ -16,25 +16,27 @@
 
         for (const module of sourceModules) {
             let rendered;
+            let getter;
 
             if (module.type === "unknown") {
                 rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
-                nextModules.push({ getModule: () => ({ type: "unknown", value: rendered.getValue() }) });
+                getter = () => ({ type: "unknown", value: rendered.getValue() });
             } else if (module.type === "text") {
                 rendered = window.AgentModuleUI.text.render(module.value, module.type);
-                nextModules.push({ getModule: () => ({ type: "text", value: rendered.getValue() }) });
+                getter = () => ({ type: "text", value: rendered.getValue() });
             } else {
                 const toolUI = window.AgentToolUI[module.type];
 
                 if (!toolUI) {
                     rendered = window.AgentModuleUI.raw.render(module.value ?? "", "unknown");
-                    nextModules.push({ getModule: () => ({ type: "unknown", value: rendered.getValue() }) });
+                    getter = () => ({ type: "unknown", value: rendered.getValue() });
                 } else {
                     rendered = toolUI.render(module);
-                    nextModules.push(rendered);
+                    getter = rendered.getModule;
                 }
             }
 
+            nextModules.push({ original: module, baseline: getter(), getModule: getter });
             elements.push(rendered.element);
         }
 
@@ -65,8 +67,30 @@
         renderModules(Array.isArray(sourceModules) ? sourceModules : []);
     }
 
+    function getChanges() {
+        return modules.filter(module => module.original).flatMap(({ original, baseline, getModule }) => {
+            const current = getModule();
+            const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+            if (!changed(baseline, current)) return [];
+            const updated = { ...original };
+            for (const key of ["value", "oldContent", "newContent"]) {
+                if (changed(baseline[key], current[key])) updated[key] = current[key];
+            }
+            if (baseline.args || current.args) {
+                updated.args = { ...original.args };
+                for (const key of new Set([...Object.keys(baseline.args || {}), ...Object.keys(current.args || {})])) {
+                    if (!changed(baseline.args?.[key], current.args?.[key])) continue;
+                    if (current.args?.[key] === undefined) delete updated.args[key];
+                    else updated.args[key] = current.args[key];
+                }
+            }
+            return [{ original, updated }];
+        });
+    }
+
     function getInput() {
-        return modules.map(module => module.getModule());
+        const changes = new Map(getChanges().map(change => [change.original, change.updated]));
+        return modules.map(module => module.original ? changes.get(module.original) || module.original : module.getModule());
     }
 
     function clear() {
@@ -74,5 +98,5 @@
     }
 
     showEmpty();
-    window.AgentUI = { paste, getInput, clear, loadModules };
+    window.AgentUI = { paste, getInput, getChanges, clear, loadModules };
 })();

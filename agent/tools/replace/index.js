@@ -51,7 +51,7 @@ function run(args, context) {
 
         return `${call}${result.count} replacements - ${result.content.length} chars\r\n`;
     } catch (error) {
-        return `${call}[replace error] ${error.message}\r\n`;
+        return { ok: false, output: `${call}[replace error] ${error.message}\r\n`, error: error.message };
     }
 }
 

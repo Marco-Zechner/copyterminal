@@ -426,7 +426,7 @@
         if (match && match[1].trim()) {
             closeShellSection(entry, true, "done");
 
-            const parent = entry.activeAgentSection;
+            const parent = entry.activeAgentTool || entry.activeAgentSection;
             if (!parent) return;
 
             const section = createSection(`dynamic-${nextId++}`, match[1].trim(), "running");
@@ -435,7 +435,7 @@
             return;
         }
 
-        const target = entry.activeNestedSection || entry.activeAgentSection;
+        const target = entry.activeNestedSection;
         addSectionText(target, line + ending);
     }
 
@@ -462,9 +462,18 @@
         }
     }
 
-    function closeAgentSection(entry, status) {
+    function closeAgentTool(entry, status) {
         flushLineBuffer(entry, "nestedLineBuffer", true);
         closeShellSection(entry, true, status);
+        const tool = entry.activeAgentTool;
+        if (!tool) return;
+        flushSectionStats(tool);
+        if (tool.status !== "failed") tool.status = status;
+        entry.activeAgentTool = null;
+    }
+
+    function closeAgentSection(entry, status) {
+        closeAgentTool(entry, status);
 
         const section = entry.activeAgentSection;
 
@@ -502,7 +511,7 @@
             return;
         }
 
-        for (const section of [entry.activeNestedSection, entry.activeAgentSection]) {
+        for (const section of [entry.activeNestedSection, entry.activeAgentTool, entry.activeAgentSection]) {
             if (!section) continue;
             section.status = "failed";
             section.error = message || "Tool error";
@@ -518,18 +527,9 @@
             const value = record.value || {};
 
             const errorId = String(value.FullyQualifiedErrorId || "");
-            const nativeOutput = [
-                value.TargetObject,
-                value.Exception?.Message,
-                record.message
-            ].filter(Boolean).map(String).join("\n");
-
-            // Native stderr warnings are not necessarily command failures.
-            const isNativeWarning =
-                /NativeCommandError/i.test(errorId) &&
-                /^\s*warning:/im.test(nativeOutput);
-
-            if (type === "error" || (/ErrorRecord/i.test(type) && !isNativeWarning)) {
+            // Native stderr alone is not a failure; the child exit code decides.
+            const isNative = /NativeCommandError/i.test(errorId);
+            if (type === "error" || (/ErrorRecord/i.test(type) && !isNative)) {
                 const message = record.message || value.Exception?.Message || value.TargetObject || value.ToString?.() || "PowerShell error";
                 markCurrentFailed(entry, String(message));
             }
@@ -671,11 +671,12 @@
         if (current) list.scrollTop = list.scrollHeight;
     }
 
-    function start({ mode, input, outputView }) {
+    function start({ mode, input, outputView, inputSource }) {
         const entry = {
             id: nextId++,
             mode,
             input: clone(input),
+            inputSource: clone(inputSource),
             rawOutput: "",
             processedOutput: "",
             outputView: outputView || "processed",
@@ -689,6 +690,7 @@
             shellPlan: [],
             shellPlanIndex: 0,
             activeAgentSection: null,
+            activeAgentTool: null,
             activeNestedSection: null,
             shellLineBuffer: "",
             nestedLineBuffer: "",
@@ -701,14 +703,19 @@
         }
 
         if (mode === "agent" && Array.isArray(input)) {
-            let index = 0;
-
+            let sectionIndex = 0, toolIndex = 0;
+            let parent = null;
             for (const module of input) {
-                if (module?.type !== "section") continue;
-
-                index++;
-                const title = module.args?.title || module.args?.name || "(untitled)";
-                entry.sections.push(createSection(`agent-section-${index}`, title));
+                if (!module || ["text", "unknown"].includes(module.type)) continue;
+                if (module.type === "section") {
+                    parent = createSection(`agent-section-${++sectionIndex}`, module.args?.title || module.args?.name || "(untitled)");
+                    entry.sections.push(parent);
+                } else {
+                    const detail = module.args?.path || (module.type === "git" ? module.value : "");
+                    const tool = createSection(`agent-tool-${++toolIndex}`, `:${module.type}${detail ? ` ${detail}` : ""}`);
+                    tool.kind = "tool";
+                    (parent ? parent.children : entry.sections).push(tool);
+                }
             }
         }
 
@@ -724,26 +731,23 @@
     function appendOutput(text, stream = "ui") {
         if (!current || !text) return;
 
-        if (stream === "raw" || stream === "agent") {
-            current.rawOutput += text;
-        }
-
-        if (stream !== "raw") {
-            current.processedOutput += text;
-        }
-
-        if (stream === "raw") {
+        if (stream === "diagnostic") {
             feedRaw(current, text);
-        } else if (stream === "processed") {
-            if (current.mode === "shell") {
-                feedLines(current, "shellLineBuffer", text, false);
-            } else {
-                feedLines(current, "nestedLineBuffer", text, true);
+        } else {
+            current.rawOutput += text;
+            current.processedOutput += text;
+            if (stream === "processed") {
+                if (current.mode === "shell") feedLines(current, "shellLineBuffer", text, false);
+                else {
+                    addSectionText(current.activeAgentSection, text);
+                    if (current.activeAgentTool) addSectionText(current.activeAgentTool, text);
+                    feedLines(current, "nestedLineBuffer", text, true);
+                }
+            } else if (stream === "agent" && current.mode === "agent") {
+                addSectionText(current.activeAgentSection, text);
+                addSectionText(current.activeAgentTool, text);
             }
-        } else if (stream === "agent" && current.mode === "agent" && current.activeAgentSection) {
-            addSectionText(current.activeAgentSection, text);
         }
-
         render();
     }
 
@@ -768,6 +772,16 @@
             current.activeAgentSection = section;
             current.activeNestedSection = null;
             current.nestedLineBuffer = "";
+        } else if (event === "tool-start") {
+            const tool = findSection(current.sections, metadata.toolId);
+            if (tool) { tool.status = "running"; current.activeAgentTool = tool; }
+        } else if (event === "tool-end") {
+            if (current.rawLineBuffer) { inspectRawLine(current, current.rawLineBuffer); current.rawLineBuffer = ""; }
+            const tool = findSection(current.sections, metadata.toolId);
+            const status = metadata.status || "done";
+            if (tool && metadata.error) tool.error = metadata.error;
+            if (current.activeAgentTool?.id === metadata.toolId) closeAgentTool(current, status);
+            else if (tool && tool.status !== "failed") tool.status = status;
         } else if (event === "section-failed") {
             const section = findSection(current.sections, metadata.sectionId);
 
@@ -783,11 +797,11 @@
             const section = findSection(current.sections, metadata.sectionId);
 
             if (section && section.status !== "failed") {
-                section.status = metadata.status === "failed" ? "failed" : "done";
+                section.status = metadata.status || "done";
             }
 
             if (current.activeAgentSection?.id === metadata.sectionId) {
-                closeAgentSection(current, metadata.status === "failed" ? "failed" : "done");
+                closeAgentSection(current, metadata.status || "done");
             }
         }
 

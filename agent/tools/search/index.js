@@ -206,7 +206,7 @@ function run(args, context) {
 
         return output;
     } catch (error) {
-        return `${call}[search error] ${error.message}\r\n`;
+        return { ok: false, output: `${call}[search error] ${error.message}\r\n`, error: error.message };
     }
 }
 

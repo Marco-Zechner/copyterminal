@@ -1,6 +1,6 @@
 const { spawn, execFile } = require("node:child_process");
 const { toolCall } = require("../file-utils");
-const { createPowerShellRun } = require("../../../shell/powershell");
+const { createPowerShellRun, attachPowerShellStreams } = require("../../../shell/powershell");
 let child = null;
 function run(command, context) {
     command = String(command ?? "").trim();
@@ -8,7 +8,7 @@ function run(command, context) {
     context.onOutput(call);
     if (!command) {
         context.onOutput("[git error] Missing Git command.\r\n");
-        return;
+        return { ok: false, error: "Missing Git command." };
     }
     if (child) {
         context.onOutput("[git error] Another Git command is already running.\r\n");
@@ -28,25 +28,29 @@ function run(command, context) {
         } catch (error) {
             powerShellRun.cleanup();
             context.onOutput(`[git error] ${error.message}\r\n`);
-            resolve();
+            resolve({ ok: false, error: error.message });
             return;
         }
         child = current;
-        current.stdout.on("data", chunk => context.onOutput(chunk.toString("utf8")));
-        current.stderr.on("data", chunk => context.onOutput(chunk.toString("utf8")));
+        const streams = attachPowerShellStreams(current, context.onOutput);
+        let processError = null;
         current.on("error", error => {
+            processError = error.message;
             context.onOutput(`[git error] ${error.message}\r\n`);
         });
         current.on("close", (code, signal) => {
+            const diagnosticError = streams.finish();
             if (child === current) child = null;
             powerShellRun.cleanup();
             context.onOutput(`[git exit ${code ?? signal ?? "unknown"}]\r\n`);
             // Resolving here ensures the Agent processor cannot start
             // the next tool until this Git process has actually exited.
-            resolve();
+            const error = processError || diagnosticError || (code !== 0 ? `Git exit ${code ?? signal ?? "unknown"}` : null);
+            resolve(error ? { ok: false, error } : { ok: true });
         });
         current.stdin.on("error", error => {
             if (error.code !== "EPIPE") {
+                processError = error.message;
                 context.onOutput(`[git input error] ${error.message}\r\n`);
             }
         });

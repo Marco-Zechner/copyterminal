@@ -44,7 +44,7 @@ function run(args, context) {
 
         return `${call}${end - start} lines replaced with ${newLines.length} lines\r\n`;
     } catch (error) {
-        return `${call}[overwrite-lines error] ${error.message}\r\n`;
+        return { ok: false, output: `${call}[overwrite-lines error] ${error.message}\r\n`, error: error.message };
     }
 }
 

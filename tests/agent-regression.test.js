@@ -1,0 +1,149 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+const { EventEmitter } = require("node:events");
+const agent = require("../agent");
+const { applyChanges } = require("../ui/agent-source");
+const { attachPowerShellStreams } = require("../shell/powershell");
+
+const fence = "```";
+const body = ["A description.", "", "@agent-start", ':section title="Files"', "", ':write path="fixture.txt" overwrite=false', fence + "text", "First line", "Second line", "Third line", "Fourth line", fence, "", "", ':tree path="." all=true', "", ":echo hello", "@agent-end", "", "A footer."].join("\n");
+const combine = parts => parts.prefix + parts.raw + parts.suffix;
+
+test("parser preserves markers, text, whitespace and literal payloads", () => {
+    for (const eol of ["\n", "\r\n"]) {
+        const source = body.replace(/\n/g, eol);
+        const result = agent.parse(source);
+        assert.equal(result.ok, true);
+        assert.equal(result.cleanedInput, source);
+        assert.equal(result.modules[0].value, ["A description.", "", "@agent-start", ""].join(eol));
+        assert.equal(result.modules.at(-1).value, ["@agent-end", "", "A footer."].join(eol));
+        const write = result.modules.find(m => m.type === "write");
+        assert.equal(write.value, ["First line", "Second line", "Third line", "Fourth line"].join(eol));
+        assert.equal(write.value.split(/\r\n|\r|\n/).length, 4);
+        for (const module of result.modules) assert.ok(source.slice(module.sourceStart, module.sourceEnd).length);
+        assert.equal(combine(applyChanges({ prefix: "", raw: source, suffix: "" }, [])), source);
+    }
+    const literal = ["@agent-start", ':write path="a.txt"', fence, "C:\\folder\\", "", fence, "@agent-end"].join("\n");
+    assert.equal(agent.parse(literal).modules.find(m => m.type === "write").value, "C:\\folder\\\n");
+    assert.equal(agent.parse(":echo no markers").ok, false);
+    assert.equal(agent.parse("@agent-start\n@agent-start\n@agent-end").ok, false);
+});
+
+test("editing one rendered tool changes only its source span", () => {
+    const parts = { prefix: "Prefix text\n", raw: body, suffix: "\nSuffix text" };
+    const parsed = agent.parse(combine(parts));
+    const echo = parsed.modules.find(m => m.type === "echo");
+    const tree = parsed.modules.find(m => m.type === "tree");
+    const changed = applyChanges(parts, [{ original: echo, updated: { ...echo, value: "edited" } }, { original: tree, updated: { ...tree, args: { ...tree.args, depth: "2" } } }]);
+    assert.equal(changed.prefix, parts.prefix);
+    assert.equal(changed.suffix, parts.suffix);
+    assert.equal(changed.raw, body.replace(':tree path="." all=true', ':tree path=. all=true depth=2').replace(":echo hello", ":echo edited"));
+    assert.equal(agent.parse(combine(changed)).modules.find(m => m.type === "tree").args.all, "true");
+    const write = parsed.modules.find(m => m.type === "write");
+    const renamed = applyChanges(parts, [{ original: write, updated: { ...write, args: { ...write.args, path: "a b.txt" } } }]);
+    assert.ok(renamed.raw.includes(fence + "text\nFirst line\nSecond line\nThird line\nFourth line\n" + fence));
+    assert.equal(agent.parse(combine(renamed)).modules.find(m => m.type === "write").args.path, "a b.txt");
+    const edited = applyChanges(parts, [{ original: write, updated: { ...write, value: "First line\nEdited\nThird line\nFourth line" } }]);
+    assert.equal(agent.parse(combine(edited)).modules.find(m => m.type === "write").value.split("\n").length, 4);
+    assert.throws(() => applyChanges(parts, [{ original: write, updated: { ...write, value: fence } }]), /reserved/);
+});
+
+function createDom() {
+    class Element {
+        constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.dataset = {}; this.listeners = {}; this.value = ""; this.checked = false; }
+        append(...children) { this.children.push(...children); }
+        replaceChildren(...children) { this.children = children; }
+        setAttribute() {}
+        addEventListener(name, handler) { this.listeners[name] = handler; }
+    }
+    const elements = new Map();
+    const document = { createElement: tag => new Element(tag), createTextNode: value => value, getElementById: id => { if (!elements.has(id)) elements.set(id, new Element("div")); return elements.get(id); } };
+    const context = vm.createContext({ document, console, LineEditor: { attach() {} } });
+    context.window = context;
+    const load = relative => vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", relative), "utf8"), context);
+    return { context, document, load };
+}
+function findElement(element, predicate) {
+    if (element && typeof element === "object") {
+        if (predicate(element)) return element;
+        for (const child of element.children || []) { const match = findElement(child, predicate); if (match) return match; }
+    }
+    return null;
+}
+
+test("actual rendered forms do not normalize source unless edited", () => {
+    const { context, document, load } = createDom();
+    load("agent/modules/text/ui.js"); load("agent/modules/raw/ui.js"); load("agent/tools/ui.js");
+    for (const name of ["section", "write", "tree", "echo"]) load(`agent/tools/${name}/ui.js`);
+    load("agent/ui.js");
+    const parsed = agent.parse(body);
+    context.AgentUI.loadModules(parsed.modules);
+    assert.equal(context.AgentUI.getChanges().length, 0);
+    assert.equal(context.AgentUI.getInput().find(m => m.type === "tree").args.all, "true");
+    const modules = document.getElementById("agentInputArea").children;
+    assert.equal(modules.length, parsed.modules.length);
+    const echoIndex = parsed.modules.findIndex(m => m.type === "echo");
+    findElement(modules[echoIndex], element => element.tagName === "TEXTAREA").value = "hello edited";
+    const changes = context.AgentUI.getChanges();
+    assert.equal(changes.length, 1);
+    assert.equal(combine(applyChanges({ prefix: "", raw: body, suffix: "" }, changes)), body.replace(":echo hello", ":echo hello edited"));
+});
+
+test("file operations execute with four lines; errors propagate; history groups tools", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copyterminal-regression-"));
+    try {
+        const source = ["@agent-start", ':section title="Files"', ':write path="test.txt" overwrite=false', fence, "One", "Two", "Three", "Four", fence, ':read path="test.txt"', ':replace path="test.txt" count=1', fence, "Two", fence, fence, "Second", fence, ':overwrite-lines path="test.txt" start=2 endExclude=3 startsWith="Three"', fence, "Third", fence, ':delete path="test.txt" has-lines=4', ':section title="Expected failure"', ':read path="missing.txt"', ':echo continued', "@agent-end"].join("\n");
+        const parsed = agent.parse(source);
+        assert.equal(parsed.ok, true);
+        const { context, document, load } = createDom();
+        load("ui/history.js");
+        let entry;
+        context.RunHistory.init(loaded => { entry = loaded; });
+        context.RunHistory.start({ mode: "agent", input: parsed.modules, inputSource: { prefix: "", raw: source, suffix: "" }, outputView: "processed" });
+        const output = [], events = [];
+        const exit = await new Promise(resolve => {
+            assert.equal(agent.run({ input: parsed.modules, cwd: dir, onOutput: (text, metadata) => {
+                if (metadata?.event) { events.push(metadata); context.RunHistory.handleEvent(metadata); }
+                else { output.push(text); context.RunHistory.appendOutput(text, metadata?.stream); }
+            }, onExit: resolve }).ok, true);
+        });
+        context.RunHistory.finish(exit);
+        assert.equal(exit.code, 1);
+        assert.match(output.join(""), /4 lines - 18 char/);
+        assert.match(output.join(""), /Tool execution failures \(thrown\/structured\): 1/);
+        assert.match(output.join(""), /continued/);
+        assert.equal(fs.existsSync(path.join(dir, "test.txt")), false);
+        assert.deepEqual(events.filter(e => e.event === "tool-end").map(e => e.status), ["done", "done", "done", "done", "done", "failed", "done"]);
+        const list = document.getElementById("historyList");
+        const button = findElement(list, element => element.dataset.historyLoad);
+        list.listeners.click({ target: { closest: selector => selector === "[data-history-load]" ? button : null } });
+        assert.equal(entry.status, "failed");
+        assert.equal(entry.sections[0].children.length, 5);
+        assert.equal(entry.sections[1].children.length, 2);
+        assert.equal(entry.sections[1].children[0].status, "failed");
+        assert.equal(entry.sections[1].children[1].status, "done");
+        assert.equal(entry.inputSource.raw, source);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("PowerShell keeps human output separate from diagnostics", () => {
+    const child = { stdout: new EventEmitter(), stderr: new EventEmitter() };
+    const messages = [];
+    const streams = attachPowerShellStreams(child, (text, meta) => messages.push({ text, stream: meta.stream }));
+    const emit = (channel, text) => child[channel].emit("data", Buffer.from(text));
+    emit("stdout", "Hello\r\n");
+    emit("stderr", "[CopyTerminal diag");
+    emit("stderr", 'nostic] {"type":"System.Management.Automation.ErrorRecord","value":{"FullyQualifiedErrorId":"NativeCommandError","TargetObject":"warning: LF will be replaced"}}\r\n');
+    emit("stderr", "Real stderr\r\n");
+    assert.equal(streams.finish(), null);
+    assert.equal(messages.filter(m => m.stream === "processed").map(m => m.text).join(""), "Hello\r\nReal stderr\r\n");
+    assert.equal(messages.filter(m => m.stream === "diagnostic").length, 1);
+    const other = { stdout: new EventEmitter(), stderr: new EventEmitter() };
+    const failing = attachPowerShellStreams(other, () => {});
+    other.stderr.emit("data", Buffer.from('[CopyTerminal diagnostic] {"type":"error","message":"Test failure"}\n'));
+    assert.equal(failing.finish(), "Test failure");
+});

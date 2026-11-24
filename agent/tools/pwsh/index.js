@@ -1,7 +1,6 @@
 const { spawn, execFile } = require("node:child_process");
-const { StringDecoder } = require("node:string_decoder");
 const { toolCall } = require("../file-utils");
-const { createPowerShellRun } = require("../../../shell/powershell");
+const { createPowerShellRun, attachPowerShellStreams } = require("../../../shell/powershell");
 
 let child = null;
 
@@ -30,40 +29,26 @@ function run(args, context) {
 
     child = current;
 
-    return new Promise((resolve, reject) => {
-        const stdoutDecoder = new StringDecoder("utf8");
-        const stderrDecoder = new StringDecoder("utf8");
-
-        current.stdout.on("data", chunk => {
-            const text = stdoutDecoder.write(chunk);
-            if (text) context.onOutput(text, { stream: "processed" });
-        });
-
-        current.stderr.on("data", chunk => {
-            const text = stderrDecoder.write(chunk);
-            if (text) context.onOutput(text, { stream: "raw" });
-        });
+    return new Promise(resolve => {
+        const streams = attachPowerShellStreams(current, context.onOutput);
+        let processError = null;
 
         current.on("error", error => {
-            if (child === current) child = null;
-            reject(error);
+            processError = error.message;
+            context.onOutput(`[pwsh error] ${error.message}\r\n`);
         });
 
         current.on("close", (code, signal) => {
-            const stdoutTail = stdoutDecoder.end();
-            const stderrTail = stderrDecoder.end();
-
-            if (stdoutTail) context.onOutput(stdoutTail, { stream: "processed" });
-            if (stderrTail) context.onOutput(stderrTail, { stream: "raw" });
-
+            const diagnosticError = streams.finish();
             if (child === current) child = null;
             powerShellRun.cleanup();
             context.onOutput(`[pwsh exit ${code ?? signal ?? "unknown"}]\r\n`);
-            resolve();
+            const error = processError || diagnosticError || (code !== 0 ? `PowerShell exit ${code ?? signal ?? "unknown"}` : null);
+            resolve(error ? { ok: false, error } : { ok: true });
         });
 
         current.stdin.on("error", error => {
-            if (error.code !== "EPIPE") context.onOutput(`[pwsh input error] ${error.message}\r\n`);
+            if (error.code !== "EPIPE") { processError = error.message; context.onOutput(`[pwsh input error] ${error.message}\r\n`); }
         });
 
         current.stdin.end();

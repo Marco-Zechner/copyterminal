@@ -23,7 +23,7 @@ function run(args, context) {
 
         return `${call}${lines} lines - ${chars} char\r\n`;
     } catch (error) {
-        return `${call}[write error] ${error.message}\r\n`;
+        return { ok: false, output: `${call}[write error] ${error.message}\r\n`, error: error.message };
     }
 }
 

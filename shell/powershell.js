@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { StringDecoder } = require("node:string_decoder");
 
 function createEnglishEnvironment() {
     return {
@@ -27,17 +28,14 @@ function createPowerShellRun(script) {
         "try {",
         "    & $args[0] *>&1 | ForEach-Object {",
         "        $__copyTerminalObject = $_",
-        "        $__copyTerminalType = if ($null -eq $__copyTerminalObject) { 'null' } else { $__copyTerminalObject.GetType().FullName }",
-        "        try {",
-        "            $__copyTerminalRaw = ConvertTo-Json -InputObject @{ type = $__copyTerminalType; value = $__copyTerminalObject } -Depth 5 -Compress -WarningAction SilentlyContinue -ErrorAction Stop",
-        "        } catch {",
-        "            $__copyTerminalRaw = ConvertTo-Json -InputObject @{ type = $__copyTerminalType; value = [string]$__copyTerminalObject } -Compress",
+        "        if ($__copyTerminalObject -is [System.Management.Automation.ErrorRecord]) {",
+        "            $__copyTerminalRaw = ConvertTo-Json -InputObject @{ type = 'System.Management.Automation.ErrorRecord'; value = @{ FullyQualifiedErrorId = [string]$__copyTerminalObject.FullyQualifiedErrorId; TargetObject = [string]$__copyTerminalObject.TargetObject; Exception = @{ Message = [string]$__copyTerminalObject.Exception.Message } } } -Depth 4 -Compress",
+        "            [Console]::Error.WriteLine('[CopyTerminal diagnostic] ' + $__copyTerminalRaw)",
         "        }",
-        "        [Console]::Error.WriteLine($__copyTerminalRaw)",
         "        $__copyTerminalObject",
         "    } | Out-Default",
         "} catch {",
-        "    [Console]::Error.WriteLine((ConvertTo-Json -InputObject @{ type = 'error'; message = $_.ToString() } -Compress))",
+        "    [Console]::Error.WriteLine('[CopyTerminal diagnostic] ' + (ConvertTo-Json -InputObject @{ type = 'error'; message = $_.ToString() } -Compress))",
         "    [Console]::Out.WriteLine(\"[PowerShell error] \" + $_.ToString())",
         "    exit 1",
         "}",
@@ -70,4 +68,51 @@ function createPowerShellRun(script) {
     };
 }
 
-module.exports = { createPowerShellRun, createEnglishEnvironment };
+// stdout contains Out-Default's human-readable text. Only explicitly tagged stderr is diagnostic.
+function attachPowerShellStreams(child, onOutput) {
+    const stdout = new StringDecoder("utf8");
+    const stderr = new StringDecoder("utf8");
+    const tag = "[CopyTerminal diagnostic] ";
+    let buffer = "";
+    let error = null;
+
+    function emit(text, stream = "processed") {
+        if (text) onOutput(text, { stream });
+    }
+
+    function processLine(line, ending) {
+        if (line.startsWith(tag)) {
+            const json = line.slice(tag.length);
+            try {
+                const record = JSON.parse(json);
+                const value = record.value || {};
+                const native = /NativeCommandError/i.test(String(value.FullyQualifiedErrorId || ""));
+                if (record.type === "error" || (/ErrorRecord/i.test(String(record.type)) && !native)) {
+                    error ||= String(record.message || value.Exception?.Message || value.TargetObject || "PowerShell error");
+                }
+                emit(json + ending, "diagnostic");
+                return;
+            } catch {} // Preserve malformed/non-protocol stderr as visible text.
+        }
+        emit(line + ending);
+    }
+
+    function feed(text, final = false) {
+        buffer += text;
+        let end;
+        while ((end = buffer.indexOf("\n")) !== -1) {
+            const line = buffer.slice(0, end);
+            buffer = buffer.slice(end + 1);
+            processLine(line.endsWith("\r") ? line.slice(0, -1) : line, line.endsWith("\r") ? "\r\n" : "\n");
+        }
+        if (final && buffer) { processLine(buffer, ""); buffer = ""; }
+    }
+
+    child.stdout.on("data", chunk => emit(stdout.write(chunk)));
+    child.stderr.on("data", chunk => feed(stderr.write(chunk)));
+    return {
+        finish() { emit(stdout.end()); feed(stderr.end(), true); return error; }
+    };
+}
+
+module.exports = { createPowerShellRun, createEnglishEnvironment, attachPowerShellStreams };

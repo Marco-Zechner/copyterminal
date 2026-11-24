@@ -73,73 +73,60 @@ function parseFence(lines, index, baseIndex) {
 
 function parseSection(value, baseIndex = 0) {
     const lines = splitLines(value);
+    const offsets = [0];
+    for (const line of lines) offsets.push(offsets.at(-1) + line.length);
     const result = [];
-    let unknown = "";
+    let unknownStart = null;
 
-    function flushUnknown() {
-        if (unknown.trim().length > 0) {
-            result.push({ type: "unknown", value: unknown });
-        }
-        unknown = "";
+    function flushUnknown(end) {
+        if (unknownStart === null) return;
+        const raw = value.slice(offsets[unknownStart], offsets[end]);
+        if (raw.trim()) result.push({ type: "unknown", value: raw, sourceStart: baseIndex + offsets[unknownStart], sourceEnd: baseIndex + offsets[end] });
+        unknownStart = null;
     }
 
     for (let i = 0; i < lines.length;) {
         const header = getToolHeader(lineText(lines[i]));
-
         if (!header) {
-            unknown += lines[i++];
+            if (unknownStart === null) unknownStart = i;
+            i++;
             continue;
         }
 
-        const toolOffset = lines.slice(0, i).join("").length;
-        flushUnknown();
-        i++;
-
+        flushUnknown(i);
+        const start = i++;
         const args = parseArgs(header.rawArgs);
-
         if (header.type === "section" && !args.title && !args.name) {
             args.title = header.rawArgs.trim().replace(/^(['"])(.*)\1$/, "$2");
         }
 
-        if (header.type === "write") {
-            const block = parseFence(lines, i, baseIndex + toolOffset);
+        const module = { type: header.type, args, value: header.rawArgs };
+        if (["write", "replace", "overwrite-lines", "pwsh"].includes(header.type)) {
+            const block = parseFence(lines, i, baseIndex);
             i = block.nextIndex;
-            result.push({ type: "write", args, value: block.content, validCodeBlock: true });
-            continue;
+            if (header.type === "replace") {
+                const next = parseFence(lines, i, baseIndex);
+                i = next.nextIndex;
+                module.oldContent = block.content;
+                module.newContent = next.content;
+                delete module.value;
+            } else {
+                module.value = block.content;
+                if (header.type === "write") module.validCodeBlock = true;
+            }
         }
 
-        if (header.type === "replace") {
-            const oldBlock = parseFence(lines, i, baseIndex + toolOffset);
-            const newBlock = parseFence(lines, oldBlock.nextIndex, baseIndex + toolOffset);
-
-            i = newBlock.nextIndex;
-            result.push({ type: "replace", args, oldContent: oldBlock.content, newContent: newBlock.content });
-            continue;
-        }
-
-        if (header.type === "overwrite-lines" || header.type === "pwsh") {
-            const block = parseFence(lines, i, baseIndex + toolOffset);
-            i = block.nextIndex;
-
-            result.push({ type: header.type, args, value: block.content });
-            continue;
-        }
-
-        result.push({ type: header.type, args, value: header.rawArgs });
+        module.sourceStart = baseIndex + offsets[start];
+        module.sourceEnd = baseIndex + offsets[i - 1] + lineText(lines[i - 1]).length;
+        result.push(module);
     }
 
-    flushUnknown();
+    flushUnknown(lines.length);
     return result;
-}
-
-function cleanInput(input) {
-    return input.replace(/\\+[ \t]*(?=\r\n|\r|\n|$)/g, "");
 }
 
 function parse(input) {
     if (typeof input !== "string") return { ok: false, error: "Invalid input.", line: 1, column: 1 };
-
-    input = cleanInput(input);
 
     const starts = Array.from(input.matchAll(/^@agent-start[ \t]*\r?$/gm));
     const ends = Array.from(input.matchAll(/^@agent-end[ \t]*\r?$/gm));
@@ -174,14 +161,13 @@ function parse(input) {
     }
 
     const contentStart = skipEnding(start.index + start[0].length);
-    const afterEnd = skipEnding(end.index + end[0].length);
 
     const modules = [];
-    const before = input.slice(0, start.index);
+    const before = input.slice(0, contentStart);
     const inside = input.slice(contentStart, end.index);
-    const after = input.slice(afterEnd);
+    const after = input.slice(end.index);
 
-    if (before.length) modules.push({ type: "text", value: before });
+    if (before.length) modules.push({ type: "text", value: before, sourceStart: 0, sourceEnd: contentStart });
 
     try {
         modules.push(...parseSection(inside, contentStart));
@@ -190,7 +176,7 @@ function parse(input) {
         throw error;
     }
 
-    if (after.length) modules.push({ type: "text", value: after });
+    if (after.length) modules.push({ type: "text", value: after, sourceStart: end.index, sourceEnd: input.length });
 
     return { ok: true, modules, cleanedInput: input };
 }

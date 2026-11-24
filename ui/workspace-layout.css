@@ -1,0 +1,93 @@
+/* Shared four-panel workspace. Only the visible viewport shrinks below 10%. */
+.workspace {
+    display: grid;
+    grid-template-columns: 40px 6px minmax(40px, 1fr) 6px minmax(40px, 1fr) 6px 40px;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 0;
+    --panel-content-min: 10vw;
+}
+.workspace-panel {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #1b1e24;
+}
+.workspace-panel > .panel-content {
+    position: absolute;
+    inset-block: 0;
+    width: max(100%, var(--panel-content-min));
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+/* Anchor the left panels to their right edge and the right panels to their left edge. */
+#menuPanel > .panel-content, #inputPanel > .panel-content { right: 0; }
+#outputPanel > .panel-content, #historyShell > .panel-content { left: 0; }
+#menuPanel, #historyShell { background: #171a21; }
+#menuPanel > .panel-content, #historyShell > .panel-content { padding: 10px; }
+#menuPanel > .panel-content { overflow-y: auto; }
+.panel-rail {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: #191d24;
+    color: #aebbd0;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    user-select: none;
+}
+#historyShell > .panel-rail { transform: none; }
+.workspace-panel[data-collapsed="true"] > .panel-content { visibility: hidden; pointer-events: none; }
+.workspace-panel[data-collapsed="true"] > .panel-rail { display: flex; }
+.splitter { touch-action: none; }
+.splitter:focus-visible { outline: 1px solid #88a8ea; outline-offset: -1px; background: #4c74c9; }
+body.dragging-columns, body.dragging-columns * { cursor: col-resize !important; user-select: none !important; }
+body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-select: none !important; }
+
+/* Foldable prefix/suffix sections retain the editor value when collapsed. */
+.stack-fixed > .stack-block-title {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 20px;
+    border-radius: 3px;
+    cursor: pointer;
+    user-select: none;
+}
+.stack-fixed > .stack-block-title:hover { background: #292e38; color: #d8dee9; }
+.stack-fixed > .stack-block-title:focus-visible { outline: 1px solid #657da8; }
+.stack-fixed[data-collapsed="true"] { flex: 0 0 28px !important; padding: 0 8px; gap: 0; justify-content: center; }
+.stack-fixed[data-collapsed="true"] > :not(.stack-block-title) { display: none !important; }
+.splitter.is-folded { display: none !important; }
+
+/* The input-view switch is centered independently of the other controls. */
+.toolbar-top { min-height: 44px; padding: 6px 12px; gap: 12px; flex-wrap: nowrap; }
+.toolbar-top .brand { font-size: 16px; }
+.toolbar-bottom {
+    min-height: 42px;
+    padding: 6px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+}
+.toolbar-bottom > .toolbar-group { flex-wrap: nowrap; gap: 8px; min-width: 0; }
+.toolbar-bottom > .toolbar-input-actions { grid-column: 1; justify-self: start; }
+.toolbar-bottom > .toolbar-input-view { grid-column: 2; justify-self: center; }
+.toolbar-bottom > .toolbar-output-actions { grid-column: 3; justify-self: end; }
+.toolbar-bottom button { height: 28px; padding: 4px 12px; }
+.toolbar-bottom .mode-toggle { height: 28px; }
+.toolbar-bottom .mode-toggle button { height: 26px; }
+#outputCount { color: #9299a6; font-family: Consolas, monospace; font-size: 11px; white-space: nowrap; }
+@media (max-width: 920px) {
+    .toolbar-bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; }
+    .toolbar-bottom > .toolbar-group { flex-wrap: wrap; }
+}

@@ -4,120 +4,165 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CopyTerminal</title>
-
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="workspace-layout.css">
 </head>
-
 <body>
-    <header>
-        <div class="brand">CopyTerminal</div>
-
-        <div class="root-picker">
-            <label for="rootFolder">ROOT</label>
-            <input id="rootFolder" type="text" placeholder="Default: C:\Users\marco" spellcheck="false">
-            <button id="browseButton">Browse</button>
+    <header class="app-header">
+        <div class="toolbar toolbar-top">
+            <div class="brand">CopyTerminal</div>
+            <div class="root-row">
+                <label for="rootFolder">ROOT</label>
+                <input id="rootFolder" type="text" placeholder="Default: user's home directory" spellcheck="false">
+                <button id="browseButton">Browse</button>
+            </div>
+            <div id="status" role="status" aria-live="polite">Ready</div>
         </div>
 
-        <div id="status" role="status" aria-live="polite">Ready</div>
+        <div class="toolbar toolbar-bottom">
+            <div class="toolbar-group toolbar-input-actions">
+                <div class="mode-toggle" role="group" aria-label="Execution mode">
+                    <button id="shellMode" class="selected" aria-pressed="true">Shell</button>
+                    <button id="agentMode" aria-pressed="false">Agent</button>
+                </div>
+                <button id="pasteButton">Paste</button>
+                <button id="runButton" class="primary">Run</button>
+                <button id="stopButton" class="danger" disabled>Stop</button>
+            </div>
+            <div id="inputViewToggle" class="mode-toggle toolbar-input-view" role="group" aria-label="Input view" hidden>
+                <button id="toolsInputMode" aria-pressed="false" disabled>Tools</button>
+                <button id="rawInputMode" class="selected" aria-pressed="true">Raw</button>
+            </div>
+            <div class="toolbar-group toolbar-output-actions">
+                <div id="outputCount">0 chars · 0 lines</div>
+                <button id="copyButton">Copy</button>
+                <div class="mode-toggle" role="group" aria-label="Output view">
+                    <button id="processedOutputMode" class="selected" aria-pressed="true">Processed</button>
+                    <button id="rawOutputMode" aria-pressed="false">Raw</button>
+                </div>
+                <button id="clearButton" class="danger">Clear</button>
+            </div>
+        </div>
     </header>
 
-    <main>
-        <section>
-            <div class="panel-heading">
-                <div class="heading-left">
-                    <h2>Input</h2>
-                    <div class="mode-toggle" role="group" aria-label="Execution mode">
-                        <button id="shellMode" class="selected" aria-pressed="true">Shell</button>
-                        <button id="agentMode" aria-pressed="false">Agent</button>
+    <main id="workspace" class="workspace">
+        <aside id="menuPanel" class="workspace-panel" aria-label="Menu">
+            <div class="panel-rail">Menu</div>
+            <div class="panel-content side-shell-body">
+                <div class="side-card">
+                    <div class="side-card-title">Input flow</div>
+                    <div id="menuModeHint" class="side-card-text">Shell runs prefix + raw + suffix.</div>
+                </div>
+                <div class="side-card">
+                    <div class="side-card-title">Agent view</div>
+                    <div class="side-card-text">Tools view renders parsed agent modules. Raw view edits the body between the markers.</div>
+                </div>
+            </div>
+        </aside>
+
+        <div id="menuSplitter" class="splitter splitter-vertical" title="Resize menu"></div>
+
+        <section id="inputPanel" class="workspace-panel" aria-label="Input">
+            <div class="panel-rail">Input</div>
+            <div id="inputPane" class="stack-pane panel-content">
+                <div id="inputPrefixBlock" class="stack-block stack-fixed">
+                    <div class="stack-block-title">Prefix input</div>
+                    <textarea id="inputPrefix" spellcheck="false" placeholder="Prepended before every run..."></textarea>
+                </div>
+
+                <div id="inputPrefixSplitter" class="splitter splitter-horizontal" title="Resize prefix input"></div>
+
+                <div id="inputCenterBlock" class="stack-block stack-fill">
+                    <div id="inputCenterTitle" class="stack-block-title">Raw input</div>
+
+                    <div id="shellInputArea" class="editor-host">
+                        <textarea id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
+                    </div>
+
+                    <div id="agentRawInputArea" class="editor-host" hidden>
+                        <textarea id="agentRawInput" spellcheck="false" placeholder="Paste the full Agent response, including @agent-start and @agent-end..."></textarea>
+                    </div>
+
+                    <div id="agentRenderedArea" class="editor-host" hidden>
+                        <div id="agentInputArea" class="agent-input-list">
+                            <div class="agent-empty">Switch to Tools after entering valid Agent input.</div>
+                        </div>
                     </div>
                 </div>
 
-                <div class="actions">
-                    <button id="pasteButton">Paste</button>
-                    <button id="runButton" class="primary">Run</button>
-                    <button id="stopButton" class="danger" disabled>Stop</button>
+                <div id="inputSuffixSplitter" class="splitter splitter-horizontal" title="Resize suffix input"></div>
+
+                <div id="inputSuffixBlock" class="stack-block stack-fixed">
+                    <div class="stack-block-title">Suffix input</div>
+                    <textarea id="inputSuffix" spellcheck="false" placeholder="Appended after every run..."></textarea>
+                </div>
+            </div>
+        </section>
+
+        <div id="mainSplitter" class="splitter splitter-vertical splitter-main" title="Resize input/output"></div>
+
+        <section id="outputPanel" class="workspace-panel" aria-label="Output">
+            <div class="panel-rail">Output</div>
+            <div id="outputPane" class="stack-pane panel-content">
+                <div id="beforeOutputBlock" class="stack-block stack-fixed">
+                    <div class="stack-block-title">Prefix output</div>
+                    <textarea id="beforeOutput" spellcheck="false" placeholder="Text added before every output..."></textarea>
+                </div>
+
+                <div id="beforeOutputSplitter" class="splitter splitter-horizontal" title="Resize prefix output"></div>
+
+                <div id="outputCenterBlock" class="stack-block stack-fill">
+                    <div id="outputCenterTitle" class="stack-block-title">Processed output</div>
+                    <textarea id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
+                </div>
+
+                <div id="afterOutputSplitter" class="splitter splitter-horizontal" title="Resize suffix output"></div>
+
+                <div id="afterOutputBlock" class="stack-block stack-fixed">
+                    <div class="stack-block-title">Suffix output</div>
+                    <textarea id="afterOutput" spellcheck="false" placeholder="Text added after every output..."></textarea>
                 </div>
             </div>
 
-            <div id="shellInputArea" class="shell-input-area">
-    <textarea id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
-</div>
-
-<div id="agentInputArea" class="agent-input-list" hidden>
-    <div class="agent-empty">Paste text containing @agent-start and @agent-end.</div>
-</div>
         </section>
 
-        <section>
-            <div class="panel-heading">
-                <h2>Output</h2>
+        <div id="historySplitter" class="splitter splitter-vertical" title="Resize history"></div>
 
-                <div class="output-heading-right">
-                    <div class="mode-toggle" role="group" aria-label="Output view"><button id="processedOutputMode" class="selected" aria-pressed="true">Processed</button><button id="rawOutputMode" aria-pressed="false">Raw</button></div>
-                    <div class="actions">
-                        <button id="copyButton">Copy</button>
-                        <button id="clearButton" class="danger">Clear</button>
+        <aside id="historyShell" class="workspace-panel" aria-label="History">
+            <div class="panel-rail">History</div>
+            <div class="panel-content side-shell-body">
+                <div id="historyPanel" class="history-panel">
+                    <div class="history-panel-heading">
+                        <span>History</span>
+                        <span class="history-panel-subtitle">Last 5 runs · memory only</span>
                     </div>
-                    <div id="outputCount">0 chars · 0 lines</div>
+                    <div id="historyList" class="history-list">
+                        <div class="history-empty">No runs yet.</div>
+                    </div>
                 </div>
             </div>
-
-            <div class="output-workspace">
-    <div class="output-main">
-        <div class="output-extra">
-    <div class="output-extra-header" id="beforeOutputToggle" role="button" tabindex="0" aria-expanded="false">
-        Before output
-    </div>
-    <textarea id="beforeOutput" class="output-extra-text" spellcheck="false" placeholder="Text added before every output..." hidden></textarea>
-</div>
-
-        <textarea id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
-
-        <div class="output-extra">
-    <div class="output-extra-header" id="afterOutputToggle" role="button" tabindex="0" aria-expanded="false">
-        After output
-    </div>
-    <textarea id="afterOutput" class="output-extra-text" spellcheck="false" placeholder="Text added after every output..." hidden></textarea>
-</div>
-    </div>
-
-    <div id="historyPanel" class="history-panel">
-    <div class="history-panel-heading">
-        <span>History</span>
-        <span class="history-panel-subtitle">Last 5 runs · memory only</span>
-    </div>
-    <div id="historyList" class="history-list">
-        <div class="history-empty">No runs yet.</div>
-    </div>
-</div>
-</div>
-        </section>
+        </aside>
     </main>
 
     <script src="line-editor.js"></script>
-<script src="../agent/modules/raw/ui.js"></script>
-<script src="../agent/modules/text/ui.js"></script>
-<script src="../agent/tools/ui.js"></script>
-<script src="../agent/tools/section/ui.js"></script>
-<script src="../agent/tools/echo/ui.js"></script>
-<script src="../agent/tools/write/ui.js"></script>
-<script src="../agent/tools/read/ui.js"></script>
-<script src="../agent/tools/delete/ui.js"></script>
-<script src="../agent/tools/replace/ui.js"></script>
-<script src="../agent/tools/overwrite-lines/ui.js"></script>
-<script src="../agent/tools/pwsh/ui.js"></script>
-<script src="../agent/tools/tree/ui.js"></script>
-<script src="../agent/tools/git/ui.js"></script>
-<script src="../agent/tools/search/ui.js"></script>
-<script src="../agent/ui.js"></script>
-<script src="history.js"></script>
-<script src="ui.js"></script>
+    <script src="../agent/modules/raw/ui.js"></script>
+    <script src="../agent/modules/text/ui.js"></script>
+    <script src="../agent/tools/ui.js"></script>
+    <script src="../agent/tools/section/ui.js"></script>
+    <script src="../agent/tools/echo/ui.js"></script>
+    <script src="../agent/tools/write/ui.js"></script>
+    <script src="../agent/tools/read/ui.js"></script>
+    <script src="../agent/tools/delete/ui.js"></script>
+    <script src="../agent/tools/replace/ui.js"></script>
+    <script src="../agent/tools/overwrite-lines/ui.js"></script>
+    <script src="../agent/tools/pwsh/ui.js"></script>
+    <script src="../agent/tools/tree/ui.js"></script>
+    <script src="../agent/tools/git/ui.js"></script>
+    <script src="../agent/tools/search/ui.js"></script>
+    <script src="../agent/ui.js"></script>
+    <script src="history.js"></script>
+    <script src="workspace-layout.js"></script>
+    <script src="agent-source.js"></script>
+    <script src="ui.js"></script>
 </body>
 </html>
-
-
-
-
-
-
-

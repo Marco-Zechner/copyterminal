@@ -20,7 +20,7 @@ function run(args, context) {
 
         return call + (content.length ? ensureNewline(content) : "");
     } catch (error) {
-        return `${call}[read error] ${error.message}\r\n`;
+        return { ok: false, output: `${call}[read error] ${error.message}\r\n`, error: error.message };
     }
 }
 

@@ -20,7 +20,7 @@ function run(args, context) {
         fs.unlinkSync(file);
         return `${call}[delete] Deleted ${args.path}\r\n`;
     } catch (error) {
-        return `${call}[delete error] ${error.message}\r\n`;
+        return { ok: false, output: `${call}[delete error] ${error.message}\r\n`, error: error.message };
     }
 }
 

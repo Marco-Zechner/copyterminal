@@ -36,6 +36,13 @@
         const maxEntriesInput = makeInput(module.args.maxEntries ?? "150", "Maximum entries", "number");
         const regexInput = makeInput(module.args.regex ?? "", String.raw`Regex, e.g. \.cs$`);
 
+        const allInput = document.createElement("input");
+        allInput.type = "checkbox";
+        allInput.checked = String(module.args.all).toLowerCase() === "true";
+        const allLabel = document.createElement("label");
+        allLabel.className = "agent-tool-checkbox";
+        allLabel.append(allInput, document.createTextNode(" Include ignored files"));
+
         content.append(
             makeLabel("Path"),
             pathInput,
@@ -44,7 +51,7 @@
             makeLabel("Maximum entries (default 150)"),
             maxEntriesInput,
             makeLabel("Regex filter (optional, relative paths)"),
-            regexInput
+            regexInput, allLabel
         );
 
         element.append(header, content);
@@ -67,7 +74,7 @@
             getModule: () => ({
                 type: "tree",
                 args: {
-                    path: pathInput.value,
+                    path: pathInput.value, all: allInput.checked,
                     depth: depthInput.value,
                     maxEntries: maxEntriesInput.value,
                     ...(regexInput.value.trim() ? { regex: regexInput.value } : {})

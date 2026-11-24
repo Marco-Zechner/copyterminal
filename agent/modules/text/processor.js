@@ -20,13 +20,13 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         outputChars: 0
     };
 
-    const state = { stopped: false, onExit, activeTool: null, finished: false, finish: null, sectionCount: 0, activeSectionId: null, activeSectionFailed: false };
+    const state = { stopped: false, onExit, activeTool: null, finished: false, finish: null, sectionCount: 0, activeSectionId: null, activeSectionFailed: false, toolCount: 0, activeToolId: null };
 
     function emit(value, countAsOutput = true, metadata = { stream: "agent" }) {
         const text = String(value ?? "");
         if (!text && !metadata?.event) return;
 
-        if (text && countAsOutput && metadata?.stream !== "raw") stats.outputChars += text.length;
+        if (text && countAsOutput && metadata?.stream !== "diagnostic") stats.outputChars += text.length;
         onOutput(text, metadata);
     }
 
@@ -40,7 +40,11 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
     function finish(code, signal, error = null) {
         if (state.finished) return;
-        if (state.activeSectionId) closeSection(error || state.activeSectionFailed || signal === "stopped" ? "failed" : "done");
+        if (state.activeToolId) {
+            emit("", false, { stream: "ui", event: "tool-end", toolId: state.activeToolId, status: signal === "stopped" ? "interrupted" : "failed", error: error?.message });
+            state.activeToolId = null;
+        }
+        if (state.activeSectionId) closeSection(signal === "stopped" ? "interrupted" : error || state.activeSectionFailed ? "failed" : "done");
         state.finished = true;
 
         if (error) {
@@ -145,34 +149,47 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             break;
                     }
 
-                    const result = await tool.run(args, {
-                        cwd,
-                        validCodeBlock: module.validCodeBlock,
-                        onOutput: (value, metadata) => emit(value, true, metadata)
-                    });
+                    if (module.type !== "section") {
+                        state.activeToolId = `agent-tool-${++state.toolCount}`;
+                        emit("", false, { stream: "ui", event: "tool-start", toolId: state.activeToolId, sectionId: state.activeSectionId, title: module.type });
+                    }
+
+                    let result;
+                    let error = null;
+                    try {
+                        result = await tool.run(args, {
+                            cwd,
+                            validCodeBlock: module.validCodeBlock,
+                            onOutput: (value, metadata) => {
+                                if (activeRun === state && !state.stopped) emit(value, true, metadata);
+                            }
+                        });
+                        if (activeRun !== state || state.stopped) return;
+                        stats.returnedToolCalls++;
+                        if (result && typeof result === "object" && Object.hasOwn(result, "ok")) {
+                            if (result.output != null) emit(result.output);
+                            if (!result.ok) {
+                                error = result.error || "Tool failed";
+                                if (result.output == null) emit(`[Tool error] ${error}\r\n`);
+                            }
+                        } else if (result != null) emit(String(result));
+                    } catch (failure) {
+                        if (activeRun !== state || state.stopped) return;
+                        error = failure.message || String(failure);
+                        emit(`[Tool error] ${error}\r\n`);
+                    }
 
                     state.activeTool = null;
-
-                    if (activeRun !== state || state.stopped) return;
-
-                    if (result && typeof result === "object" && Object.hasOwn(result, "ok")) {
-                        if (result.output !== undefined && result.output !== null) emit(result.output);
-
-                        if (result.ok) {
-                            stats.returnedToolCalls++;
-                        } else {
-                            stats.failedToolCalls++;
-
-                            if (state.activeSectionId) {
-                                state.activeSectionFailed = true;
-                                emit("", false, { stream: "ui", event: "section-failed", sectionId: state.activeSectionId, error: result.error ?? "Tool failed" });
-                            }
-
-                            if (result.error) emit(`[Tool error] ${result.error}\r\n`);
+                    if (error) {
+                        stats.failedToolCalls++;
+                        if (state.activeSectionId) {
+                            state.activeSectionFailed = true;
+                            emit("", false, { stream: "ui", event: "section-failed", sectionId: state.activeSectionId, error });
                         }
-                    } else {
-                        stats.returnedToolCalls++;
-                        if (result !== undefined && result !== null) emit(String(result));
+                    }
+                    if (state.activeToolId) {
+                        emit("", false, { stream: "ui", event: "tool-end", toolId: state.activeToolId, status: error ? "failed" : "done", error });
+                        state.activeToolId = null;
                     }
                 }
 
