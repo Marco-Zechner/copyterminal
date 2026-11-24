@@ -252,6 +252,51 @@ test("all modification forms preserve and update expectedHash arguments", () => 
     }
 });
 
+test("replace count, expected and matching options round-trip through the rendered form", () => {
+    for (const eol of ["\n", "\r\n"]) {
+        const source = [
+            "@agent-start",
+            ':replace path="file.txt" count=0 expected=3 dryRun=true whitespaceInsensitive=false',
+            fence, "old", fence,
+            fence, "new", fence,
+            "@agent-end"
+        ].join(eol);
+
+        const dom = createFileToolDom();
+        const { element } = loadFileToolSource(dom, source);
+
+        assert.equal(dom.context.AgentUI.getChanges().length, 0);
+        assert.equal(applyRenderedChanges(dom, source), source);
+
+        const expected = findElement(element, item => item.name === "expected");
+        const dryRun = findElement(element, item => item.name === "dryRun");
+        const whitespace = findElement(element, item => item.name === "whitespaceInsensitive");
+
+        assert.ok(expected);
+        assert.ok(dryRun);
+        assert.ok(whitespace);
+        assert.equal(expected.value, "3");
+        assert.equal(dryRun.checked, true);
+        assert.equal(whitespace.checked, false);
+
+        expected.value = "1";
+        dryRun.checked = false;
+        whitespace.checked = true;
+
+        const parsed = agent.parse(applyRenderedChanges(dom, source));
+        assert.equal(parsed.ok, true, parsed.error);
+
+        const module = parsed.modules.find(item => item.type === "replace");
+
+        assert.equal(module.args.count, "0");
+        assert.equal(module.args.expected, "1");
+        assert.equal(module.args.dryRun, undefined);
+        assert.equal(module.args.whitespaceInsensitive, "true");
+        assert.equal(module.oldContent, "old");
+        assert.equal(module.newContent, "new");
+    }
+});
+
 test("overwrite-lines exact range and replacement payloads round-trip independently", () => {
     const source = [
         "@agent-start",

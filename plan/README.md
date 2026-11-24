@@ -26,7 +26,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 
 - [x] 04 - Structured tool results and failure handling
 - [x] 05 - File modification safeguards
-- [ ] 06 - Replace tool improvements
+- [x] 06 - Replace tool improvements
 
 ## Phase 3 - Agent protocol and execution
 

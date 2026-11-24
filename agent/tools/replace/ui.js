@@ -23,8 +23,33 @@ window.AgentToolUI.replace = {
         countInput.className = "agent-tool-path";
         countInput.type = "number";
         countInput.min = "0";
-        countInput.placeholder = "Count (unlimited)";
+        countInput.placeholder = "Default: 1; 0 = all";
         countInput.value = module.args.count ?? "";
+
+        const expectedInput = document.createElement("input");
+        expectedInput.className = "agent-tool-path";
+        expectedInput.type = "number";
+        expectedInput.min = "0";
+        expectedInput.name = "expected";
+        expectedInput.placeholder = "Exact expected replacement count";
+        expectedInput.value = module.args.expected ?? "";
+
+        function checkbox(name, label) {
+            const element = document.createElement("label");
+            element.className = "agent-tool-checkbox";
+
+            const input = document.createElement("input");
+            input.type = "checkbox";
+            input.name = name;
+            input.checked = module.args[name] === true || module.args[name] === "true";
+
+            element.append(input, document.createTextNode(label));
+
+            return { element, input };
+        }
+
+        const dryRun = checkbox("dryRun", "Dry run (preview only)");
+        const whitespace = checkbox("whitespaceInsensitive", "Ignore horizontal whitespace (whole lines)");
 
         const hashInput = document.createElement("input");
         hashInput.className = "agent-tool-path";
@@ -45,8 +70,12 @@ window.AgentToolUI.replace = {
         content.append(
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Path" }),
             pathInput,
-            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Count (unlimited by default)" }),
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Count (default 1; 0 = all)" }),
             countInput,
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Expected replacements (optional)" }),
+            expectedInput,
+            dryRun.element,
+            whitespace.element,
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Expected SHA-256 (optional)" }),
             hashInput,
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Old content" }),
@@ -77,7 +106,10 @@ window.AgentToolUI.replace = {
                 args: {
                     path: pathInput.value,
                     ...(countInput.value !== "" ? { count: countInput.value } : {}),
-                    ...(hashInput.value !== "" ? { expectedHash: hashInput.value } : {})
+                    ...(expectedInput.value !== "" ? { expected: expectedInput.value } : {}),
+                    ...(hashInput.value !== "" ? { expectedHash: hashInput.value } : {}),
+                    ...(dryRun.input.checked ? { dryRun: true } : {}),
+                    ...(whitespace.input.checked ? { whitespaceInsensitive: true } : {})
                 },
                 oldContent: oldArea.value,
                 newContent: newArea.value
