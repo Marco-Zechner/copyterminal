@@ -4,7 +4,7 @@ Status: Pending
 
 Source: raw.txt sections 11, 12 and 13.
 
-Dependencies: 01-16, including 15A and 16A, and the design deliverable from 17.
+Dependencies: 01-16, including 15A, 15B and 16A, and the design deliverable from 17.
 
 ## Objective
 
@@ -21,6 +21,10 @@ Verify that all completed features work together and that existing functionality
 - Editing one rendered module changes only its intended source.
 - Prefix and suffix input are combined correctly.
 - Loading history restores the original input.
+- Grid rendering preserves module order and source content.
+- Grid selection and bottom-mounted module editing work correctly.
+- Raw, Tools and Grid views share edits and execution behavior.
+- Grid layout remains usable when resizing the input panel.
 
 ## Directory traversal
 

@@ -46,6 +46,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 
 - [ ] 15 - Git commit reminders
 - [ ] 15A - Test result detection and history summaries
+- [ ] 15B - Grid-based tool rendering
 - [ ] 16A - Persistent root folder
 - [ ] 16 - Multiple application instances
 - [ ] 17 - Interactive shell investigation
