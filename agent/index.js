@@ -1,22 +1,13 @@
 const textProcessor = require("./modules/text/processor");
 const parser = require("./parser");
 
-const tools = {
-    echo: require("./tools/echo"),
-    write: require("./tools/write"),
-    read: require("./tools/read"),
-    delete: require("./tools/delete"),
-    replace: require("./tools/replace"),
-    "overwrite-lines": require("./tools/overwrite-lines"),
-    patch: require("./tools/patch"),
-    pwsh: require("./tools/pwsh"),
-    exec: require("./tools/exec"),
-    tree: require("./tools/tree"),
-    git: require("./tools/git"),
-    search: require("./tools/search")
-};
+const registry = require("./tools/registry");
 
-const toolNames = new Set(Object.keys(tools));
+const tools = Object.freeze(Object.fromEntries(
+    registry.toolNames.map(name => [name, require(`./tools/${name}`)])
+));
+
+const toolNames = new Set(registry.toolNames);
 
 function parse(input) {
     return parser.parse(input, toolNames);

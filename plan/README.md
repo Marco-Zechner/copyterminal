@@ -43,7 +43,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 12.6 - Unified workspace editors
 - [x] 12.7 - Agent invalidation marker
 - [x] 13 - Exec tool
-- [ ] 14 - Help tool and documentation
+- [x] 14 - Help tool and documentation
 
 ## Phase 5 - Application improvements
 

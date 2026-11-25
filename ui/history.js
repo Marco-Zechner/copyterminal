@@ -858,7 +858,9 @@
 
                 if (module.type === "unknown") continue;
 
-                const detail = module.args?.path || (["git", "exec"].includes(module.type) ? module.value : "");
+                const detail = module.args?.path ||
+                    (["git", "exec"].includes(module.type) ? module.value : "") ||
+                    (module.type === "help" ? module.args?.tool : "");
                 const tool = createSection(`agent-tool-${++toolIndex}`, `${window.AgentProtocol.INVOCATION_PREFIX}${module.type}${detail ? ` ${detail}` : ""}`);
 
                 tool.kind = "tool";

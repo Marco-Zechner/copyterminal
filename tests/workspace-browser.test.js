@@ -32,7 +32,7 @@ test("actual workspace preserves source across highlighting and execution prepar
         if (result.error) assert.fail(`${result.error.message}\n${output}`);
 
         assert.equal(result.status, 0, output);
-        assert.match(output, /WORKSPACE_BROWSER_TESTS_PASSED=17\b/, output);
+        assert.match(output, /WORKSPACE_BROWSER_TESTS_PASSED=18\b/, output);
 
         console.log(output.trim());
     } finally {

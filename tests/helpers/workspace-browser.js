@@ -521,6 +521,120 @@ async function verifyWorkspace(data) {
         }
     });
 
+    await check("Help selector exposes all registry topics and preserves invalid selections", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        async function enterTools() {
+            $("toolsInputMode").click();
+
+            await until(() => $("toolsInputMode").getAttribute("aria-pressed") === "true",
+                "Help invocation could not enter Tools");
+
+            const module = [...$("agentInputArea").querySelectorAll(".agent-module")]
+                .find(node => node.querySelector(".agent-module-header")
+                    ?.textContent.startsWith("--- help"));
+
+            assert(module, "Rendered Help module is missing");
+
+            const header = module.querySelector(".agent-module-header");
+
+            header.click();
+
+            const selector = module.querySelector("select");
+
+            assert(selector, "Help documentation selector is missing");
+
+            return { selector, header };
+        }
+
+        async function enterRaw() {
+            $("rawInputMode").click();
+
+            await until(() => $("rawInputMode").getAttribute("aria-pressed") === "true",
+                "Help invocation could not return to Raw");
+        }
+
+        function selectedText(selector) {
+            return selector.options[selector.selectedIndex].textContent;
+        }
+
+        function selectTopic(selector, label) {
+            const option = [...selector.options].find(item => item.textContent === label);
+
+            assert(option, `Missing documentation option: ${label}`);
+
+            selector.value = option.value;
+            selector.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("inputSuffix", "@agent-end");
+            setEditor("agentRawInput", '~~:help tool="read"');
+
+            assert(window.AgentToolRegistry, "Shared tool registry is missing");
+
+            let form = await enterTools();
+
+            const labels = [...form.selector.options].map(option => option.textContent);
+
+            equal(JSON.stringify(labels), JSON.stringify([
+                "List available tools",
+                ...AgentToolRegistry.toolNames,
+                ...AgentToolRegistry.topicNames.map(name => `${name} (documentation topic)`)
+            ]), "Help selector disagrees with the authoritative registry");
+
+            equal(selectedText(form.selector), "read", "Wrong initially selected documentation");
+
+            selectTopic(form.selector, "section (documentation topic)");
+
+            equal(form.header.textContent, "--- help - section ---",
+                "Help header did not update");
+
+            await enterRaw();
+
+            equal(value("agentRawInput"), "~~:help tool=section",
+                "Edited Help selection did not serialize correctly");
+
+            setEditor("agentRawInput", '~~:help tool="../file-utils.js"');
+
+            form = await enterTools();
+
+            equal(selectedText(form.selector), 'Unknown: "../file-utils.js"',
+                "Invalid documentation name was silently normalized");
+
+            await enterRaw();
+
+            equal(value("agentRawInput"), '~~:help tool="../file-utils.js"',
+                "Unchanged invalid documentation selection lost original source");
+
+            form = await enterTools();
+
+            selectTopic(form.selector, "List available tools");
+
+            equal(form.header.textContent, "--- help - List tools ---",
+                "List mode header did not update");
+
+            await enterRaw();
+
+            equal(value("agentRawInput"), "~~:help", "List mode did not remove tool argument");
+            equal(value("inputPrefix"), "@agent-start", "Help edit changed prefix");
+            equal(value("inputSuffix"), "@agent-end", "Help edit changed suffix");
+        } finally {
+            if ($("toolsInputMode").getAttribute("aria-pressed") === "true") {
+                $("rawInputMode").click();
+            }
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
     await check("Exec uses compact PowerShell editing and preserves the original invocation", async () => {
         const original = {
             prefix: value("inputPrefix"),

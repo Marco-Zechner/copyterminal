@@ -1,0 +1,32 @@
+(() => {
+    const toolNames = Object.freeze([
+        "echo",
+        "write",
+        "read",
+        "delete",
+        "replace",
+        "overwrite-lines",
+        "patch",
+        "pwsh",
+        "exec",
+        "tree",
+        "git",
+        "search",
+        "help"
+    ]);
+
+    // Documentation-only topics are deliberately not registered
+    // as executable tools.
+    const topicNames = Object.freeze(["section", "compression"]);
+
+    const documentation = Object.freeze({
+        ...Object.fromEntries(toolNames.map(name => [name, `${name}/help.md`])),
+        section: "section/help.md",
+        compression: "section/compression.md"
+    });
+
+    const api = Object.freeze({ toolNames, topicNames, documentation });
+
+    if (typeof module !== "undefined" && module.exports) module.exports = api;
+    else window.AgentToolRegistry = api;
+})();

@@ -65,6 +65,7 @@ function getToolArguments(module) {
         case "delete":
         case "tree":
         case "search":
+        case "help":
             return module.args;
         default:
             return module.value;

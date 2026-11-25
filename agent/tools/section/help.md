@@ -1,0 +1,71 @@
+# section - Execution and output configuration directive
+
+## Purpose
+
+Group Agent operations and define shared execution and output settings.
+
+Section is a processor directive, not an executable tool.
+
+## Syntax
+
+```text
+~~:section title="Inspection" maxOutputChars=12000 maxLineLength=2000 truncateDirection=end timeout=30000 combineLines=true error=stop
+~~:tree path="." depth=3
+~~:git status --short
+```
+
+## Arguments and defaults
+
+All arguments are optional.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| title | Empty | Section display title |
+| maxOutputChars | Unlimited | Cumulative transformed output budget, non-negative safe integer |
+| maxLineLength | Unlimited | Content line limit, positive safe integer |
+| truncateDirection | end | end preserves the beginning; start preserves the end |
+| timeout | Unlimited | Cumulative section deadline in milliseconds, positive safe integer |
+| combineLines | false | Enable blank-line and common-prefix compression |
+| error | stop | Failure handling policy |
+
+Titles must be text. Invalid or unknown settings fail parsing before any tool executes.
+
+Every new section resets unspecified settings to defaults. Operations before the first explicit section use an implicit default section.
+
+## Error policies
+
+- `stop`: Stop the entire run when a tool fails.
+- `skip-section`: Skip remaining operations in this section, then resume at the next section.
+- `continue-next-tool`: Continue with the next tool after a failure.
+
+Thrown exceptions, structured tool failures, validation failures during execution and nonzero process exit codes count as failures.
+
+Recovered failures can still produce a nonzero overall run exit code. Output truncation is not a tool failure.
+
+Use error=stop for dependent edits, tests, staging and commits.
+
+## Timeouts and cancellation
+
+The deadline applies cumulatively to the section, not independently to each tool.
+
+Timeout cancels active work, waits for it to settle and ends the section. With error=stop the run ends; otherwise execution may resume at the next section.
+
+Filesystem cancellation is cooperative. User Stop overrides section policies.
+
+Previously completed changes are not rolled back.
+
+## Output processing
+
+Raw retains untransformed human-readable output. Processed applies compression, line limits and cumulative section limits.
+
+Processing is ordered: compression, line limiting, then section budget.
+
+Structural metadata is exempt from line truncation but consumes the section budget. Compression groups are preserved as units. Compression never crosses tool boundaries.
+
+The final run footer is outside the section budget. Output limits never stop tool execution.
+
+Retrieve decoding details with `~~:help tool="compression"`.
+
+## Explicit invalidation
+
+A standalone Agent invalidation marker anywhere in the complete source rejects the entire batch before normal parsing or execution. Section policies cannot override it.
