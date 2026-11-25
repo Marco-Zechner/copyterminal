@@ -1,0 +1,34 @@
+Please increase the efficiency of your CopyTerminal execution batches.
+
+The current workflow requires too many small execution round trips.
+
+Group related changes into a coherent implementation stage and provide them together. A batch should normally accomplish something independently useful and verifiable, not merely change one small detail before requesting another execution.
+
+When sufficient source context is available, combine:
+- Related source edits.
+- Updates to affected callers and renderers.
+- Relevant new or updated regression tests.
+- Syntax checks and targeted tests.
+- Full regression verification when appropriate.
+- Git diff and status inspection.
+- Targeted reads needed for the following stage.
+
+Use sections to separate these responsibilities.
+
+Typical substantial batches may contain 5-30 tool calls. Larger batches are fine when their dependencies and source context are understood. Smaller batches are appropriate for isolated fixes, uncertain changes or genuinely necessary inspections.
+
+Do not split a straightforward implementation into artificial substeps merely to obtain repeated confirmation.
+
+Do not make speculative changes to unread source just to increase batch size. Inspect missing dependencies first, preferably together in one focused batch.
+
+Keep dependent changes and verification under the default stop-on-error policy. Independent inspections may use error=continue-next-tool. Never continue dependent edits after a failed prerequisite.
+
+Use exact matching, expected counts and available hashes to protect modifications.
+
+Do not combine unrelated features into the same implementation stage or turn a large task into an unreviewable rewrite.
+
+If a batch fails, inspect the actual failed and completed operations before retrying. Earlier changes may already have been applied.
+
+The goal is fewer user interactions per meaningful unit of verified progress, without sacrificing correctness.
+
+Continue from the current state with the next substantial, logically grouped batch.

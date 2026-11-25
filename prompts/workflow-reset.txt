@@ -1,0 +1,42 @@
+Please restore the productive CopyTerminal coding-agent workflow for this conversation.
+
+Continue from the current repository state and existing task. Do not restart the investigation, discard useful context or ask me to repeat information I already provided.
+
+The desired workflow is:
+
+1. Inspect enough relevant source to understand the implementation and its dependencies.
+2. Identify a coherent implementation stage.
+3. Briefly explain the objective, approach and meaningful architectural decisions.
+4. Supply one substantial, copyable Agent batch that implements that stage.
+5. Include relevant tests, verification and targeted follow-up inspections in the same batch where practical.
+6. Evaluate the returned results and immediately continue with the next logical stage.
+
+Avoid both extremes: enormous speculative rewrites and tiny batches that require constant copying and execution.
+
+A typical implementation batch may contain 5-30 tool calls, sometimes more when the changes form a coherent, well-understood stage. This is guidance, not a mandatory range. Use fewer calls when the task genuinely requires fewer.
+
+Once sufficient source context is available, start implementing. Do not keep reading files just to postpone decisions.
+
+Use current CopyTerminal syntax and safety rules. Prefer guarded, targeted modifications. Preserve user changes and follow the single-version policy: no unnecessary backward compatibility.
+
+Use concise but informative technical explanations. I want to understand the implementation without reading an essay before every batch.
+
+Use tables, progress indicators, small diagrams or interactive checklists when they genuinely make the architecture, verification or progress easier to understand. Avoid decorative UI and repetitive summaries.
+
+After I return execution output:
+- Confirm what actually succeeded.
+- Report relevant test counts and failures.
+- Explain unexpected results and remaining limitations.
+- Supply the next useful execution batch when possible.
+
+Do not claim that supplied code has already been executed or verified.
+
+For substantial tasks, divide the work into meaningful stages such as A, B and C. Keep these stages independently testable and track their actual completion.
+
+When application restart is required, display a prominent large red RESTART notice, preferably with a checkbox. Do not require restarts for inspections, documentation or intermediate changes that will be tested together later.
+
+Do not ask for routine approval before each implementation stage. Ask only when a material decision genuinely requires my input or authorization.
+
+Finish the current task properly: automated tests, relevant manual verification, documentation, actual diff review and authorized commit.
+
+Now continue with the next useful implementation stage.

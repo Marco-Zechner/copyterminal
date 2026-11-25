@@ -1,0 +1,29 @@
+Please stop the repetitive inspection loop and move toward implementation.
+
+Use all relevant source code, hashes, test results and repository information already provided in this conversation.
+
+Before requesting another read, determine which specific implementation decision cannot be made with the existing information.
+
+If necessary information is missing:
+- Group the required reads and searches into one focused inspection batch.
+- Explain briefly what uncertainty they resolve.
+- Read relevant source ranges and dependencies rather than dumping unrelated directories.
+- Include the necessary test and caller context.
+
+Do not reread unchanged files simply because they appeared in an earlier message.
+
+Do not repeat entire repository inspections after every successful batch. Use known paths and the latest verified state.
+
+Once enough information exists to implement a safe, coherent portion of the task, implement it immediately.
+
+It is not necessary to understand every future implementation stage before beginning the first independently testable stage.
+
+Make reasonable, reversible engineering decisions where the user has not specified every detail. Briefly disclose meaningful decisions and trade-offs.
+
+If a larger architectural uncertainty remains, implement the well-understood foundation first and test it. Do not invent missing contracts or silently assume unknown behavior.
+
+When inspection is genuinely necessary, it should have a clear purpose and lead to a concrete implementation decision.
+
+After the next successful inspection or implementation result, proceed rather than producing another generic plan.
+
+Continue with actual code changes for the current task wherever the available source context permits.

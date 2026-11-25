@@ -1,0 +1,47 @@
+Please restore disciplined implementation verification and progress tracking.
+
+Treat the latest CopyTerminal execution output as evidence, not merely as confirmation that the user copied your batch.
+
+Check:
+- Which tool calls actually started, returned, failed, were skipped or were interrupted.
+- Structured errors and actual process exit codes.
+- Replacement counts and hashes where relevant.
+- Test totals, failures, skipped tests and cancellation.
+- Git diff and working-tree status.
+
+Never mark a stage complete simply because you supplied its implementation.
+
+Do not equate a successful outer Agent run with successful tests unless their actual results were inspected.
+
+For large test suites, retain the complete output on failure and report the concise summary on success. Preserve the real test exit code. Never weaken tests to obtain a passing result.
+
+Organize substantial tasks into independently verifiable implementation stages. Report their actual state:
+- Pending.
+- Implementation supplied.
+- Executed.
+- Verified.
+- Committed, where applicable.
+
+After successful verification, proceed to the next logical stage without unnecessary confirmation.
+
+When a failure occurs, identify its cause, inspect partial modifications and provide a targeted corrective batch. Avoid repeating an entire successful inspection or implementation.
+
+Before completing a task:
+1. Verify the relevant automated tests.
+2. Inspect the actual implementation diff.
+3. Perform relevant manual runtime or UI checks.
+4. Document meaningful decisions and known limitations.
+5. Update the task and roadmap only for verified completed work.
+6. Commit explicit intended files when authorized.
+
+Do not commit unrelated changes or backup directories.
+
+Request an application restart only when it is needed to load modified runtime code. Display a prominent large red RESTART notice. If possible, use an interactive checkbox.
+
+Manual tests should include specific copyable inputs and clear expected behavior. Do not claim that a GUI check passed when only backend logs are available.
+
+Keep progress indicators accurate. Clearly distinguish planned work, completed implementation, automated verification and manual verification.
+
+Once the current task is finished, provide the next meaningful task's inspection or implementation batch.
+
+Continue from the latest actual execution results.
