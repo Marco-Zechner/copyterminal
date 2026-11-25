@@ -36,7 +36,16 @@
 
     const appInfoPromise = window.copyTerminal.getAppInfo().catch(() => ({ version: "unknown", startedAt: "unknown" }));
 
-    document.querySelectorAll("textarea").forEach(textarea => window.LineEditor.attach(textarea));
+    const sourceEditors = new Set([
+        inputPrefix, shellInput, agentRawInput, inputSuffix
+    ]);
+
+    document.querySelectorAll("textarea").forEach(textarea => {
+        window.LineEditor.attach(textarea, {
+            preserveSource: sourceEditors.has(textarea),
+            managedHighlight: sourceEditors.has(textarea)
+        });
+    });
 
     const state = {
         mode: "shell",
@@ -51,6 +60,24 @@
         viewBusy: false,
         preparing: false
     };
+
+    function getInputEditors(mode = state.mode) {
+        return {
+            prefix: inputPrefix,
+            raw: mode === "agent" ? agentRawInput : shellInput,
+            suffix: inputSuffix
+        };
+    }
+
+    const documentHighlight = window.DocumentHighlight.create({
+        getMode: () => state.mode,
+        getParts: getInputSource,
+        getEditors: getInputEditors
+    });
+
+    for (const editor of sourceEditors) {
+        editor.addEventListener("input", documentHighlight.refresh);
+    }
 
     function setStatus(message, kind = "") {
         status.textContent = message;
@@ -85,21 +112,28 @@
     }
 
     function getInputSource(mode = state.mode) {
-        return { prefix: inputPrefix.value, raw: mode === "agent" ? agentRawInput.value : shellInput.value, suffix: inputSuffix.value };
+        const editors = getInputEditors(mode);
+
+        return Object.fromEntries(Object.entries(editors).map(
+            ([key, editor]) => [key, window.LineEditor.getValue(editor)]
+        ));
     }
 
     function combineParts(parts) {
-        return [parts.prefix, parts.raw, parts.suffix].join("");
+        return window.HighlightProjection.projectSources(parts).source;
     }
 
     function getShellCombinedInput() { return combineParts(getInputSource("shell")); }
     function getAgentRawSource() { return combineParts(getInputSource("agent")); }
 
     function applySourceParts(parts, mode = state.mode) {
-        inputPrefix.value = parts.prefix ?? "";
-        (mode === "agent" ? agentRawInput : shellInput).value = parts.raw ?? "";
-        inputSuffix.value = parts.suffix ?? "";
-        ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, inputSuffix);
+        const editors = getInputEditors(mode);
+
+        for (const [key, editor] of Object.entries(editors)) {
+            window.LineEditor.setValue(editor, parts[key] ?? "");
+        }
+
+        documentHighlight.refresh();
     }
 
     // Changes are applied to original source spans, never to a regenerated document.
@@ -240,18 +274,21 @@
 
         if (state.mode === "shell") {
             inputCenterTitle.textContent = "Raw input";
-            menuModeHint.textContent = "Shell runs prefix + raw + suffix.";
+            menuModeHint.textContent = "Shell joins nonempty input regions with a newline when needed.";
         } else if (usingTools) {
             inputCenterTitle.textContent = "Rendered input";
             menuModeHint.textContent = "Agent Tools view runs the rendered module list.";
         } else {
             inputCenterTitle.textContent = "Raw input";
-            menuModeHint.textContent = "Agent runs prefix + raw + suffix, including the original markers.";
+            menuModeHint.textContent = "Agent joins nonempty input regions with a newline when needed, preserving the original markers.";
         }
 
         menuModeHint.title = menuModeHint.textContent;
+
         ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, inputSuffix);
         window.WorkspaceLayout.refresh();
+
+        documentHighlight.refresh();
     }
 
     function setMode(newMode) {
@@ -348,16 +385,15 @@
             }
 
             if (state.mode === "shell") {
-                shellInput.value = text;
-                ensureLineEditorRefresh(shellInput);
+                window.LineEditor.setValue(shellInput, text);
+                documentHighlight.refresh();
                 setStatus("Pasted", "success");
                 return;
             }
 
-            agentRawInput.value = text;
+            window.LineEditor.setValue(agentRawInput, text);
             window.AgentUI.clear();
             showInputView("raw");
-            ensureLineEditorRefresh(agentRawInput);
             setStatus("Pasted into Agent raw input", "success");
         } catch (error) {
             setStatus(`Paste failed: ${error?.message ?? error}`, "error");
@@ -485,10 +521,9 @@
 
     clearButton.addEventListener("click", () => {
         if (state.viewBusy || state.preparing || state.isRunning) return;
-        inputPrefix.value = "";
-        shellInput.value = "";
-        agentRawInput.value = "";
-        inputSuffix.value = "";
+        for (const editor of sourceEditors) {
+            window.LineEditor.setValue(editor, "");
+        }
         beforeOutput.value = "";
         afterOutput.value = "";
         state.rawOutput = "";

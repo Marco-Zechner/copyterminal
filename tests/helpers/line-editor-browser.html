@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CopyTerminal editor integration fixture</title>
+<link rel="stylesheet" href="../../ui/style.css">
+<link rel="stylesheet" href="../../ui/syntax-highlight.css">
+<style>
+    #fixture {
+        position: absolute;
+        inset: 20px;
+        overflow: auto;
+    }
+
+    .fixture-host {
+        display: flex;
+        width: 420px;
+        height: 150px;
+        margin-bottom: 10px;
+    }
+
+    .fixture-host[hidden] {
+        display: none;
+    }
+</style>
+</head>
+<body>
+    <main id="fixture"></main>
+
+    <script src="../../agent/protocol.js"></script>
+    <script src="../../node_modules/prismjs/components/prism-core.min.js" data-manual></script>
+    <script src="../../node_modules/prismjs/components/prism-markup.min.js"></script>
+    <script src="../../node_modules/prismjs/components/prism-clike.min.js"></script>
+    <script src="../../node_modules/prismjs/components/prism-javascript.min.js"></script>
+    <script src="../../node_modules/prismjs/components/prism-python.min.js"></script>
+    <script src="../../node_modules/prismjs/components/prism-powershell.min.js"></script>
+    <script src="../../node_modules/prismjs/components/prism-diff.min.js"></script>
+    <script src="../../node_modules/prismjs/components/prism-json.min.js"></script>
+    <script src="../../ui/agent-highlight.js"></script>
+    <script src="../../ui/syntax-highlight.js"></script>
+    <script src="../../ui/editor-source.js"></script>
+    <script src="../../ui/highlight-projection.js"></script>
+    <script src="../../ui/editor-state.js"></script>
+    <script src="../../ui/line-editor.js"></script>
+    <script src="../../ui/document-highlight.js"></script>
+</body>
+</html>

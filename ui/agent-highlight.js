@@ -1,0 +1,514 @@
+(() => {
+    const { INVOCATION_PREFIX, START_MARKER, END_MARKER } =
+        typeof module !== "undefined" && module.exports
+            ? require("../agent/protocol")
+            : window.AgentProtocol;
+
+    const ALIASES = Object.freeze({
+        js: "javascript", javascript: "javascript", mjs: "javascript", cjs: "javascript",
+        ts: "typescript", typescript: "typescript", mts: "typescript", cts: "typescript",
+        json: "json",
+        html: "markup", htm: "markup", xml: "markup", svg: "markup", markup: "markup",
+        css: "css",
+        py: "python", python: "python",
+        java: "java",
+        cs: "csharp", csharp: "csharp", "c#": "csharp",
+        ps1: "powershell", psm1: "powershell", psd1: "powershell",
+        ps: "powershell", pwsh: "powershell", powershell: "powershell",
+        sh: "bash", bash: "bash", zsh: "bash",
+        sql: "sql",
+        diff: "diff", patch: "diff",
+        git: "git",
+        text: null, txt: null, plain: null, plaintext: null
+    });
+
+    const FILE_TOOLS = new Set(["write", "replace", "overwrite-lines"]);
+
+    function languageForLabel(label) {
+        const name = String(label ?? "").trim().toLowerCase();
+
+        return Object.hasOwn(ALIASES, name) ? ALIASES[name] : null;
+    }
+
+    function languageForPath(file) {
+        const name = String(file ?? "").split(/[\\/]/).at(-1) ?? "";
+        const dot = name.lastIndexOf(".");
+
+        return dot >= 0 ? languageForLabel(name.slice(dot + 1)) : null;
+    }
+
+    function languageForTool(type, args = {}, label = "") {
+        if (type === "pwsh" || type === "exec") return "powershell";
+        if (type === "patch") return "diff";
+        if (type === "git") return "git";
+
+        if (label.trim()) return languageForLabel(label);
+        if (FILE_TOOLS.has(type)) return languageForPath(args.path);
+
+        return null;
+    }
+
+    function token(type, content) {
+        return { type, content };
+    }
+
+    function tokenizeGit(text) {
+        const tokens = [];
+        let first = true;
+
+        const pattern = /"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|[^\s"']+|\s+/g;
+
+        for (const match of text.matchAll(pattern)) {
+            const value = match[0];
+
+            if (/^\s+$/.test(value)) {
+                tokens.push(value);
+                continue;
+            }
+
+            let type;
+
+            if (value.startsWith('"') || value.startsWith("'")) {
+                type = "string";
+            } else if (value.startsWith("-")) {
+                type = "parameter";
+            } else if (first) {
+                type = "function";
+            }
+
+            tokens.push(type ? token(type, value) : value);
+
+            first = false;
+        }
+
+        return tokens;
+    }
+
+    function tokenizeArguments(text) {
+        const tokens = [];
+        const args = Object.create(null);
+        let cursor = 0;
+
+        while (cursor < text.length) {
+            const rest = text.slice(cursor);
+            const whitespace = rest.match(/^[ \t]+/)?.[0];
+
+            if (whitespace) {
+                tokens.push(whitespace);
+                cursor += whitespace.length;
+                continue;
+            }
+
+            if (text[cursor] === "`") {
+                tokens.push(token("punctuation", "`"));
+                cursor++;
+                continue;
+            }
+
+            const key = rest.match(/^[A-Za-z_][\w-]*(?==)/)?.[0];
+
+            if (!key) {
+                const value = rest.match(/^[^ \t`]+/)?.[0] ?? text[cursor];
+
+                tokens.push(value);
+                cursor += value.length;
+                continue;
+            }
+
+            tokens.push(token("agent-argument", key));
+            tokens.push(token("operator", "="));
+
+            cursor += key.length + 1;
+
+            if (cursor >= text.length || /[ \t]/.test(text[cursor])) {
+                continue;
+            }
+
+            const start = cursor;
+            let decoded = "";
+
+            if (text[cursor] === '"' || text[cursor] === "'") {
+                const quote = text[cursor++];
+
+                while (cursor < text.length) {
+                    const char = text[cursor++];
+
+                    if (char === quote) break;
+
+                    if (char === "\\" && cursor < text.length &&
+                        (text[cursor] === quote || text[cursor] === "\\")) {
+                        decoded += text[cursor++];
+                    } else {
+                        decoded += char;
+                    }
+                }
+            } else {
+                while (cursor < text.length && !/[ \t`]/.test(text[cursor])) {
+                    cursor++;
+                }
+
+                decoded = text.slice(start, cursor);
+            }
+
+            if (cursor === start) continue;
+
+            const raw = text.slice(start, cursor);
+
+            const type = /^(true|false)$/i.test(raw)
+                ? "boolean"
+                : /^-?\d+(?:\.\d+)?$/.test(raw)
+                    ? "number"
+                    : "string";
+
+            tokens.push(token(type, raw));
+
+            if (!Object.hasOwn(args, key)) args[key] = decoded;
+        }
+
+        return { tokens, args };
+    }
+
+    function tokenizeEmbedded(text, language, prism) {
+        if (!text.length) return [];
+
+        if (language === "git") return tokenizeGit(text);
+
+        if (!language || !prism?.languages ||
+            !Object.hasOwn(prism.languages, language)) {
+            return [text];
+        }
+
+        return prism.tokenize(text, prism.languages[language]);
+    }
+
+    function splitLines(source) {
+        return Array.from(source.matchAll(/([^\r\n]*)(\r\n|\r|\n|$)/g))
+            .filter(match => match[0].length)
+            .map(match => ({ text: match[1], eol: match[2] }));
+    }
+
+    // Mirror the execution parser's structural fence and marker rules.
+    // This scanner is tolerant: it does not validate execution arguments.
+    function structuralText(text) {
+        let value = text.trim();
+
+        if (value.startsWith("\\")) {
+            const candidate = value.slice(1);
+
+            if (candidate.startsWith(INVOCATION_PREFIX) ||
+                candidate.startsWith("@agent-") ||
+                candidate.startsWith("```")) {
+                value = candidate;
+            }
+        }
+
+        if (value.endsWith("\\")) {
+            value = value.slice(0, -1).trimEnd();
+        }
+
+        return value;
+    }
+
+    function openingFence(text) {
+        const match = structuralText(text).match(/^(`{3,})([^`]*)$/);
+
+        return match ? {
+            length: match[1].length,
+            label: match[2].trim()
+        } : null;
+    }
+
+    function closingFence(text, length) {
+        const value = structuralText(text);
+
+        return /^`+$/.test(value) && value.length >= length;
+    }
+
+    function detectTransport(lines) {
+        let fence = null;
+        let start = -1;
+
+        for (let i = 0; i < lines.length; i++) {
+            const text = lines[i].text;
+
+            if (fence) {
+                if (closingFence(text, fence.length)) fence = null;
+                continue;
+            }
+
+            const structural = structuralText(text);
+
+            if (structural === START_MARKER && start < 0) {
+                start = i;
+                continue;
+            }
+
+            if (structural === END_MARKER && start >= 0) {
+                if (lines.slice(start, i + 1).every(line => line.text.endsWith("\\"))) {
+                    return { start, end: i };
+                }
+
+                return null;
+            }
+
+            fence = openingFence(text);
+        }
+
+        return null;
+    }
+
+    function decodeLine(line, escaped) {
+        if (escaped) {
+            return {
+                text: line.text.slice(0, -1),
+                suffix: "\\",
+                eol: line.eol
+            };
+        }
+
+        return { text: line.text, suffix: "", eol: line.eol };
+    }
+
+    function tokenizeHeader(text, prism) {
+        const leading = text.match(/^[ \t]*/)[0];
+        let cursor = leading.length;
+
+        if (text[cursor] === "\\" &&
+            text.startsWith(INVOCATION_PREFIX, cursor + 1)) {
+            cursor++;
+        }
+
+        if (!text.startsWith(INVOCATION_PREFIX, cursor)) return null;
+
+        const nameStart = cursor + INVOCATION_PREFIX.length;
+        const name = text.slice(nameStart).match(/^[A-Za-z][\w-]*/)?.[0] ?? "";
+        const type = name.toLowerCase();
+        const prefix = text.slice(0, cursor);
+        const invocation = text.slice(cursor, nameStart + name.length);
+        const remainder = text.slice(nameStart + name.length);
+
+        const tokens = [
+            prefix,
+            token(type === "section" ? "agent-directive" : "agent-tool", invocation)
+        ];
+
+        if (type === "git" || type === "exec") {
+            tokens.push(...tokenizeEmbedded(
+                remainder, languageForTool(type), prism
+            ));
+
+            return { type, args: {}, tokens };
+        }
+
+        if (type === "echo") {
+            tokens.push(remainder);
+
+            return { type, args: {}, tokens };
+        }
+
+        const parsed = tokenizeArguments(remainder);
+
+        tokens.push(...parsed.tokens);
+
+        return { type, args: parsed.args, tokens };
+    }
+
+    // Reinsert transport backslashes into a token tree after tokenizing
+    // the decoded payload as a complete multiline source document.
+    function restoreTransport(tokens, offsets) {
+        if (!offsets.length) return tokens;
+
+        let position = 0;
+        let nextOffset = 0;
+
+        function walk(value) {
+            if (Array.isArray(value)) {
+                return value.map(walk);
+            }
+
+            if (typeof value === "string") {
+                const end = position + value.length;
+                const result = [];
+                let cursor = 0;
+
+                while (nextOffset < offsets.length && offsets[nextOffset] <= end) {
+                    const index = offsets[nextOffset++] - position;
+
+                    result.push(value.slice(cursor, index));
+                    result.push(token("agent-transport", "\\"));
+
+                    cursor = index;
+                }
+
+                result.push(value.slice(cursor));
+                position = end;
+
+                return result.length === 1 ? result[0] : result;
+            }
+
+            return {
+                type: value.type,
+                alias: value.alias,
+                content: walk(value.content)
+            };
+        }
+
+        const result = walk(tokens);
+
+        while (nextOffset < offsets.length && offsets[nextOffset] === position) {
+            result.push(token("agent-transport", "\\"));
+            nextOffset++;
+        }
+
+        if (nextOffset !== offsets.length) {
+            throw new Error("Unable to restore highlighted transport text.");
+        }
+
+        return result;
+    }
+
+    function tokenizePayload(lines, language, prism) {
+        const offsets = [];
+        const parts = [];
+        let length = 0;
+
+        for (const line of lines) {
+            parts.push(line.text);
+            length += line.text.length;
+
+            if (line.suffix) offsets.push(length);
+
+            parts.push(line.eol);
+            length += line.eol.length;
+        }
+
+        const decoded = parts.join("");
+        const tokens = tokenizeEmbedded(decoded, language, prism);
+
+        return restoreTransport(tokens, offsets);
+    }
+
+    function tokenizeAgent(source, prism) {
+        const lines = splitLines(source);
+        const transport = detectTransport(lines);
+        const output = [];
+
+        let active = false;
+        let finished = false;
+        let pending = null;
+        let fence = null;
+        let payload = [];
+
+        function emit(tokens, line) {
+            output.push(...tokens);
+
+            if (line.suffix) {
+                output.push(token("agent-transport", line.suffix));
+            }
+
+            output.push(line.eol);
+        }
+
+        function flushPayload() {
+            output.push(...tokenizePayload(payload, fence.language, prism));
+            payload = [];
+        }
+
+        for (let i = 0; i < lines.length; i++) {
+            const escaped = transport && i >= transport.start && i <= transport.end;
+            const line = decodeLine(lines[i], escaped);
+            const structural = structuralText(line.text);
+
+            if (fence) {
+                if (closingFence(line.text, fence.length)) {
+                    flushPayload();
+
+                    emit([token("agent-fence", line.text)], line);
+
+                    fence = null;
+
+                    if (pending && --pending.remaining === 0) {
+                        pending = null;
+                    }
+                } else {
+                    payload.push(line);
+                }
+
+                continue;
+            }
+
+            if (structural === START_MARKER || structural === END_MARKER) {
+                if (structural === START_MARKER && !finished) active = true;
+
+                if (structural === END_MARKER) {
+                    active = false;
+                    finished = true;
+                }
+
+                pending = null;
+
+                emit([token("agent-boundary", line.text)], line);
+                continue;
+            }
+
+            const opening = openingFence(line.text);
+
+            if (opening) {
+                const tool = active ? pending : null;
+
+                fence = {
+                    length: opening.length,
+                    language: languageForTool(tool?.type, tool?.args, opening.label)
+                };
+
+                emit([token("agent-fence", line.text)], line);
+                continue;
+            }
+
+            const header = active ? tokenizeHeader(line.text, prism) : null;
+
+            if (header) {
+                const { type, args, tokens } = header;
+
+                let remaining = 0;
+
+                if (type === "replace" ||
+                    (type === "overwrite-lines" && args.expectedRange === "true")) {
+                    remaining = 2;
+                } else if (FILE_TOOLS.has(type) || type === "patch" || type === "pwsh") {
+                    remaining = 1;
+                }
+
+                pending = remaining ? { type, args, remaining } : null;
+
+                emit(tokens, line);
+                continue;
+            }
+
+            if (line.text.trim()) pending = null;
+
+            emit([line.text], line);
+        }
+
+        // An unclosed fence is normal while editing. Highlight everything
+        // currently inside it without treating its content as invocations.
+        if (fence) flushPayload();
+
+        return output;
+    }
+
+    const api = {
+        languageForLabel,
+        languageForPath,
+        languageForTool,
+        tokenizeGit,
+        tokenizeArguments,
+        tokenizeAgent
+    };
+
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = api;
+    } else {
+        window.AgentHighlight = api;
+    }
+})();

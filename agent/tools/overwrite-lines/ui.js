@@ -91,6 +91,9 @@ window.AgentToolUI["overwrite-lines"] = {
             textarea
         );
 
+        window.LineEditor.attach(expectedArea, { source: module.expectedContent ?? "", pathInput });
+        window.LineEditor.attach(textarea, { source: module.value ?? "", pathInput });
+
         element.append(header, content);
 
         const toggle = () => {
@@ -118,8 +121,8 @@ window.AgentToolUI["overwrite-lines"] = {
                     ...(startsWithInput.value !== "" ? { startsWith: startsWithInput.value } : {}),
                     ...(rangeInput.checked ? { expectedRange: true } : {})
                 },
-                expectedContent: rangeInput.checked ? expectedArea.value : undefined,
-                value: textarea.value
+                expectedContent: rangeInput.checked ? window.LineEditor.getValue(expectedArea) : undefined,
+                value: window.LineEditor.getValue(textarea)
             })
         };
     }

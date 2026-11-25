@@ -56,6 +56,8 @@ window.AgentToolUI.patch = {
             label("Unified diff"), textarea
         );
 
+        window.LineEditor.attach(textarea, { source: module.value ?? "", language: "diff" });
+
         element.append(header, content);
 
         const toggle = () => {
@@ -80,7 +82,7 @@ window.AgentToolUI.patch = {
                     ...(hashInput.value !== "" ? { expectedHash: hashInput.value } : {}),
                     dryRun: dryRunInput.checked
                 },
-                value: textarea.value,
+                value: window.LineEditor.getValue(textarea),
                 validCodeBlock: module.validCodeBlock
             })
         };

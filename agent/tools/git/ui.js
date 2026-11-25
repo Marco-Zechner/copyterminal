@@ -30,7 +30,7 @@ window.AgentToolUI.git = {
         updateHeader();
 
         content.append(textarea);
-        window.LineEditor.attach(textarea);
+        window.LineEditor.attach(textarea, { source: module.value ?? "", language: "git" });
         element.append(header, content);
 
         const toggle = () => {
@@ -48,7 +48,7 @@ window.AgentToolUI.git = {
 
         return {
             element,
-            getModule: () => ({ type: "git", value: textarea.value })
+            getModule: () => ({ type: "git", value: window.LineEditor.getValue(textarea) })
         };
     }
 };

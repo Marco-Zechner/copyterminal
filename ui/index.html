@@ -6,6 +6,7 @@
 <title>CopyTerminal</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="workspace-layout.css">
+<link rel="stylesheet" href="syntax-highlight.css">
 </head>
 <body>
     <header class="app-header">
@@ -166,7 +167,28 @@
     </main>
 
     <script src="../agent/protocol.js"></script>
+    <script src="../node_modules/prismjs/components/prism-core.min.js" data-manual></script>
+    <script src="../node_modules/prismjs/components/prism-markup.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-css.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-clike.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-regex.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-javascript.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-typescript.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-powershell.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-diff.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-json.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-python.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-java.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-csharp.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-bash.min.js"></script>
+    <script src="../node_modules/prismjs/components/prism-sql.min.js"></script>
+    <script src="agent-highlight.js"></script>
+    <script src="syntax-highlight.js"></script>
+    <script src="editor-source.js"></script>
+    <script src="highlight-projection.js"></script>
+    <script src="editor-state.js"></script>
     <script src="line-editor.js"></script>
+    <script src="document-highlight.js"></script>
     <script src="../agent/modules/raw/ui.js"></script>
     <script src="../agent/modules/text/ui.js"></script>
     <script src="../agent/tools/ui.js"></script>

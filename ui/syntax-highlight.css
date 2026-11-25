@@ -1,0 +1,172 @@
+/* Highlighting is a visual layer, not an editable document. */
+.line-editor {
+    position: relative;
+}
+
+.line-editor-gutter {
+    position: relative;
+    z-index: 2;
+}
+
+.line-editor > textarea {
+    position: relative;
+    z-index: 1;
+}
+
+.line-editor-highlight {
+    position: absolute;
+    inset: 0 0 0 var(--line-editor-gutter-width, 38px);
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    z-index: 0;
+}
+
+.line-editor-highlight[hidden] {
+    display: none;
+}
+
+/* Keep text metrics identical between the native editor and its mirror. */
+.line-editor-highlight-content,
+.line-editor.syntax-ready > textarea {
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 14px;
+    font-weight: 400;
+    font-style: normal;
+    line-height: 21px;
+    letter-spacing: normal;
+    word-spacing: normal;
+    font-kerning: none;
+    font-variant-ligatures: none;
+    tab-size: 4;
+    text-indent: 0;
+    text-transform: none;
+}
+
+.line-editor-highlight-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    min-width: 100%;
+    width: max-content;
+    margin: 0;
+    padding: 12px 32px 12px 12px;
+    border: 0;
+    box-sizing: border-box;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    color: #d8dee9;
+    background: transparent;
+    will-change: transform;
+}
+
+.line-editor.syntax-ready > textarea {
+    background: transparent;
+    color: transparent;
+    caret-color: #d8dee9;
+    -webkit-text-fill-color: transparent;
+}
+
+.line-editor.syntax-ready > textarea::selection {
+    color: transparent;
+    background: rgba(101, 125, 168, 0.45);
+}
+
+/* Tokens must not change font metrics or text positioning. */
+.syntax-token {
+    font-weight: inherit;
+    font-style: inherit;
+    text-decoration: none;
+}
+
+.syntax-comment,
+.syntax-prolog,
+.syntax-doctype,
+.syntax-cdata {
+    color: #8b98aa;
+}
+
+.syntax-keyword,
+.syntax-atrule,
+.syntax-important {
+    color: #c9a0ef;
+}
+
+.syntax-string,
+.syntax-char,
+.syntax-attr-value,
+.syntax-regex {
+    color: #a3d39c;
+}
+
+.syntax-number,
+.syntax-boolean,
+.syntax-constant,
+.syntax-symbol {
+    color: #e3ad83;
+}
+
+.syntax-variable,
+.syntax-property,
+.syntax-attr-name,
+.syntax-parameter {
+    color: #91c1f2;
+}
+
+.syntax-function,
+.syntax-function-name,
+.syntax-method {
+    color: #e8d28f;
+}
+
+.syntax-class-name,
+.syntax-builtin,
+.syntax-namespace {
+    color: #81d3cb;
+}
+
+.syntax-operator,
+.syntax-punctuation {
+    color: #c0cad9;
+}
+
+.syntax-tag,
+.syntax-selector {
+    color: #e7a2b0;
+}
+
+.syntax-inserted,
+.syntax-inserted-sign {
+    color: #8ed6a4;
+    background-color: rgba(50, 130, 76, 0.15);
+}
+
+.syntax-deleted,
+.syntax-deleted-sign {
+    color: #efa0a0;
+    background-color: rgba(180, 65, 65, 0.15);
+}
+
+.syntax-coord {
+    color: #9caaff;
+}
+
+.syntax-agent-boundary,
+.syntax-agent-directive {
+    color: #c9a0ef;
+}
+
+.syntax-agent-tool {
+    color: #91c1f2;
+}
+
+.syntax-agent-argument {
+    color: #e8d28f;
+}
+
+.syntax-agent-fence,
+.syntax-agent-transport {
+    color: #8b98aa;
+}

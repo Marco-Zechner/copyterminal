@@ -11,7 +11,8 @@ const { attachPowerShellStreams } = require("../shell/powershell");
 
 const fence = "```";
 const body = ["A description.", "", "@agent-start", '~~:section title="Files"', "", '~~:write path="fixture.txt" overwrite=false', fence + "text", "First line", "Second line", "Third line", "Fourth line", fence, "", "", '~~:tree path="." all=true', "", "~~:echo hello", "@agent-end", "", "A footer."].join("\n");
-const combine = parts => parts.prefix + parts.raw + parts.suffix;
+const { projectSources } = require("../ui/highlight-projection");
+const combine = parts => projectSources(parts).source;
 
 test("parser preserves markers, text, whitespace and literal payloads", () => {
     for (const eol of ["\n", "\r\n"]) {
@@ -53,6 +54,40 @@ test("editing one rendered tool changes only its source span", () => {
     assert.equal(agent.parse(combine(nested)).modules.find(m => m.type === "write").value, fence);
 });
 
+test("rendered edits preserve editor boundaries with automatic separators", () => {
+    const parts = {
+        prefix: "@agent-start",
+        raw: "~~:echo hello\n~~:echo world",
+        suffix: "@agent-end"
+    };
+
+    const source = combine(parts);
+
+    assert.equal(source, "@agent-start\n~~:echo hello\n~~:echo world\n@agent-end");
+
+    const parsed = agent.parse(source);
+
+    assert.equal(parsed.ok, true);
+
+    const echoes = parsed.modules.filter(module => module.type === "echo");
+
+    assert.equal(echoes.length, 2);
+
+    const changed = applyChanges(parts, [
+        { original: echoes[0], updated: { ...echoes[0], value: "hello edited" } },
+        { original: echoes[1], updated: { ...echoes[1], value: "world edited" } }
+    ]);
+
+    assert.deepEqual(changed, {
+        prefix: "@agent-start",
+        raw: "~~:echo hello edited\n~~:echo world edited",
+        suffix: "@agent-end"
+    });
+
+    assert.equal(agent.parse(combine(changed)).ok, true);
+    assert.deepEqual(applyChanges(parts, []), parts);
+});
+
 function createDom() {
     class Element {
         constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.dataset = {}; this.listeners = {}; this.value = ""; this.checked = false; }
@@ -63,7 +98,46 @@ function createDom() {
     }
     const elements = new Map();
     const document = { createElement: tag => new Element(tag), createTextNode: value => value, getElementById: id => { if (!elements.has(id)) elements.set(id, new Element("div")); return elements.get(id); } };
-    const context = vm.createContext({ document, console, LineEditor: { attach() {} } });
+    const { createState } = require("../ui/editor-state");
+    const editorStates = new WeakMap();
+
+    Element.prototype.querySelectorAll = function (selector) {
+        const result = [];
+
+        function visit(element) {
+            if (!element || typeof element !== "object") return;
+            if (selector === "textarea" && element.tagName === "TEXTAREA") result.push(element);
+            for (const child of element.children || []) visit(child);
+        }
+
+        for (const child of this.children) visit(child);
+
+        return result;
+    };
+
+    const LineEditor = {
+        attach(textarea, options = {}) {
+            textarea.editorOptions = options;
+
+            if (Object.hasOwn(options, "source")) {
+                const state = createState(options.source);
+
+                textarea.value = state.getView();
+                editorStates.set(textarea, state);
+            }
+        },
+        getValue(textarea) {
+            const state = editorStates.get(textarea);
+
+            return state ? state.accept(textarea.value) : textarea.value;
+        },
+        detach(textarea) {
+            textarea.detached = true;
+            editorStates.delete(textarea);
+        }
+    };
+
+    const context = vm.createContext({ document, console, LineEditor });
     context.window = context;
     const load = relative => vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", relative), "utf8"), context);
     load("agent/protocol.js");
@@ -76,6 +150,144 @@ function findElement(element, predicate) {
     }
     return null;
 }
+
+test("rendered payload editors use exact sources and appropriate highlighting options", () => {
+    const { context, document, load } = createDom();
+
+    load("agent/modules/text/ui.js");
+    load("agent/modules/raw/ui.js");
+    load("agent/tools/ui.js");
+
+    for (const name of ["write", "replace", "overwrite-lines", "patch", "pwsh", "git", "echo"]) {
+        load(`agent/tools/${name}/ui.js`);
+    }
+
+    const source = "first\r\nold\rthird\n";
+    const expected = "first\r\nnew\rthird\n";
+
+    const cases = [
+        {
+            type: "write",
+            args: { path: "file.js" },
+            value: source,
+            validCodeBlock: true,
+            fields: ["value"],
+            fileLanguage: true
+        },
+        {
+            type: "replace",
+            args: { path: "file.py" },
+            oldContent: source,
+            newContent: source,
+            fields: ["oldContent", "newContent"],
+            fileLanguage: true
+        },
+        {
+            type: "overwrite-lines",
+            args: { path: "file.json", expectedRange: true, start: "0", endExclude: "4" },
+            expectedContent: source,
+            value: source,
+            fields: ["expectedContent", "value"],
+            fileLanguage: true
+        },
+        {
+            type: "patch",
+            args: { path: "file.txt" },
+            value: source,
+            validCodeBlock: true,
+            fields: ["value"],
+            language: "diff"
+        },
+        {
+            type: "pwsh",
+            args: {},
+            value: source,
+            fields: ["value"],
+            language: "powershell"
+        },
+        {
+            type: "git",
+            args: {},
+            value: "status --short",
+            fields: ["value"],
+            language: "git"
+        },
+        {
+            type: "echo",
+            args: {},
+            value: "hello",
+            fields: ["value"]
+        }
+    ];
+
+    for (const item of cases) {
+        const renderer = context.AgentToolUI[item.type].render(item);
+        const editors = renderer.element.querySelectorAll("textarea");
+
+        assert.equal(editors.length, item.fields.length, item.type);
+
+        for (let i = 0; i < editors.length; i++) {
+            const editor = editors[i];
+            const field = item.fields[i];
+
+            assert.equal(editor.editorOptions.source, item[field], item.type);
+            assert.equal(renderer.getModule()[field], item[field], item.type);
+
+            if (item.fileLanguage) {
+                assert.equal(editor.editorOptions.pathInput.value, item.args.path);
+            } else {
+                assert.equal(editor.editorOptions.language, item.language);
+            }
+
+            if (item[field] === source) {
+                editor.value = "first\nnew\nthird\n";
+                assert.equal(renderer.getModule()[field], expected, item.type);
+            }
+        }
+    }
+
+    const text = context.AgentModuleUI.text.render(source);
+    const editor = text.element.querySelectorAll("textarea")[0];
+
+    assert.equal(text.getValue(), source);
+    editor.value = "first\nnew\nthird\n";
+    assert.equal(text.getValue(), expected);
+});
+
+test("replacing or clearing rendered modules disposes their previous editors", () => {
+    const { context, document, load } = createDom();
+
+    load("agent/modules/text/ui.js");
+    load("agent/modules/raw/ui.js");
+    load("agent/tools/ui.js");
+    load("agent/tools/echo/ui.js");
+    load("agent/ui.js");
+
+    const container = document.getElementById("agentInputArea");
+
+    const input = ["@agent-start", "~~:echo hello", "@agent-end"].join("\n");
+    const parsed = agent.parse(input);
+
+    assert.equal(parsed.ok, true);
+
+    context.AgentUI.loadModules(parsed.modules);
+    const firstEditors = container.querySelectorAll("textarea");
+
+    assert.ok(firstEditors.length > 0);
+    assert.ok(firstEditors.every(editor => !editor.detached));
+
+    context.AgentUI.loadModules(parsed.modules);
+    assert.ok(firstEditors.every(editor => editor.detached));
+
+    const nextEditors = container.querySelectorAll("textarea");
+
+    assert.ok(nextEditors.length > 0);
+    assert.ok(nextEditors.every(editor => !editor.detached));
+
+    context.AgentUI.clear();
+    assert.ok(nextEditors.every(editor => editor.detached));
+    assert.equal(container.querySelectorAll("textarea").length, 0);
+});
 
 test("actual rendered forms do not normalize source unless edited", () => {
     const { context, document, load } = createDom();

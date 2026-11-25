@@ -52,6 +52,8 @@ window.AgentToolUI.write = {
         textarea.spellcheck = false;
 
         content.append(pathLabel, pathInput, overwriteLabel, hashLabel, hashInput, textLabel, textarea);
+        window.LineEditor.attach(textarea, { source: module.value ?? "", pathInput });
+
         element.append(header, content);
 
         const toggle = () => {
@@ -76,7 +78,7 @@ window.AgentToolUI.write = {
                     overwrite: overwriteInput.checked,
                     ...(hashInput.value !== "" ? { expectedHash: hashInput.value } : {})
                 },
-                value: textarea.value,
+                value: window.LineEditor.getValue(textarea),
                 validCodeBlock: module.validCodeBlock
             })
         };

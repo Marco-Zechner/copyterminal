@@ -31,7 +31,7 @@ window.AgentModuleUI.text = {
         textarea.addEventListener("input", updateHeader);
 
         content.append(textarea);
-        window.LineEditor.attach(textarea);
+        window.LineEditor.attach(textarea, { source: value });
         element.append(header, content);
 
         const toggle = () => {
@@ -49,7 +49,7 @@ window.AgentModuleUI.text = {
 
         return {
             element,
-            getValue: () => textarea.value
+            getValue: () => window.LineEditor.getValue(textarea)
         };
     }
 };

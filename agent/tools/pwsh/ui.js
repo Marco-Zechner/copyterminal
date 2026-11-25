@@ -20,6 +20,9 @@ window.AgentToolUI.pwsh = {
         textarea.placeholder = "PowerShell script...";
 
         content.append(textarea);
+        textarea.spellcheck = false;
+        window.LineEditor.attach(textarea, { source: module.value ?? "", language: "powershell" });
+
         element.append(header, content);
 
         const toggle = () => {
@@ -37,7 +40,7 @@ window.AgentToolUI.pwsh = {
 
         return {
             element,
-            getModule: () => ({ type: "pwsh", value: textarea.value })
+            getModule: () => ({ type: "pwsh", value: window.LineEditor.getValue(textarea) })
         };
     }
 };

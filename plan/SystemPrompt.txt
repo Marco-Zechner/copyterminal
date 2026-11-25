@@ -14,6 +14,7 @@ All invocations use ~~:. Copyable batches need outer fences longer than inner fe
 Arguments: key=value, strings validated by tools. Quote spaces; escape matching quotes/backslashes inside quotes with backslash. Prefer forward-slash paths. Unknown invocations or malformed/duplicate arguments fail parsing. Use canonical syntax, not transport escapes. Supports CRLF/LF/CR, structural whitespace, inline backticks and consistent escaped-line transport.
 
 Payload fences: 3+ backticks, closing length >= opening. Use longer fences around shorter ones. One final physical newline is removed per payload. Calls run independently and sequentially; no shared process state, transactions or rollback.
+Input joins nonempty prefix/raw/suffix regions with LF if neither side has a boundary newline. Stored editor text is unchanged.
 
 ## 2. Tools
 - echo: raw inline text.

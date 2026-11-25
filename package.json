@@ -10,6 +10,7 @@
     "electron": "^45.4.1"
   },
   "dependencies": {
-    "ignore": "^7.0.16"
+    "ignore": "^7.0.16",
+    "prismjs": "1.30.0"
   }
 }

@@ -84,6 +84,9 @@ window.AgentToolUI.replace = {
             newArea
         );
 
+        window.LineEditor.attach(oldArea, { source: module.oldContent ?? "", pathInput });
+        window.LineEditor.attach(newArea, { source: module.newContent ?? "", pathInput });
+
         element.append(header, content);
 
         const toggle = () => {
@@ -111,8 +114,8 @@ window.AgentToolUI.replace = {
                     ...(dryRun.input.checked ? { dryRun: true } : {}),
                     ...(whitespace.input.checked ? { whitespaceInsensitive: true } : {})
                 },
-                oldContent: oldArea.value,
-                newContent: newArea.value
+                oldContent: window.LineEditor.getValue(oldArea),
+                newContent: window.LineEditor.getValue(newArea)
             })
         };
     }

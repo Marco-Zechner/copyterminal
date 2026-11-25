@@ -1,0 +1,142 @@
+(() => {
+    const LIMITS = Object.freeze({
+        maxChars: 200000,
+        maxLines: 5000,
+        maxLineLength: 10000,
+        maxNodes: 50000,
+        maxDepth: 64,
+        debounceMs: 100
+    });
+
+    function withinLimits(text) {
+        if (typeof text !== "string" || text.length > LIMITS.maxChars) {
+            return false;
+        }
+
+        let lines = 1;
+        let lineLength = 0;
+
+        for (let i = 0; i < text.length; i++) {
+            const char = text[i];
+
+            if (char === "\r" || char === "\n") {
+                if (char === "\r" && text[i + 1] === "\n") i++;
+
+                lines++;
+                lineLength = 0;
+
+                if (lines > LIMITS.maxLines) return false;
+            } else {
+                lineLength++;
+
+                if (lineLength > LIMITS.maxLineLength) return false;
+            }
+        }
+
+        return true;
+    }
+
+    function tokenize(text, language, prism) {
+        if (!language || !withinLimits(text)) return null;
+
+        if (language === "agent" || language === "git") {
+            const highlighter = typeof module !== "undefined" && module.exports
+                ? require("./agent-highlight")
+                : window.AgentHighlight;
+
+            if (!highlighter) return null;
+
+            return language === "agent"
+                ? highlighter.tokenizeAgent(text, prism)
+                : highlighter.tokenizeGit(text);
+        }
+
+        const languages = prism?.languages;
+
+        if (!languages || !Object.hasOwn(languages, language)) return null;
+
+        const grammar = languages[language];
+
+        if (!grammar || typeof grammar !== "object") return null;
+
+        return prism.tokenize(text, grammar);
+    }
+
+    function renderTokens(tokens, document, expectedText) {
+        const fragment = document.createDocumentFragment();
+        let nodeCount = 0;
+
+        function append(parent, value, depth) {
+            if (depth > LIMITS.maxDepth) {
+                throw new Error("Highlight token nesting limit exceeded.");
+            }
+
+            if (Array.isArray(value)) {
+                for (const item of value) append(parent, item, depth + 1);
+                return;
+            }
+
+            if (++nodeCount > LIMITS.maxNodes) {
+                throw new Error("Highlight node limit exceeded.");
+            }
+
+            if (typeof value === "string") {
+                parent.append(document.createTextNode(value));
+                return;
+            }
+
+            if (!value || typeof value.type !== "string") {
+                throw new Error("Invalid highlight token.");
+            }
+
+            const span = document.createElement("span");
+            const aliases = Array.isArray(value.alias) ? value.alias : [value.alias];
+
+            span.className = [
+                "syntax-token",
+                ...[value.type, ...aliases]
+                    .filter(name => typeof name === "string" && /^[a-zA-Z0-9_-]+$/.test(name))
+                    .map(name => `syntax-${name}`)
+            ].join(" ");
+
+            append(span, value.content, depth + 1);
+            parent.append(span);
+        }
+
+        append(fragment, tokens, 0);
+
+        // Highlighting is accepted only if it reproduces every source
+        // character. DOM nodes are constructed as text, never as HTML.
+        if (fragment.textContent !== expectedText) {
+            throw new Error("Highlighted text does not match editor text.");
+        }
+
+        return fragment;
+    }
+
+    function render(text, language, prism, document, onTokens) {
+        try {
+            const tokens = tokenize(text, language, prism);
+
+            if (tokens === null) return null;
+
+            const fragment = renderTokens(tokens, document, text);
+
+            onTokens?.(tokens);
+
+            return fragment;
+        } catch {
+            // Unsupported, malformed or overly expensive token trees
+            // must never disable the ordinary editor.
+            return null;
+        }
+    }
+
+    const api = { LIMITS, withinLimits, tokenize, renderTokens, render };
+
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = api;
+    } else {
+        window.SyntaxHighlight = api;
+    }
+})();

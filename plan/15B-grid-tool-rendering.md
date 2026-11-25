@@ -69,6 +69,15 @@ Display the selected module's editable form at the bottom of the input panel.
 - Preserve boundary markers, formatting and literal payloads.
 - Preserve edits when returning to Raw or Tools view.
 - Preserve existing prefix and suffix behavior.
+- Preserve expanded and collapsed tool states when preparing and starting execution.
+- Preserve rendered editor scroll positions, selections and focus where practical.
+- Avoid rebuilding unchanged rendered modules merely to prepare execution.
+- Keep module identity and editing baselines synchronized after execution preparation.
+- Extend semantic highlighting to rendered tool headers, directives, arguments, paths and boundary markers.
+- Distinguish unknown content from executable modules.
+- Reuse the existing shared payload highlighting and color palette.
+- Evaluate contrast and color consistency across Raw, Tools and Grid views.
+- Add regression coverage for running with multiple expanded tool editors.
 - History loading must work with Grid mode.
 - Execution must be identical in all rendering modes.
 

@@ -3,6 +3,10 @@
         ? require("../agent/protocol")
         : window.AgentProtocol;
 
+    const { projectSources } = typeof module !== "undefined" && module.exports
+        ? require("./highlight-projection")
+        : window.HighlightProjection;
+
     function formatArgValue(value) {
         const text = String(value);
 
@@ -104,15 +108,13 @@
 
     function applyChanges(originalParts, changes) {
         const parts = { ...originalParts };
-        const source = [parts.prefix, parts.raw, parts.suffix].join("");
-        const keys = ["prefix", "raw", "suffix"];
-        let offset = 0;
+        const { source, regions } = projectSources(parts);
 
-        const ranges = keys.map(key => {
-            const start = offset;
-            offset += parts[key].length;
-            return { key, start, end: offset };
-        });
+        const ranges = Object.entries(regions).map(([key, region]) => ({
+            key,
+            start: region.sourceStart,
+            end: region.sourceEnd
+        }));
 
         const edits = changes.map(({ original, updated }) => {
             let start = original.sourceStart, end = original.sourceEnd;
@@ -139,6 +141,8 @@
             return { start, end, value };
         }).sort((a, b) => b.start - a.start);
 
+        let expectedSource = source;
+
         for (const { start, end, value } of edits) {
             const candidates = ranges.filter(range => start >= range.start && end <= range.end);
             const range = candidates.find(range => range.key === "raw") ||
@@ -150,6 +154,15 @@
 
             parts[range.key] = parts[range.key].slice(0, start - range.start) +
                 value + parts[range.key].slice(end - range.start);
+
+            expectedSource = expectedSource.slice(0, start) +
+                value + expectedSource.slice(end);
+        }
+
+        // A rendered edit must never accidentally create or remove a
+        // virtual separator and thereby change other source characters.
+        if (projectSources(parts).source !== expectedSource) {
+            throw new Error("This edit changes an input region boundary. Make that change in Raw view instead.");
         }
 
         return parts;

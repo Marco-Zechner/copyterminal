@@ -20,7 +20,7 @@ window.AgentToolUI.echo = {
         });
 
         content.append(textarea);
-        window.LineEditor.attach(textarea);
+        window.LineEditor.attach(textarea, { source: module.value ?? "" });
         element.append(header, content);
 
         header.setAttribute("role", "button");
@@ -43,7 +43,7 @@ window.AgentToolUI.echo = {
 
         return {
             element,
-            getModule: () => ({ type: "echo", value: textarea.value })
+            getModule: () => ({ type: "echo", value: window.LineEditor.getValue(textarea) })
         };
     }
 };

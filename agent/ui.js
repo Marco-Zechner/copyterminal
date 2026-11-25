@@ -2,7 +2,14 @@
     const container = document.getElementById("agentInputArea");
     let modules = [];
 
+    function disposeEditors() {
+        for (const textarea of container.querySelectorAll("textarea")) {
+            window.LineEditor.detach(textarea);
+        }
+    }
+
     function showEmpty() {
+        disposeEditors();
         const empty = document.createElement("div");
         empty.className = "agent-empty";
         empty.textContent = "Paste text containing @agent-start and @agent-end.";
@@ -40,6 +47,7 @@
             elements.push(rendered.element);
         }
 
+        disposeEditors();
         container.replaceChildren(...elements);
         modules = nextModules;
     }
@@ -53,9 +61,13 @@
             textarea.spellcheck = false;
             textarea.value = parsed.cleanedInput ?? rawInput;
             textarea.placeholder = "Invalid Agent input.";
+            disposeEditors();
             container.replaceChildren(textarea);
-            window.LineEditor.attach(textarea);
-            modules = [{ type: "unknown", getModule: () => ({ type: "unknown", value: textarea.value }) }];
+            window.LineEditor.attach(textarea, {
+                source: parsed.cleanedInput ?? rawInput,
+                language: "agent"
+            });
+            modules = [{ type: "unknown", getModule: () => ({ type: "unknown", value: window.LineEditor.getValue(textarea) }) }];
             return parsed;
         }
 
