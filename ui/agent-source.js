@@ -94,7 +94,9 @@
                 getCodeFence(module.value, "", eol)
             ].join(eol);
         } else {
-            payload = getCodeFence(module.value, module.type === "pwsh" ? "powershell" : "", eol);
+            const language = module.type === "pwsh" ? "powershell" : module.type === "patch" ? "diff" : "";
+
+            payload = getCodeFence(module.value, language, eol);
         }
 
         return header + eol + encode(payload);

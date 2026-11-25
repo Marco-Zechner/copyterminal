@@ -2,7 +2,7 @@ const { INVOCATION_PREFIX, START_MARKER, END_MARKER } = require("./protocol");
 const { normalizeSectionConfig } = require("./section-config");
 
 const RAW_COMMANDS = new Set(["echo", "git"]);
-const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "pwsh"]);
+const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "patch", "pwsh"]);
 
 function syntaxError(message, index) {
     throw { agentParseError: true, message, index };
@@ -411,7 +411,9 @@ function parseBody(source, lines, first, end, transportEscaped, toolNames) {
             } else {
                 module.value = block.value;
 
-                if (module.type === "write") module.validCodeBlock = true;
+                if (module.type === "write" || module.type === "patch") {
+                    module.validCodeBlock = true;
+                }
             }
         }
 

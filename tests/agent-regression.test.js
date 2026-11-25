@@ -161,7 +161,7 @@ function createFileToolDom() {
     dom.load("agent/modules/raw/ui.js");
     dom.load("agent/tools/ui.js");
 
-    for (const name of ["read", "write", "delete", "replace", "overwrite-lines"]) {
+    for (const name of ["read", "write", "delete", "replace", "overwrite-lines", "patch"]) {
         dom.load(`agent/tools/${name}/ui.js`);
     }
 
@@ -206,7 +206,8 @@ test("all modification forms preserve and update expectedHash arguments", () => 
         [`~~:write path="file.txt" overwrite=true expectedHash=${originalHash}`, fence, "content", fence],
         [`~~:delete path="file.txt" expectedHash=${originalHash}`],
         [`~~:replace path="file.txt" expectedHash=${originalHash}`, fence, "old", fence, fence, "new", fence],
-        [`~~:overwrite-lines path="file.txt" start=0 endExclude=1 expectedHash=${originalHash}`, fence, "new", fence]
+        [`~~:overwrite-lines path="file.txt" start=0 endExclude=1 expectedHash=${originalHash}`, fence, "new", fence],
+        [`~~:patch path="file.txt" expectedHash=${originalHash}`, fence + "diff", "@@ -1 +1 @@", "-old", "+new", fence]
     ];
 
     for (const eol of ["\n", "\r\n"]) {
@@ -300,6 +301,92 @@ test("replace count, expected and matching options round-trip through the render
         assert.equal(module.args.whitespaceInsensitive, "true");
         assert.equal(module.oldContent, "old");
         assert.equal(module.newContent, "new");
+    }
+});
+
+test("rendered patch arguments and diff payload round-trip independently", () => {
+    for (const eol of ["\n", "\r\n", "\r"]) {
+        const source = [
+            "Description before the batch.",
+            "@agent-start",
+            '~~:patch path="file.txt"',
+            fence + "diff",
+            "@@ -1 +1 @@",
+            "-old",
+            "+new",
+            fence,
+            "~~:echo untouched",
+            "@agent-end",
+            "Description after the batch."
+        ].join(eol);
+
+        const dom = createFileToolDom();
+        const loaded = loadFileToolSource(dom, source);
+
+        assert.equal(loaded.module.type, "patch");
+        assert.equal(loaded.module.validCodeBlock, true);
+        assert.equal(loaded.module.value, ["@@ -1 +1 @@", "-old", "+new"].join(eol));
+
+        assert.equal(dom.context.AgentUI.getChanges().length, 0);
+        assert.equal(applyRenderedChanges(dom, source), source);
+
+        const pathInput = findElement(loaded.element, element =>
+            element.tagName === "INPUT" && element.placeholder === "File path...");
+
+        const dryRun = findElement(loaded.element, element =>
+            element.tagName === "INPUT" && element.name === "dryRun");
+
+        const editor = findElement(loaded.element, element =>
+            element.tagName === "TEXTAREA");
+
+        assert.ok(pathInput);
+        assert.ok(dryRun);
+        assert.ok(editor);
+        assert.equal(dryRun.checked, false);
+
+        pathInput.value = "folder/new file.txt";
+        dryRun.checked = true;
+
+        let changed = applyRenderedChanges(dom, source);
+        let parsed = agent.parse(changed);
+
+        assert.equal(parsed.ok, true, parsed.error);
+
+        let module = parsed.modules.find(item => item.type === "patch");
+
+        assert.equal(module.args.path, "folder/new file.txt");
+        assert.equal(module.args.dryRun, "true");
+        assert.equal(module.value, loaded.module.value);
+        assert.equal(module.validCodeBlock, true);
+
+        editor.value = [
+            "@@ -1 +1,2 @@",
+            "-old",
+            "+edited",
+            "+another line"
+        ].join(eol);
+
+        changed = applyRenderedChanges(dom, source);
+        parsed = agent.parse(changed);
+
+        assert.equal(parsed.ok, true, parsed.error);
+
+        module = parsed.modules.find(item => item.type === "patch");
+
+        assert.equal(module.value, editor.value);
+        assert.equal(module.args.dryRun, "true");
+        assert.ok(changed.includes(fence + "diff"));
+        assert.ok(changed.startsWith("Description before the batch." + eol));
+        assert.ok(changed.endsWith("Description after the batch."));
+        assert.ok(changed.includes("~~:echo untouched"));
+        assert.ok(!/\r\r\n/.test(changed));
+
+        dryRun.checked = false;
+
+        parsed = agent.parse(applyRenderedChanges(dom, source));
+
+        assert.equal(parsed.ok, true, parsed.error);
+        assert.equal(parsed.modules.find(item => item.type === "patch").args.dryRun, undefined);
     }
 });
 

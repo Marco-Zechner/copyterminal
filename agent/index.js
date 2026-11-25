@@ -8,6 +8,7 @@ const tools = {
     delete: require("./tools/delete"),
     replace: require("./tools/replace"),
     "overwrite-lines": require("./tools/overwrite-lines"),
+    patch: require("./tools/patch"),
     pwsh: require("./tools/pwsh"),
     tree: require("./tools/tree"),
     git: require("./tools/git"),

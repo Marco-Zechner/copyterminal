@@ -53,6 +53,7 @@ function buildExecutionPlan(input, tools) {
 function getToolArguments(module) {
     switch (module.type) {
         case "write":
+        case "patch":
             return { ...module.args, content: module.value };
         case "replace":
             return { ...module.args, oldContent: module.oldContent, newContent: module.newContent };

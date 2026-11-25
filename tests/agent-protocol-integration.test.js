@@ -99,7 +99,7 @@ test("unsupported section arguments fail before any tools execute", () => {
     assert.match(legacy.error, /Legacy invocation/);
 });
 
-test("all ten existing tools execute through the new invocation protocol", {
+test("all eleven tools execute through the invocation protocol", {
     skip: process.platform !== "win32",
     timeout: 30000
 }, async t => {
@@ -128,6 +128,12 @@ test("all ten existing tools execute through the new invocation protocol", {
         fence,
         "last",
         fence,
+        '~~:patch path="fixture.txt"',
+        fence + "diff",
+        "@@ -3 +3 @@",
+        "-last",
+        "+patched",
+        fence,
         '~~:tree path="."',
         '~~:search path="." query="updated"',
         '~~:section title="External processes"',
@@ -146,25 +152,172 @@ test("all ten existing tools execute through the new invocation protocol", {
 
     assert.deepEqual(
         result.events.filter(event => event.event === "tool-start").map(event => event.title),
-        ["write", "read", "replace", "overwrite-lines", "tree", "search", "git", "pwsh", "echo", "delete"]
+        ["write", "read", "replace", "overwrite-lines", "patch", "tree", "search", "git", "pwsh", "echo", "delete"]
     );
 
     const endings = result.events.filter(event => event.event === "tool-end");
 
-    assert.equal(endings.length, 10);
+    assert.equal(endings.length, 11);
     assert.ok(endings.every(event => event.status === "done"));
 
-    for (const name of ["write", "read", "replace", "overwrite-lines", "tree", "search", "git", "pwsh", "echo", "delete"]) {
+    for (const name of ["write", "read", "replace", "overwrite-lines", "patch", "tree", "search", "git", "pwsh", "echo", "delete"]) {
         assert.ok(result.output.includes(INVOCATION_PREFIX + name), `Missing log entry for ${name}`);
     }
 
     assert.match(result.output, /PROTOCOL-POWERSHELL-OK/);
     assert.match(result.output, /PROTOCOL-ECHO-OK/);
-    assert.match(result.output, /Tool calls requested: 10/);
-    assert.match(result.output, /Tool calls started: 10/);
-    assert.match(result.output, /Tool calls returned: 10/);
+    assert.match(result.output, /Patch applied: 1 hunks, 1 lines added, 1 lines removed/);
+    assert.match(result.output, /Tool calls requested: 11/);
+    assert.match(result.output, /Tool calls started: 11/);
+    assert.match(result.output, /Tool calls returned: 11/);
     assert.match(result.output, /Tool execution failures \(thrown\/structured\): 0/);
 
     assert.equal(fs.existsSync(path.join(cwd, "fixture.txt")), false);
     assert.equal(fs.existsSync(path.join(cwd, ".git")), true);
+});
+
+test("patch requires a fenced payload and preserves literal diff records", () => {
+    const payload = [
+        "@@ -1 +1,3 @@",
+        "-old",
+        "+@agent-end",
+        "+~~:echo literal",
+        "+```"
+    ];
+
+    for (const eol of ["\n", "\r\n", "\r"]) {
+        const longFence = fence + "`";
+
+        const source = [
+            START_MARKER,
+            '~~:patch path="file.txt" dryRun=true',
+            longFence + "diff",
+            ...payload,
+            longFence,
+            END_MARKER
+        ].join(eol);
+
+        const result = agent.parse(source);
+
+        assert.equal(result.ok, true, result.error);
+
+        const module = result.modules.find(item => item.type === "patch");
+
+        assert.equal(module.validCodeBlock, true);
+        assert.equal(module.value, payload.join(eol));
+        assert.equal(module.args.dryRun, "true");
+        assert.equal(result.modules.filter(item => item.type === "patch").length, 1);
+        assert.equal(result.modules.filter(item => item.type === "echo").length, 0);
+    }
+
+    for (const source of [
+        wrap(['~~:patch path="file.txt"']),
+        wrap(['~~:patch path="file.txt"', fence, "@@ -1 +1 @@"]),
+        wrap(['~~:patch path="file.txt" dryRun=true dryRun=false', fence, "content", fence])
+    ]) {
+        assert.equal(agent.parse(source).ok, false, source);
+    }
+});
+
+test("patch participates in section error policies without partially modifying files", async t => {
+    const cwd = fixture(t);
+    const file = path.join(cwd, "target.txt");
+    const original = "first\nsecond\nthird\n";
+
+    fs.writeFileSync(file, original);
+
+    const result = await execute(wrap([
+        '~~:section title="Invalid patch" error=skip-section',
+        '~~:patch path="target.txt"',
+        fence + "diff",
+        "@@ -1 +1 @@",
+        "-first",
+        "+changed",
+        "@@ -3 +3 @@",
+        "-incorrect",
+        "+changed",
+        fence,
+        "~~:echo MUST_BE_SKIPPED",
+        '~~:section title="Recovery"',
+        '~~:read path="target.txt"',
+        "~~:echo RECOVERY_COMPLETE"
+    ]), cwd);
+
+    assert.equal(result.exit.code, 1);
+    assert.equal(fs.readFileSync(file, "utf8"), original);
+    assert.match(result.output, /Removal mismatch at original file line 3/);
+    assert.doesNotMatch(result.output, /MUST_BE_SKIPPED/);
+    assert.match(result.output, /RECOVERY_COMPLETE/);
+
+    assert.deepEqual(
+        result.events.filter(event => event.event === "tool-end").map(event => event.status),
+        ["failed", "skipped", "done", "done"]
+    );
+});
+
+test("patch dry runs and applications preserve structural metadata under output limits", async t => {
+    const cwd = fixture(t);
+    const file = path.join(cwd, "target.txt");
+    const original = "first\nold\nlast\n";
+
+    fs.writeFileSync(file, original);
+
+    const parsed = agent.parse(wrap([
+        '~~:section maxLineLength=1',
+        '~~:patch path="target.txt" dryRun=true',
+        fence + "diff",
+        "@@ -2 +2 @@",
+        "-old",
+        "+updated",
+        fence,
+        '~~:section maxOutputChars=0',
+        '~~:patch path="target.txt"',
+        fence + "diff",
+        "@@ -2 +2 @@",
+        "-old",
+        "+updated",
+        fence
+    ]));
+
+    assert.equal(parsed.ok, true, parsed.error);
+
+    const frames = [];
+
+    const exit = await new Promise(resolve => {
+        const started = agent.run({
+            input: parsed.modules,
+            cwd,
+            onOutput(text, metadata) {
+                frames.push({ text, ...metadata });
+            },
+            onExit: resolve
+        });
+
+        assert.equal(started.ok, true, started.error);
+    });
+
+    assert.equal(exit.code, 0);
+    assert.equal(fs.readFileSync(file, "utf8"), "first\nupdated\nlast\n");
+
+    const processed = frames.map(frame => frame.processedText ?? "").join("");
+    const raw = frames.filter(frame => frame.stream !== "diagnostic" && !frame.event)
+        .map(frame => frame.text).join("");
+
+    assert.match(processed, /Current SHA-256: [a-f0-9]{64}/);
+    assert.match(processed, /Proposed SHA-256: [a-f0-9]{64}/);
+    assert.match(processed, /Dry run: 1 hunks/);
+    assert.doesNotMatch(processed, /Patch applied:/);
+    assert.match(raw, /Patch applied: 1 hunks/);
+
+    const endings = frames.filter(frame => frame.event === "section-end");
+
+    assert.equal(endings.length, 2);
+    assert.equal(endings[0].outputStats.truncatedLines, 0);
+    assert.equal(endings[1].outputStats.emittedChars, 0);
+    assert.ok(endings[1].outputStats.omittedChars > 0);
+
+    assert.deepEqual(
+        frames.filter(frame => frame.event === "tool-end").map(frame => frame.status),
+        ["done", "done"]
+    );
 });
