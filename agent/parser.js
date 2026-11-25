@@ -1,7 +1,7 @@
 const { INVOCATION_PREFIX, START_MARKER, END_MARKER, INVALID_MARKER, findInvalidation } = require("./protocol");
 const { normalizeSectionConfig } = require("./section-config");
 
-const RAW_COMMANDS = new Set(["echo", "git"]);
+const RAW_COMMANDS = new Set(["echo", "git", "exec"]);
 const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "patch", "pwsh"]);
 
 function syntaxError(message, index, code) {
@@ -259,6 +259,16 @@ function parseHeader(line, transportEscaped, toolNames) {
 
     // Raw commands are not key/value arguments and retain literal backslashes.
     if (RAW_COMMANDS.has(type)) {
+        if (type === "exec") {
+            const command = text.slice(cursor);
+
+            if (!command.trim()) {
+                syntaxError("Exec requires a PowerShell command.", line.start + cursor);
+            }
+
+            return { type, args: {}, value: command };
+        }
+
         return { type, args: {}, value: raw };
     }
 

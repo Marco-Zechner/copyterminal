@@ -52,6 +52,22 @@
         const escaped = original.transportEscaped === true;
         const encode = text => escaped ? encodeTransport(text) : text;
 
+        if (module.type === "exec") {
+            const value = module.value ?? "";
+
+            if (/[\r\n]/.test(value)) {
+                throw new Error(`${INVOCATION_PREFIX}exec must stay on one line. Use pwsh for multiline scripts.`);
+            }
+
+            // Retain the original invocation spelling, indentation,
+            // separating whitespace and escaped transport suffix.
+            const raw = source.slice(original.sourceStart, original.sourceEnd);
+            const commandEnd = raw.length - (escaped ? 1 : 0);
+            const commandStart = commandEnd - original.value.length;
+
+            return raw.slice(0, commandStart) + value + raw.slice(commandEnd);
+        }
+
         if (module.type === "git" || module.type === "echo") {
             const value = module.value || "";
 

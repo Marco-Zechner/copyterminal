@@ -165,7 +165,7 @@ test("rendered payload editors use exact sources and appropriate highlighting op
     load("agent/modules/raw/ui.js");
     load("agent/tools/ui.js");
 
-    for (const name of ["write", "replace", "overwrite-lines", "patch", "pwsh", "git", "echo"]) {
+    for (const name of ["write", "replace", "overwrite-lines", "patch", "pwsh", "exec", "git", "echo"]) {
         load(`agent/tools/${name}/ui.js`);
     }
 
@@ -209,6 +209,13 @@ test("rendered payload editors use exact sources and appropriate highlighting op
             type: "pwsh",
             args: {},
             value: source,
+            fields: ["value"],
+            language: "powershell"
+        },
+        {
+            type: "exec",
+            args: {},
+            value: '$value = "a=b"; Write-Output $value',
             fields: ["value"],
             language: "powershell"
         },

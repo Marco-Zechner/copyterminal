@@ -521,6 +521,112 @@ async function verifyWorkspace(data) {
         }
     });
 
+    await check("Exec uses compact PowerShell editing and preserves the original invocation", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        const header = " \t\\~~:EXEC\t  ";
+        const command = '$value = "a=b"; Write-Output $value  ';
+        const updated = '$value = "updated"; Write-Output $value';
+
+        function edit(editor, source) {
+            LineEditor.setValue(editor, source);
+            editor.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", header + command);
+            setEditor("inputSuffix", "@agent-end");
+
+            await until(() => hasToken("agentRawInput", "variable"),
+                "Raw Exec command did not receive PowerShell highlighting");
+
+            $("toolsInputMode").click();
+
+            await until(() => $("toolsInputMode").getAttribute("aria-pressed") === "true",
+                "Valid Exec command did not enter Tools");
+
+            const module = [...$("agentInputArea").querySelectorAll(".agent-module")]
+                .find(node => node.querySelector(".agent-module-header")
+                    ?.textContent.startsWith("--- exec"));
+
+            assert(module, "Rendered Exec module is missing");
+
+            const moduleHeader = module.querySelector(".agent-module-header");
+
+            moduleHeader.click();
+
+            const editor = module.querySelector("textarea");
+
+            assert(editor, "Rendered Exec editor is missing");
+
+            equal(LineEditor.getValue(editor), command, "Rendered Exec changed command whitespace");
+            equal(editor.getAttribute("aria-invalid"), "false", "Valid command marked invalid");
+
+            const container = LineEditor.getContainer(editor);
+
+            await until(() => !!container.querySelector(".syntax-variable"),
+                "Rendered Exec command did not receive PowerShell highlighting");
+
+            const height = container.getBoundingClientRect().height;
+
+            assert(height >= 30 && height <= 80,
+                `Exec editor is not compact: ${height}px`);
+
+            edit(editor, "Write-Output first\nWrite-Output second");
+
+            equal(editor.getAttribute("aria-invalid"), "true",
+                "Multiline Exec edit was not marked invalid");
+
+            $("runButton").click();
+
+            await until(() => $("status").textContent.includes("exec must stay on one line"),
+                "Multiline Exec edit was not rejected");
+
+            equal($("toolsInputMode").getAttribute("aria-pressed"), "true",
+                "Rejected edit unexpectedly discarded Tools view");
+
+            equal(LineEditor.getValue(editor), "Write-Output first\nWrite-Output second",
+                "Rejected multiline edit was lost or silently flattened");
+
+            edit(editor, "");
+
+            equal(editor.getAttribute("aria-invalid"), "true",
+                "Empty Exec command was not marked invalid");
+
+            edit(editor, updated);
+
+            equal(editor.getAttribute("aria-invalid"), "false",
+                "Corrected command remained invalid");
+
+            assert(moduleHeader.textContent.includes(updated),
+                "Exec header did not update with edited command");
+
+            $("rawInputMode").click();
+
+            await until(() => $("rawInputMode").getAttribute("aria-pressed") === "true",
+                "Corrected Exec command could not return to Raw");
+
+            equal(value("agentRawInput"), header + updated,
+                "Rendered Exec edit changed invocation formatting");
+
+            equal(value("inputPrefix"), "@agent-start", "Exec edit changed prefix");
+            equal(value("inputSuffix"), "@agent-end", "Exec edit changed suffix");
+        } finally {
+            if ($("toolsInputMode").getAttribute("aria-pressed") === "true") {
+                $("rawInputMode").click();
+            }
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
     await check("split Agent markers correctly highlight the complete workspace", async () => {
         setEditor("agentRawInput", data.agentBody);
         setEditor("inputSuffix", data.agentSuffix);

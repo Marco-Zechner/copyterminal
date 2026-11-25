@@ -37,7 +37,9 @@ Input joins nonempty prefix/raw/suffix regions with LF if neither side has a bou
 - delete: delete file.
   ~~:delete path="file" has-lines=50
   Optional has-lines/expectedHash guards; use when available. Binary supports hash, not line guard.
-- pwsh: one fenced PowerShell script.
+- exec: one raw PowerShell command line; no fence, no key=value parsing.
+  ~~:exec Get-ChildItem
+- pwsh: one fenced multiline PowerShell script.
   ~~:pwsh
 - git: raw Git arguments, no executable prefix.
   ~~:git status --short

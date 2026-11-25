@@ -10,6 +10,7 @@ const tools = {
     "overwrite-lines": require("./tools/overwrite-lines"),
     patch: require("./tools/patch"),
     pwsh: require("./tools/pwsh"),
+    exec: require("./tools/exec"),
     tree: require("./tools/tree"),
     git: require("./tools/git"),
     search: require("./tools/search")

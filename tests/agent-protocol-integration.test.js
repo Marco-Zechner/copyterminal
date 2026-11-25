@@ -99,7 +99,7 @@ test("unsupported section arguments fail before any tools execute", () => {
     assert.match(legacy.error, /Legacy invocation/);
 });
 
-test("all eleven tools execute through the invocation protocol", {
+test("all twelve tools execute through the invocation protocol", {
     skip: process.platform !== "win32",
     timeout: 30000
 }, async t => {
@@ -142,6 +142,7 @@ test("all eleven tools execute through the invocation protocol", {
         fence + "powershell",
         "Write-Output 'PROTOCOL-POWERSHELL-OK'",
         fence,
+        "~~:exec Write-Output 'PROTOCOL-EXEC-OK'",
         "~~:echo PROTOCOL-ECHO-OK",
         '~~:delete path="fixture.txt" has-lines=3'
     ]);
@@ -152,24 +153,25 @@ test("all eleven tools execute through the invocation protocol", {
 
     assert.deepEqual(
         result.events.filter(event => event.event === "tool-start").map(event => event.title),
-        ["write", "read", "replace", "overwrite-lines", "patch", "tree", "search", "git", "pwsh", "echo", "delete"]
+        ["write", "read", "replace", "overwrite-lines", "patch", "tree", "search", "git", "pwsh", "exec", "echo", "delete"]
     );
 
     const endings = result.events.filter(event => event.event === "tool-end");
 
-    assert.equal(endings.length, 11);
+    assert.equal(endings.length, 12);
     assert.ok(endings.every(event => event.status === "done"));
 
-    for (const name of ["write", "read", "replace", "overwrite-lines", "patch", "tree", "search", "git", "pwsh", "echo", "delete"]) {
+    for (const name of ["write", "read", "replace", "overwrite-lines", "patch", "tree", "search", "git", "pwsh", "exec", "echo", "delete"]) {
         assert.ok(result.output.includes(INVOCATION_PREFIX + name), `Missing log entry for ${name}`);
     }
 
     assert.match(result.output, /PROTOCOL-POWERSHELL-OK/);
+    assert.match(result.output, /PROTOCOL-EXEC-OK/);
     assert.match(result.output, /PROTOCOL-ECHO-OK/);
     assert.match(result.output, /Patch applied: 1 hunks, 1 lines added, 1 lines removed/);
-    assert.match(result.output, /Tool calls requested: 11/);
-    assert.match(result.output, /Tool calls started: 11/);
-    assert.match(result.output, /Tool calls returned: 11/);
+    assert.match(result.output, /Tool calls requested: 12/);
+    assert.match(result.output, /Tool calls started: 12/);
+    assert.match(result.output, /Tool calls returned: 12/);
     assert.match(result.output, /Tool execution failures \(thrown\/structured\): 0/);
 
     assert.equal(fs.existsSync(path.join(cwd, "fixture.txt")), false);
