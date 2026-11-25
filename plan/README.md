@@ -40,6 +40,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 
 - [x] 12 - Patch tool
 - [ ] 12.5 - Shared editor syntax highlighting
+- [ ] 12.6 - Unified workspace editors
 - [ ] 13 - Exec tool
 - [ ] 14 - Help tool and documentation
 
@@ -49,6 +50,9 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [ ] 15A - Test result detection and history summaries
 - [ ] 15B - Grid-based tool rendering
 - [ ] 15C - Duplicate execution protection
+- [ ] 15D - Live syntax diagnostics
+- [ ] 15E - Output syntax highlighting
+- [ ] 15F - History source navigation
 - [ ] 16A - Persistent root folder
 - [ ] 16 - Multiple application instances
 - [ ] 17 - Interactive shell investigation
