@@ -62,3 +62,5 @@ spec/fixtures/logo.png
 .worktrees/
 mock/
 /default.gitignore
+/menu-settings.json
+/.menu-settings.json.*.tmp

@@ -46,6 +46,167 @@
     white-space: normal;
     overflow-wrap: break-word;
 }
+
+.fragment-sharing-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+    color: #d8dee9;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.focus-appearance-control {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 12px 0;
+    min-width: 0;
+}
+
+.focus-appearance-control > label,
+.focus-appearance-endpoints {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.focus-appearance-control > label {
+    color: #d8dee9;
+}
+
+.focus-appearance-control output {
+    color: #aebbd0;
+    font-variant-numeric: tabular-nums;
+}
+
+.focus-appearance-control > input[type="range"] {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    accent-color: #657da8;
+    cursor: pointer;
+}
+
+.focus-appearance-control > input[type="range"]:focus-visible {
+    outline: 1px solid #88a8ea;
+    outline-offset: 2px;
+}
+
+.focus-appearance-endpoints {
+    color: #9299a6;
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+.replace-slider-endpoints {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+}
+
+.replace-slider-endpoints > :nth-child(2) {
+    text-align: center;
+}
+
+.replace-slider-endpoints > :last-child {
+    text-align: right;
+}
+
+#focusAppearanceReset,
+#replaceAppearanceReset {
+    width: 100%;
+    margin: 4px 0 8px;
+}
+
+.replace-appearance-option {
+    border: 0;
+    padding: 0;
+    margin: 12px 0;
+    min-width: 0;
+}
+
+.replace-appearance-option legend {
+    font-size: 12px;
+    color: #d8dee9;
+    padding: 0;
+    margin-bottom: 6px;
+}
+
+.replace-appearance-toggle {
+    display: flex;
+    border: 1px solid #3b424f;
+    border-radius: 5px;
+    overflow: hidden;
+    min-width: 0;
+}
+
+.replace-appearance-toggle label {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    text-align: center;
+    cursor: pointer;
+}
+
+.replace-appearance-toggle label + label {
+    border-left: 1px solid #3b424f;
+}
+
+.replace-appearance-toggle input {
+    position: absolute;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    inset: 0;
+    cursor: pointer;
+}
+
+.replace-appearance-toggle span {
+    display: block;
+    padding: 7px 2px;
+    background: #1b1e25;
+    color: #9299a6;
+    font-size: 12px;
+    pointer-events: none;
+}
+
+.replace-appearance-toggle input:checked + span {
+    background: #354663;
+    color: #d8dee9;
+}
+
+.replace-appearance-toggle input:focus-visible + span {
+    outline: 1px solid #88a8ea;
+    outline-offset: -2px;
+}
+
+#menuSettingsStatus {
+    overflow-wrap: anywhere;
+    padding: 4px 2px;
+}
+
+#menuSettingsStatus[data-state="error"] {
+    color: #efa0a0;
+}
+
+.fragment-sharing-option input {
+    flex: 0 0 auto;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    padding: 0;
+    accent-color: #657da8;
+}
 .panel-rail {
     position: absolute;
     inset: 0;
@@ -87,8 +248,108 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
 .stack-fixed[data-collapsed="true"] > :not(.stack-block-title) { display: none !important; }
 .splitter.is-folded { display: none !important; }
 
-/* Global ignore configuration below the main input editor. */
+/* Connected document: separate native editors over a continuous gutter. */
+.workspace-document {
+    --workspace-gutter-width: 38px;
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    margin: 6px;
+    overflow: hidden;
+    border: 1px solid #353a44;
+    border-radius: 5px;
+    background: linear-gradient(
+        to right,
+        #191c23 0,
+        #191c23 calc(var(--workspace-gutter-width) - 1px),
+        #303540 calc(var(--workspace-gutter-width) - 1px),
+        #303540 var(--workspace-gutter-width),
+        #111318 var(--workspace-gutter-width),
+        #111318 100%
+    );
+}
+
+.workspace-document > .stack-block {
+    padding: 0;
+    gap: 0;
+    background: transparent;
+}
+
+.workspace-document > .stack-block > .stack-block-title {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 26px;
+    margin-left: var(--workspace-gutter-width);
+    padding: 4px 8px;
+    border-radius: 0;
+    background: #242831;
+    color: #aebbd0;
+    text-align: center;
+}
+
+.workspace-document > .stack-fixed > .stack-block-title::before {
+    content: "\25BE";
+    margin-right: 8px;
+    color: #8291a9;
+}
+
+.workspace-document > .stack-fixed[data-collapsed="true"] > .stack-block-title::before {
+    content: "\25B8";
+}
+
+.workspace-document > .stack-fixed > .stack-block-title:hover {
+    background: #2e3440;
+    color: #d8dee9;
+}
+
+.workspace-document > .stack-fixed[data-collapsed="true"] {
+    padding: 0;
+    gap: 0;
+    justify-content: stretch;
+}
+
+.workspace-document > .stack-fixed[data-collapsed="true"] > .stack-block-title {
+    flex: 1 1 auto;
+}
+
+.workspace-document > .stack-block > .line-editor,
+.workspace-document > .stack-block > .editor-host > .line-editor {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.workspace-document > .stack-block > .line-editor:focus-within,
+.workspace-document > .stack-block > .editor-host > .line-editor:focus-within {
+    box-shadow: inset 0 0 0 1px #657da8;
+}
+
+.workspace-document > .splitter-horizontal {
+    margin-left: var(--workspace-gutter-width);
+}
+
+.workspace-document.rendered-document {
+    background: #1b1e24;
+}
+
+.workspace-document.rendered-document > .stack-block {
+    padding: 8px;
+    gap: 8px;
+}
+
+.workspace-document.rendered-document > .stack-block > .stack-block-title {
+    margin-left: 0;
+    justify-content: flex-start;
+    background: transparent;
+}
+
+/* Global ignore configuration below the complete input document. */
 .global-ignore-panel {
+    margin: 0 6px 6px;
     flex: 0 0 auto;
     min-width: 0;
     min-height: 28px;
@@ -102,8 +363,8 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     flex: 0 1 280px;
-    max-height: 55%;
-    min-height: min(180px, 55%);
+    max-height: min(55%, max(28px, calc(100% - 236px)));
+    min-height: 28px;
 }
 
 .global-ignore-panel[open]::details-content {
@@ -148,6 +409,7 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
     overflow: hidden;
     gap: 8px;
     padding: 8px;
+    overflow-y: auto;
     border-top: 1px solid #303540;
 }
 
@@ -162,7 +424,7 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
 .global-ignore-body > .line-editor {
     flex: 1 1 0;
     height: auto;
-    min-height: 0;
+    min-height: 48px;
     min-width: 0;
 }
 

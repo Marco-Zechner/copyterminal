@@ -12,6 +12,18 @@ if (!profile) {
 
 app.setPath("userData", profile);
 
+const { createSettingsConfig } = require("../../settings-config");
+const settingsFile = path.join(profile, "menu-settings.json");
+const menuSettingsConfig = createSettingsConfig(settingsFile);
+
+ipcMain.handle("menu-settings:load", () => ({
+    ok: true, settings: menuSettingsConfig.load()
+}));
+
+ipcMain.handle("menu-settings:save", (_event, patch) => ({
+    ok: true, settings: menuSettingsConfig.save(patch)
+}));
+
 const shellPrefix = "$value = 42";
 const shellRaw = "Write-Output $value\r\n";
 const shellSuffix = 'Write-Output "Highlighting works!"';
@@ -32,6 +44,7 @@ const clipboard = [
 
 const runs = [];
 const parsedSources = [];
+const parsedSourceAtRun = [];
 
 ipcMain.handle("app:info", () => ({
     version: "workspace-test",
@@ -51,11 +64,19 @@ ipcMain.handle("read-text", () => {
 
 ipcMain.handle("agent:parse", (_event, source) => {
     parsedSources.push(source);
-    return agent.parse(source);
+
+    const parsed = agent.parse(source);
+
+    if (source.includes("~~:echo hello edited")) {
+        return new Promise(resolve => setTimeout(() => resolve(parsed), 100));
+    }
+
+    return parsed;
 });
 
 ipcMain.handle("terminal:start", (event, request) => {
     runs.push(request);
+    parsedSourceAtRun.push(parsedSources.at(-1));
 
     const sender = event.sender;
 
@@ -64,6 +85,9 @@ ipcMain.handle("terminal:start", (event, request) => {
 
         sender.send("terminal:output", {
             text: "Simulated execution completed.\r\n",
+            processedText: request.mode === "agent"
+                ? "Simulated execution completed.\r\nProcessed-only detail.\r\n"
+                : "Simulated execution completed.\r\n",
             stream: request.mode
         });
 
@@ -79,6 +103,7 @@ ipcMain.handle("terminal:start", (event, request) => {
 async function verifyWorkspace(data) {
     const $ = id => document.getElementById(id);
     const results = [];
+    let shellHistoryOutput;
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
     function assert(condition, message) {
@@ -145,6 +170,9 @@ async function verifyWorkspace(data) {
     await until(() => $("globalIgnoreStatus").dataset.state === "success",
         "Workspace initialization failed.");
 
+    await until(() => $("menuSettingsStatus").dataset.state === "success",
+        "Menu settings initialization failed.");
+
     assert(window.Prism?.languages.powershell, "Production PowerShell grammar missing.");
     assert(window.DocumentHighlight, "Production document controller missing.");
     assert(typeof window.require === "undefined", "Renderer Node integration enabled.");
@@ -155,6 +183,8 @@ async function verifyWorkspace(data) {
     await check("Shell paste and execution preserve the complete exact source", async () => {
         setEditor("inputPrefix", data.shellPrefix);
         setEditor("inputSuffix", data.shellSuffix);
+        setEditor("beforeOutput", "SHELL OUTPUT PREFIX\r\n");
+        setEditor("afterOutput", "\r\nSHELL OUTPUT SUFFIX");
 
         $("pasteButton").click();
 
@@ -177,10 +207,20 @@ async function verifyWorkspace(data) {
 
         assert($("outputText").value.includes("Simulated execution completed."),
             "Shell output was not displayed.");
+
+        shellHistoryOutput = $("outputText").value;
     });
 
     await check("malformed Agent boundary is reported without executing tools", async () => {
         $("agentMode").click();
+
+        equal(value("inputPrefix"), "", "Shell prefix leaked into Agent mode");
+        equal(value("inputSuffix"), "", "Shell suffix leaked into Agent mode");
+        equal(value("beforeOutput"), "", "Shell output prefix leaked into Agent mode");
+        equal(value("afterOutput"), "", "Shell output suffix leaked into Agent mode");
+
+        assert(!$("shareInputFragments").checked, "Input sharing should default to independent");
+        assert(!$("shareOutputFragments").checked, "Output sharing should default to independent");
 
         setEditor("inputPrefix", data.agentPrefix);
 
@@ -189,10 +229,9 @@ async function verifyWorkspace(data) {
         await until(() => value("agentRawInput") === data.agentBody + "\n" + data.agentSuffix,
             "Agent paste did not preserve source.");
 
-        // The previous Shell suffix remains shared until Task 12.6.
-        // A virtual separator now prevents it corrupting the Agent marker.
-        equal(value("inputSuffix"), data.shellSuffix,
-            "Expected the current shared-fragment behavior.");
+        // The previous Shell suffix must remain isolated.
+        equal(value("inputSuffix"), "",
+            "Independent Agent suffix unexpectedly contains Shell source.");
 
         const valid = await window.copyTerminal.parseAgentInput(combined("agentRawInput"));
 
@@ -217,7 +256,7 @@ async function verifyWorkspace(data) {
             "Invalid source unexpectedly entered Tools view.");
 
         equal(combined("agentRawInput"),
-            data.agentPrefix + "\n" + data.agentBody + "\n" + data.agentSuffix + "invalid\n" + data.shellSuffix,
+            data.agentPrefix + "\n" + data.agentBody + "\n" + data.agentSuffix + "invalid",
             "Validation modified the invalid source.");
     });
 
@@ -307,18 +346,1423 @@ async function verifyWorkspace(data) {
             "Unable to return to Raw after reparsing.");
     });
 
-    await check("Agent Run prepares the same source used by highlighting and Tools", async () => {
-        $("runButton").click();
+    await check("Agent Run preserves preparation snapshots and restores complete Shell and Agent history", async () => {
+        const editedBody = data.agentBody.replace("~~:echo hello", "~~:echo hello edited");
+        const originalOutput = {
+            prefix: value("beforeOutput"),
+            suffix: value("afterOutput")
+        };
 
-        await until(() => $("status").textContent === "Finished · exit 0",
-            "Simulated Agent execution did not finish.");
+        const capturedPrefix = "CAPTURED AGENT OUTPUT PREFIX\r\n";
+        const capturedSuffix = "\r\nCAPTURED AGENT OUTPUT SUFFIX";
+        const laterPrefix = "LATER AGENT OUTPUT PREFIX\r\n";
+        const laterSuffix = "\r\nLATER AGENT OUTPUT SUFFIX";
 
-        assert($("outputText").value.includes("Simulated execution completed."),
-            "Agent output was not displayed.");
+        function loadHistory(mode) {
+            const entry = [...document.querySelectorAll(".history-entry")]
+                .find(element => element.querySelector(".history-toggle")
+                    ?.textContent.startsWith(`${mode} · `));
 
-        equal(combined("agentRawInput"),
-            data.agentPrefix + "\n" + data.agentBody.replace("~~:echo hello", "~~:echo hello edited") + "\n" + data.agentSuffix,
-            "Agent execution preparation changed source.");
+            assert(entry, `${mode} history entry missing`);
+            entry.querySelector("[data-history-load]").click();
+        }
+
+        function expectInput(mode, prefix, raw, suffix) {
+            const rawId = mode === "Shell" ? "inputText" : "agentRawInput";
+            const modeId = mode === "Shell" ? "shellMode" : "agentMode";
+
+            equal($(modeId).getAttribute("aria-pressed"), "true",
+                `${mode} history did not select its mode`);
+
+            equal(value("inputPrefix"), prefix, `${mode} history prefix`);
+            equal(value(rawId), raw, `${mode} history raw input`);
+            equal(value("inputSuffix"), suffix, `${mode} history suffix`);
+        }
+
+        try {
+            setEditor("beforeOutput", capturedPrefix);
+            setEditor("afterOutput", capturedSuffix);
+
+            $("rawOutputMode").click();
+
+            equal($("rawOutputMode").getAttribute("aria-pressed"), "true",
+                "Unable to select Raw output before execution");
+
+            $("runButton").click();
+
+            assert($("runButton").disabled, "Run preparation did not begin");
+
+            // The Agent parser is still awaiting its delayed IPC response.
+            // These edits belong to the next run, not the prepared run.
+            setEditor("beforeOutput", laterPrefix);
+            setEditor("afterOutput", laterSuffix);
+
+            await until(() => $("status").textContent === "Finished · exit 0",
+                "Simulated Agent execution did not finish.");
+
+            equal(combined("agentRawInput"),
+                data.agentPrefix + "\n" + editedBody + "\n" + data.agentSuffix,
+                "Agent execution preparation changed source.");
+
+            equal(value("beforeOutput"), laterPrefix,
+                "Run preparation overwrote a newer output prefix");
+
+            equal(value("afterOutput"), laterSuffix,
+                "Run preparation overwrote a newer output suffix");
+
+            const agentRawOutput = $("outputText").value;
+
+            assert(agentRawOutput.startsWith("CAPTURED AGENT OUTPUT PREFIX"),
+                "Run used an output prefix edited during parsing");
+
+            assert(agentRawOutput.endsWith("CAPTURED AGENT OUTPUT SUFFIX"),
+                "Run used an output suffix edited during parsing");
+
+            assert(agentRawOutput.includes("Simulated execution completed."),
+                "Agent output was not displayed");
+
+            assert(!agentRawOutput.includes("Processed-only detail."),
+                "Raw output incorrectly contains a processed-only frame");
+
+            assert(!agentRawOutput.includes("LATER AGENT OUTPUT"),
+                "Prepared output included a later fragment");
+
+            $("processedOutputMode").click();
+
+            const agentProcessedOutput = $("outputText").value;
+
+            assert(agentProcessedOutput.includes("Processed-only detail."),
+                "Processed output did not retain its independent stream");
+
+            assert(agentProcessedOutput !== agentRawOutput,
+                "Raw and Processed output unexpectedly match");
+
+            // Overwrite the live editor contents before restoring history.
+            setEditor("inputPrefix", "Modified input prefix");
+            setEditor("agentRawInput", "Modified Agent body");
+            setEditor("inputSuffix", "Modified input suffix");
+
+            loadHistory("Shell");
+
+            expectInput("Shell", data.shellPrefix, data.shellRaw, data.shellSuffix);
+
+            equal(value("beforeOutput"), "SHELL OUTPUT PREFIX\r\n",
+                "Shell history output prefix");
+
+            equal(value("afterOutput"), "\r\nSHELL OUTPUT SUFFIX",
+                "Shell history output suffix");
+
+            equal($("outputText").value, shellHistoryOutput,
+                "Shell history did not restore its exact output");
+
+            equal($("processedOutputMode").getAttribute("aria-pressed"), "true",
+                "Shell history did not restore its saved output view");
+
+            // Modify the restored Shell workspace as well.
+            setEditor("inputPrefix", "Modified Shell prefix");
+            setEditor("inputText", "Modified Shell body");
+            setEditor("inputSuffix", "Modified Shell suffix");
+            setEditor("beforeOutput", "Modified Shell output prefix");
+            setEditor("afterOutput", "Modified Shell output suffix");
+
+            loadHistory("Agent");
+
+            expectInput("Agent", data.agentPrefix, editedBody, data.agentSuffix);
+
+            equal(value("beforeOutput"), capturedPrefix,
+                "Agent history did not restore the captured output prefix");
+
+            equal(value("afterOutput"), capturedSuffix,
+                "Agent history did not restore the captured output suffix");
+
+            equal($("rawInputMode").getAttribute("aria-pressed"), "true",
+                "Agent history did not restore Raw input view");
+
+            equal($("rawOutputMode").getAttribute("aria-pressed"), "true",
+                "Agent history did not restore the output view used during execution");
+
+            equal($("outputText").value, agentRawOutput,
+                "Agent history did not restore its exact Raw output");
+
+            $("processedOutputMode").click();
+
+            equal($("outputText").value, agentProcessedOutput,
+                "Agent history did not restore its exact Processed output");
+
+            // Restore Shell once more to verify that the history entries
+            // remain immutable after loading and editing their contents.
+            loadHistory("Shell");
+            expectInput("Shell", data.shellPrefix, data.shellRaw, data.shellSuffix);
+
+            equal($("outputText").value, shellHistoryOutput,
+                "Editing a restored run mutated its history entry");
+
+            loadHistory("Agent");
+            expectInput("Agent", data.agentPrefix, editedBody, data.agentSuffix);
+
+            equal($("outputText").value, agentRawOutput,
+                "Repeated Agent history restoration changed its output");
+        } finally {
+            // Leave the workspace in the state expected by the remaining tests.
+            $("agentMode").click();
+            setEditor("inputPrefix", data.agentPrefix);
+            setEditor("agentRawInput", editedBody);
+            setEditor("inputSuffix", data.agentSuffix);
+            setEditor("beforeOutput", originalOutput.prefix);
+            setEditor("afterOutput", originalOutput.suffix);
+            $("processedOutputMode").click();
+        }
+    });
+
+    await check("connected editor layout retains independent regions and relocated ignore panel", async () => {
+        const inputDocument = $("inputDocument");
+        const outputDocument = $("outputDocument");
+        const ignorePanel = $("globalIgnorePanel");
+
+        const regionIds = [
+            "inputPrefixBlock", "inputSuffixBlock",
+            "beforeOutputBlock", "afterOutputBlock"
+        ];
+
+        const originalFolded = regionIds.map(id => $(id).dataset.collapsed === "true");
+        const originalIgnoreOpen = ignorePanel.open;
+        const originalOutputPrefix = value("beforeOutput");
+
+        function gutter(id) {
+            return LineEditor.getContainer($(id)).querySelector(".line-editor-gutter");
+        }
+
+        function near(actual, expected, message) {
+            assert(Math.abs(actual - expected) < 1.5, `${message}: ${actual} versus ${expected}`);
+        }
+
+        function verifyAligned(document, ids) {
+            const rect = document.getBoundingClientRect();
+            const first = gutter(ids[0]).getBoundingClientRect();
+
+            assert(first.width > 0, "Expected visible editor gutter");
+            near(first.left, rect.left + document.clientLeft, "Gutter begins at document edge");
+
+            for (const id of ids) {
+                const current = gutter(id).getBoundingClientRect();
+
+                near(current.left, first.left, `${id} gutter position`);
+                near(current.width, first.width, `${id} gutter width`);
+            }
+
+            const width = parseFloat(getComputedStyle(document)
+                .getPropertyValue("--workspace-gutter-width"));
+
+            near(width, first.width, "Document gutter background width");
+        }
+
+        try {
+            for (const id of regionIds) showRegion(id);
+
+            ignorePanel.open = false;
+
+            assert(inputDocument.contains($("inputPrefixBlock")), "Prefix is outside input document");
+            assert(inputDocument.contains($("inputCenterBlock")), "Raw input is outside input document");
+            assert(inputDocument.contains($("inputSuffixBlock")), "Suffix is outside input document");
+
+            equal(ignorePanel.previousElementSibling, inputDocument,
+                "Global ignore rules should follow the entire input document");
+
+            assert(!ignorePanel.hidden, "Ignore rules should be visible in Agent mode");
+
+            verifyAligned(inputDocument, ["inputPrefix", "agentRawInput", "inputSuffix"]);
+            verifyAligned(outputDocument, ["beforeOutput", "outputText", "afterOutput"]);
+
+            const previousHeight = inputDocument.getBoundingClientRect().height;
+
+            ignorePanel.open = true;
+
+            await until(() => inputDocument.getBoundingClientRect().height < previousHeight,
+                "Opening the ignore panel should shrink the connected document.");
+
+            const inputRect = inputDocument.getBoundingClientRect();
+            const ignoreRect = ignorePanel.getBoundingClientRect();
+            const suffixRect = $("inputSuffixBlock").getBoundingClientRect();
+
+            assert(inputRect.bottom <= ignoreRect.top + 1,
+                "Ignore panel overlaps the input document");
+
+            assert(suffixRect.bottom <= inputRect.bottom + 1,
+                "Suffix overflows the connected input document");
+
+            ignorePanel.open = false;
+
+            setEditor("beforeOutput", Array(101).fill("output prefix").join("\n"));
+
+            verifyAligned(outputDocument, ["beforeOutput", "outputText", "afterOutput"]);
+
+            const expandedWidth = gutter("beforeOutput").getBoundingClientRect().width;
+
+            assert(expandedWidth >= 45, "Output gutter did not accommodate three-digit lines");
+
+            setEditor("beforeOutput", originalOutputPrefix);
+
+            const originalPrefix = value("inputPrefix");
+            const originalSuffix = value("inputSuffix");
+
+            $("inputPrefixBlock").querySelector(".stack-block-title").click();
+
+            equal($("inputPrefixBlock").dataset.collapsed, "true", "Prefix did not fold");
+            equal(value("inputPrefix"), originalPrefix, "Folding modified prefix source");
+            equal(value("inputSuffix"), originalSuffix, "Folding modified suffix source");
+
+            showRegion("inputPrefixBlock");
+
+            const beforeResize = $("inputPrefixBlock").getBoundingClientRect().height;
+
+            $("inputPrefixSplitter").dispatchEvent(new KeyboardEvent("keydown", {
+                key: "ArrowUp", bubbles: true, shiftKey: true
+            }));
+
+            const afterResize = $("inputPrefixBlock").getBoundingClientRect().height;
+
+            assert(afterResize <= beforeResize + 1, "Keyboard resizing increased prefix height");
+            equal(value("inputPrefix"), originalPrefix, "Resizing modified prefix source");
+
+            $("toolsInputMode").click();
+
+            await until(() => inputDocument.classList.contains("rendered-document"),
+                "Tools view did not switch to the rendered layout.");
+
+            assert($("inputPrefixBlock").hidden, "Rendered layout should hide the prefix region");
+            assert($("inputSuffixBlock").hidden, "Rendered layout should hide the suffix region");
+
+            $("rawInputMode").click();
+
+            await until(() => !inputDocument.classList.contains("rendered-document"),
+                "Raw view did not restore the connected layout.");
+
+            verifyAligned(inputDocument, ["inputPrefix", "agentRawInput", "inputSuffix"]);
+        } finally {
+            setEditor("beforeOutput", originalOutputPrefix);
+            ignorePanel.open = originalIgnoreOpen;
+
+            for (let i = 0; i < regionIds.length; i++) {
+                const block = $(regionIds[i]);
+
+                if ((block.dataset.collapsed === "true") !== originalFolded[i]) {
+                    block.querySelector(".stack-block-title").click();
+                }
+            }
+        }
+    });
+
+    await check("input regions share immediate logical numbering and gutter widths", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        function gutter(id) {
+            return LineEditor.getContainer($(id)).querySelector(".line-editor-gutter");
+        }
+
+        function numbers(id) {
+            return gutter(id).querySelector(".line-editor-numbers")
+                .textContent.split("\n").map(label => label === "-" ? "-" : Number(label));
+        }
+
+        function equalNumbers(id, expected) {
+            equal(JSON.stringify(numbers(id)), JSON.stringify(expected),
+                `Incorrect logical line numbers in ${id}`);
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", "~~:echo first\n~~:echo second");
+            setEditor("inputSuffix", "@agent-end");
+
+            equalNumbers("inputPrefix", [1]);
+            equalNumbers("agentRawInput", [2, 3]);
+            equalNumbers("inputSuffix", [4]);
+
+            const initialWidth = gutter("inputPrefix").style.width;
+
+            equal(gutter("agentRawInput").style.width, initialWidth, "Initial Raw gutter width");
+            equal(gutter("inputSuffix").style.width, initialWidth, "Initial suffix gutter width");
+
+            // Existing explicit line endings share the same logical boundary.
+            setEditor("inputPrefix", "@agent-start\r\n");
+
+            equalNumbers("inputPrefix", [1, "-"]);
+            equalNumbers("agentRawInput", [2, 3]);
+            equalNumbers("inputSuffix", [4]);
+
+            // Inserting lines into the prefix must synchronously renumber
+            // later regions without waiting for syntax tokenization.
+            const expandedPrefix = Array(100).fill("description")
+                .concat("@agent-start").join("\n");
+
+            setEditor("inputPrefix", expandedPrefix);
+
+            equalNumbers("agentRawInput", [102, 103]);
+            equalNumbers("inputSuffix", [104]);
+
+            const expandedWidth = gutter("inputPrefix").style.width;
+
+            assert(parseFloat(expandedWidth) > parseFloat(initialWidth),
+                "Shared gutter did not expand for three-digit line numbers.");
+
+            equal(gutter("agentRawInput").style.width, expandedWidth, "Expanded Raw gutter width");
+            equal(gutter("inputSuffix").style.width, expandedWidth, "Expanded suffix gutter width");
+
+            setEditor("inputPrefix", "@agent-start");
+
+            equalNumbers("agentRawInput", [2, 3]);
+            equalNumbers("inputSuffix", [4]);
+            equal(gutter("inputSuffix").style.width, initialWidth, "Gutter did not shrink");
+
+            setEditor("agentRawInput", "");
+
+            equalNumbers("agentRawInput", ["-"]);
+            equalNumbers("inputSuffix", [2]);
+
+            setEditor("inputPrefix", "first\nsecond\n\n");
+            setEditor("agentRawInput", "third\nfourth\n");
+            setEditor("inputSuffix", "fifth");
+
+            equalNumbers("inputPrefix", [1, 2, 3, "-"]);
+            equalNumbers("agentRawInput", [4, 5, "-"]);
+            equalNumbers("inputSuffix", [6]);
+
+            setEditor("inputPrefix", "");
+            setEditor("inputSuffix", "");
+
+            equalNumbers("inputPrefix", ["-"]);
+            equalNumbers("agentRawInput", [1, 2, 3]);
+            equalNumbers("inputSuffix", ["-"]);
+
+            equal(value("inputPrefix"), "", "Numbering modified empty prefix");
+            equal(value("agentRawInput"), "third\nfourth\n", "Numbering modified raw source");
+            equal(value("inputSuffix"), "", "Numbering modified empty suffix");
+
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", "");
+            setEditor("inputSuffix", "@agent-end");
+
+            equal(value("inputPrefix"), "@agent-start", "Numbering changed prefix text");
+            equal(value("inputSuffix"), "@agent-end", "Numbering changed suffix text");
+
+            // Mode changes must recalculate numbering from the active source.
+            $("shellMode").click();
+
+            equalNumbers("inputPrefix", [1]);
+            equalNumbers("inputText", [2, "-"]);
+            equalNumbers("inputSuffix", [3]);
+
+            $("agentMode").click();
+
+            equalNumbers("inputPrefix", [1]);
+            equalNumbers("inputSuffix", [2]);
+        } finally {
+            if ($("agentMode").getAttribute("aria-pressed") !== "true") {
+                $("agentMode").click();
+            }
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
+    await check("Agent codeblock focus dims only the appropriate document regions", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        const ticks = String.fromCharCode(96).repeat(3);
+        const raw = [
+            "~~:pwsh", ticks, "$value = 42", ticks,
+            "~~:write path=example.json", ticks,
+            '{"enabled": true}', ticks
+        ].join("\n");
+
+        const editor = $("agentRawInput");
+
+        function tokenElement(id, name, expectedText) {
+            return [...LineEditor.getContainer($(id))
+                .querySelectorAll(`.syntax-${name}`)]
+                .find(node => node.textContent.includes(expectedText));
+        }
+
+        function dimmed(node) {
+            return !!node?.closest(".syntax-agent-focus-dim");
+        }
+
+        function focusAt(offset) {
+            editor.focus();
+            editor.setSelectionRange(offset, offset);
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", raw);
+            setEditor("inputSuffix", "@agent-end");
+
+            showRegion("inputPrefixBlock");
+            showRegion("inputSuffixBlock");
+
+            focusAt(0);
+
+            await until(() => {
+                const variable = tokenElement("agentRawInput", "variable", "$value");
+                const header = tokenElement("agentRawInput", "agent-tool", "pwsh");
+
+                return variable && header && dimmed(variable) && !dimmed(header);
+            }, "Unfocused Agent payload was not dimmed.");
+
+            const dimming = $("focusDimming");
+            const grayscale = $("focusGrayscale");
+            const variable = tokenElement("agentRawInput", "variable", "$value");
+            const dimmedRegion = variable.closest(".syntax-agent-focus-dim");
+
+            function setSlider(slider, value) {
+                slider.value = String(value);
+                slider.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+
+            equal(dimming.valueAsNumber, 22, "Incorrect default dimming");
+            equal(grayscale.valueAsNumber, 0, "Incorrect default grayscale");
+            equal(getComputedStyle(dimmedRegion).opacity, "0.78", "Default opacity changed");
+
+            try {
+                setSlider(dimming, 0);
+
+                equal(getComputedStyle(dimmedRegion).opacity, "1",
+                    "Zero dimming should restore full brightness");
+
+                setSlider(dimming, 80);
+
+                equal(getComputedStyle(dimmedRegion).opacity, "0.2",
+                    "Maximum dimming should leave 20 percent opacity");
+
+                setSlider(grayscale, 100);
+
+                equal(getComputedStyle(dimmedRegion).filter, "grayscale(1)",
+                    "Maximum grayscale should remove all saturation");
+
+                equal(getComputedStyle(dimmedRegion).opacity, "0.2",
+                    "Grayscale changed the independent brightness setting");
+
+                setSlider(grayscale, 50);
+
+                equal(getComputedStyle(dimmedRegion).filter, "grayscale(0.5)",
+                    "Partial grayscale did not update live");
+
+                equal($("focusDimmingValue").value, "80%", "Dimming display did not update");
+                equal($("focusGrayscaleValue").value, "50%", "Grayscale display did not update");
+
+                equal(tokenElement("agentRawInput", "variable", "$value"), variable,
+                    "Appearance sliders rebuilt existing highlighting tokens");
+
+                assert(!dimmed(tokenElement("agentRawInput", "agent-tool", "pwsh")),
+                    "Appearance sliders dimmed the focused Agent header");
+
+                equal(value("agentRawInput"), raw, "Appearance sliders modified source");
+            } finally {
+                $("focusAppearanceReset").click();
+            }
+
+            equal(dimming.valueAsNumber, 22, "Reset did not restore default dimming");
+            equal(grayscale.valueAsNumber, 0, "Reset did not restore default grayscale");
+            equal(getComputedStyle(dimmedRegion).opacity, "0.78", "Reset did not restore opacity");
+            equal(getComputedStyle(dimmedRegion).filter, "grayscale(0)", "Reset did not restore color");
+
+            focusAt(raw.indexOf("$value") + 1);
+
+            await until(() => {
+                const variable = tokenElement("agentRawInput", "variable", "$value");
+                const header = tokenElement("agentRawInput", "agent-tool", "pwsh");
+
+                return variable && header && !dimmed(variable) && dimmed(header);
+            }, "Focused PowerShell block did not restore normal colors.");
+
+            assert(dimmed(tokenElement("inputPrefix", "agent-boundary", "@agent-start")),
+                "Prefix did not dim with focused payload.");
+
+            assert(dimmed(tokenElement("inputSuffix", "agent-boundary", "@agent-end")),
+                "Suffix did not dim with focused payload.");
+
+            focusAt(raw.indexOf('"enabled"') + 2);
+
+            await until(() => {
+                const variable = tokenElement("agentRawInput", "variable", "$value");
+                const property = tokenElement("agentRawInput", "property", '"enabled"');
+
+                return variable && property && dimmed(variable) && !dimmed(property);
+            }, "Moving focus between codeblocks did not update highlighting.");
+
+            focusAt(0);
+
+            await until(() => {
+                const boundary = tokenElement("inputPrefix", "agent-boundary", "@agent-start");
+
+                return boundary && !dimmed(boundary);
+            }, "Leaving a codeblock did not restore Agent header colors.");
+
+            equal(value("agentRawInput"), raw, "Focus highlighting modified input");
+
+            // A block can span all three workspace input regions.
+            setEditor("inputPrefix", ["@agent-start", "~~:pwsh", ticks].join("\n"));
+            setEditor("agentRawInput", "$value = 42");
+            setEditor("inputSuffix", [ticks, "@agent-end"].join("\n"));
+
+            focusAt(2);
+
+            await until(() => {
+                const variable = tokenElement("agentRawInput", "variable", "$value");
+                const opening = tokenElement("inputPrefix", "agent-fence", ticks);
+                const closing = tokenElement("inputSuffix", "agent-fence", ticks);
+                const boundary = tokenElement("inputPrefix", "agent-boundary", "@agent-start");
+
+                return variable && opening && closing && boundary &&
+                    !dimmed(variable) && !dimmed(opening) &&
+                    !dimmed(closing) && dimmed(boundary);
+            }, "Cross-region codeblock focus was not synchronized.");
+
+            equal(value("agentRawInput"), "$value = 42", "Cross-region focus modified source");
+
+            const focusedVariable = tokenElement("agentRawInput", "variable", "$value");
+
+            assert(focusedVariable && !dimmed(focusedVariable),
+                "Expected active payload before transferring focus");
+
+            const savedStart = editor.selectionStart;
+            const savedEnd = editor.selectionEnd;
+
+            // The Menu starts as a collapsed rail. Expand it using the
+            // actual splitter controls before testing keyboard focus.
+            if ($("menuPanel").dataset.collapsed === "true") {
+                for (let i = 0; i < 5; i++) {
+                    $("menuSplitter").dispatchEvent(new KeyboardEvent("keydown", {
+                        key: "ArrowRight", shiftKey: true, bubbles: true, cancelable: true
+                    }));
+                }
+            }
+
+            equal($("menuPanel").dataset.collapsed, "false",
+                "Menu did not expand for focus retention testing");
+
+            $("focusDimming").focus();
+            await sleep(150);
+
+            equal(document.activeElement, $("focusDimming"),
+                "Menu slider did not receive actual keyboard focus");
+
+            equal(tokenElement("agentRawInput", "variable", "$value"), focusedVariable,
+                "Moving focus to the Menu rebuilt the highlight projection");
+
+            assert(!dimmed(focusedVariable),
+                "Active payload lost its highlight when the Menu received focus");
+
+            setSlider($("focusDimming"), 45);
+            await sleep(150);
+
+            assert(!dimmed(focusedVariable),
+                "Changing a Menu preference reset the active payload");
+
+            equal(editor.selectionStart, savedStart, "Menu interaction moved the selection start");
+            equal(editor.selectionEnd, savedEnd, "Menu interaction moved the selection end");
+
+            $("focusAppearanceReset").click();
+
+            const prefixEditor = $("inputPrefix");
+            prefixEditor.focus();
+            prefixEditor.setSelectionRange(0, 0);
+            document.dispatchEvent(new Event("selectionchange"));
+
+            await until(() => {
+                const variable = tokenElement("agentRawInput", "variable", "$value");
+                const boundary = tokenElement("inputPrefix", "agent-boundary", "@agent-start");
+
+                return variable && boundary && dimmed(variable) && !dimmed(boundary);
+            }, "Moving the caret outside a payload did not restore normal header highlighting");
+
+            $("focusGrayscale").focus();
+            await sleep(150);
+
+            assert(dimmed(tokenElement("agentRawInput", "variable", "$value")),
+                "Menu focus unexpectedly activated a codeblock");
+        } finally {
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+            editor.blur();
+        }
+    });
+
+    await check("replacement differences preserve syntax and update in Raw and Tools views", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        const ticks = String.fromCharCode(96).repeat(3);
+
+        const raw = [
+            '~~:replace path="example.js"',
+            ticks,
+            "const unchanged = true;",
+            "const limit = 100;",
+            ticks,
+            ticks,
+            "const unchanged = true;",
+            "const limit = 250;",
+            ticks
+        ].join("\n");
+
+        function changed(container, type) {
+            return [...container.querySelectorAll(`.syntax-replace-${type}`)]
+                .map(node => node.textContent).join("");
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", raw);
+            setEditor("inputSuffix", "@agent-end");
+
+            const rawContainer = LineEditor.getContainer($("agentRawInput"));
+
+            await until(() =>
+                changed(rawContainer, "removed") === "100" &&
+                changed(rawContainer, "added") === "250",
+                "Raw replacement differences were not highlighted.");
+
+            const editor = $("agentRawInput");
+
+            function focusReplacement(offset) {
+                editor.focus();
+                editor.setSelectionRange(offset, offset);
+                document.dispatchEvent(new Event("selectionchange"));
+            }
+
+            function pairFocused() {
+                const before = rawContainer.querySelector(".syntax-replace-removed");
+                const after = rawContainer.querySelector(".syntax-replace-added");
+                const header = rawContainer.querySelector(".syntax-agent-tool");
+
+                return before && after && header &&
+                    !before.closest(".syntax-agent-focus-dim") &&
+                    !after.closest(".syntax-agent-focus-dim") &&
+                    !!header.closest(".syntax-agent-focus-dim");
+            }
+
+            focusReplacement(raw.indexOf("100"));
+
+            await until(pairFocused, "Focusing the old payload did not activate both replacement payloads");
+
+            const focusedBefore = rawContainer.querySelector(".syntax-replace-removed");
+            const focusedAfter = rawContainer.querySelector(".syntax-replace-added");
+
+            focusReplacement(raw.indexOf("250"));
+            await sleep(150);
+
+            assert(pairFocused(), "Focusing the new payload did not preserve the replacement focus group");
+
+            equal(rawContainer.querySelector(".syntax-replace-removed"), focusedBefore,
+                "Moving within the replacement pair rebuilt the old payload");
+
+            equal(rawContainer.querySelector(".syntax-replace-added"), focusedAfter,
+                "Moving within the replacement pair rebuilt the new payload");
+
+            $("replaceSameSyntax").focus();
+            await sleep(150);
+
+            equal(document.activeElement, $("replaceSameSyntax"),
+                "Replacement slider did not receive keyboard focus");
+
+            assert(pairFocused(), "Moving focus to the Menu dimmed a replacement payload");
+
+            const removed = rawContainer.querySelector(".syntax-replace-removed");
+            const added = rawContainer.querySelector(".syntax-replace-added");
+
+            assert(getComputedStyle(removed).backgroundColor !== "rgba(0, 0, 0, 0)",
+                "Removed text has no visible background.");
+
+            assert(getComputedStyle(added).backgroundColor !== "rgba(0, 0, 0, 0)",
+                "Added text has no visible background.");
+
+            equal(value("agentRawInput"), raw, "Raw comparison changed source");
+
+            function chooseAppearance(name, value) {
+                const radio = document.querySelector(`input[name="${name}"][value="${value}"]`);
+                assert(radio, `Missing appearance control: ${name} ${value}`);
+                radio.click();
+            }
+
+            const oldNumber = removed.querySelector(".syntax-number");
+            const newNumber = added.querySelector(".syntax-number");
+            const unchangedKeyword = rawContainer.querySelector(".syntax-replace-payload .syntax-keyword");
+
+            assert(oldNumber && newNumber && unchangedKeyword,
+                "Replacement appearance requires preserved syntax tokens");
+
+            equal(getComputedStyle(oldNumber).color, "rgb(216, 222, 233)",
+                "Default changed text must be white");
+
+            equal(getComputedStyle(unchangedKeyword).color, "rgb(201, 160, 239)",
+                "Default unchanged text must retain syntax coloring");
+
+            function setRange(id, value, commit = true) {
+                const slider = $(id);
+                slider.value = String(value);
+                slider.dispatchEvent(new Event("input", { bubbles: true }));
+
+                if (commit) slider.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+
+            // Normalize CSS color() and rgb() representations into comparable
+            // RGBA bytes without depending on Chromium's serialization format.
+            function colorBytes(color) {
+                const canvas = document.createElement("canvas");
+                canvas.width = canvas.height = 1;
+
+                const context = canvas.getContext("2d");
+                context.fillStyle = color;
+                context.fillRect(0, 0, 1, 1);
+
+                return Array.from(context.getImageData(0, 0, 1, 1).data);
+            }
+
+            function assertColor(color, expected, message) {
+                const actual = colorBytes(color);
+
+                assert(actual.every((channel, i) => Math.abs(channel - expected[i]) <= 1),
+                    `${message}: expected ${expected}, got ${actual}`);
+            }
+
+            setRange("replaceSameSyntax", 0);
+            chooseAppearance("replaceDiffHighlight", "none");
+            chooseAppearance("replaceDiffSyntax", "diff");
+
+            equal(getComputedStyle(unchangedKeyword).color, "rgb(216, 222, 233)",
+                "White base syntax did not update");
+
+            equal(getComputedStyle(removed).backgroundColor, "rgba(0, 0, 0, 0)",
+                "Disabled replacement background remained visible");
+
+            equal(getComputedStyle(oldNumber).color, "rgb(239, 160, 160)",
+                "Removed text did not use the diff font color");
+
+            equal(getComputedStyle(newNumber).color, "rgb(142, 214, 164)",
+                "Added text did not use the diff font color");
+
+            setRange("replaceSameSyntax", 50);
+
+            assertColor(getComputedStyle(unchangedKeyword).color, [209, 191, 236, 255],
+                "Intermediate syntax color did not interpolate toward white");
+
+            equal($("replaceSameSyntaxValue").value, "50% color",
+                "Same syntax slider value label did not update");
+
+            setRange("replaceSameSyntax", 100);
+
+            assertColor(getComputedStyle(unchangedKeyword).color, [201, 160, 239, 255],
+                "Center anchor did not restore the original syntax palette");
+
+            setRange("replaceSameSyntax", 160);
+
+            assert(Math.abs(colorBytes(getComputedStyle(unchangedKeyword).color)[3] - 102) <= 1,
+                "60 percent dimming did not leave 40 percent text opacity");
+
+            equal($("replaceSameSyntaxValue").value, "60% dimmed",
+                "Dimming value label did not update");
+
+            setRange("replaceSameSyntax", 200);
+
+            equal(colorBytes(getComputedStyle(unchangedKeyword).color)[3], 0,
+                "Maximum unchanged syntax dimming did not make the text transparent");
+
+            equal(getComputedStyle(oldNumber).color, "rgb(239, 160, 160)",
+                "Unchanged syntax dimming affected removed text");
+
+            equal(getComputedStyle(newNumber).color, "rgb(142, 214, 164)",
+                "Unchanged syntax dimming affected added text");
+
+            chooseAppearance("replaceDiffSyntax", "syntax");
+
+            equal(getComputedStyle(oldNumber).color, "rgb(227, 173, 131)",
+                "Diff syntax must remain independent of unchanged text dimming");
+
+            chooseAppearance("replaceDiffHighlight", "underline");
+
+            equal(getComputedStyle(removed).textDecorationLine, "underline",
+                "Removed text did not receive an underline");
+
+            equal(getComputedStyle(added).textDecorationLine, "underline",
+                "Added text did not receive an underline");
+
+            equal(getComputedStyle(removed).textDecorationThickness, "3px",
+                "Diff underline did not use the requested thickness");
+
+            equal(getComputedStyle(removed).backgroundColor, "rgba(0, 0, 0, 0)",
+                "Underline mode retained a diff background");
+
+            equal(getComputedStyle(unchangedKeyword).textDecorationLine, "none",
+                "Underline mode decorated unchanged syntax");
+
+            chooseAppearance("replaceDiffSyntax", "diff");
+            setRange("replaceDiffContrast", 0);
+
+            const lowInk = colorBytes(getComputedStyle(oldNumber).color);
+            const lowUnderline = colorBytes(getComputedStyle(removed).textDecorationColor);
+
+            setRange("replaceDiffContrast", 50);
+
+            const normalInk = colorBytes(getComputedStyle(oldNumber).color);
+            const normalUnderline = colorBytes(getComputedStyle(removed).textDecorationColor);
+
+            setRange("replaceDiffContrast", 100);
+
+            const highInk = colorBytes(getComputedStyle(oldNumber).color);
+            const highUnderline = colorBytes(getComputedStyle(removed).textDecorationColor);
+
+            assert(lowInk[0] < normalInk[0],
+                "Low contrast did not dim the normal foreground");
+
+            assert(highInk[0] === normalInk[0] &&
+                highInk[1] < normalInk[1] && highInk[2] < normalInk[2],
+                "High contrast must increase red saturation rather than brightness");
+
+            assertColor(getComputedStyle(oldNumber).color, [239, 65, 65, 255],
+                "High contrast did not restore the strong red endpoint");
+
+            assertColor(getComputedStyle(newNumber).color, [45, 214, 85, 255],
+                "High contrast did not restore the strong green endpoint");
+
+            setRange("replaceDiffContrast", 75);
+
+            assertColor(getComputedStyle(oldNumber).color, [239, 113, 113, 255],
+                "Intermediate high contrast did not interpolate red saturation");
+
+            assertColor(getComputedStyle(newNumber).color, [94, 214, 125, 255],
+                "Intermediate high contrast did not interpolate green saturation");
+
+            assert(lowUnderline[3] < normalUnderline[3] && normalUnderline[3] < highUnderline[3],
+                "Underline contrast did not increase continuously");
+
+            chooseAppearance("replaceDiffHighlight", "diff");
+            setRange("replaceDiffContrast", 0);
+
+            equal(getComputedStyle(removed).backgroundColor, "rgba(202, 65, 65, 0.12)",
+                "Low contrast did not reduce the replacement background");
+
+            setRange("replaceDiffContrast", 50);
+
+            equal(getComputedStyle(removed).backgroundColor, "rgba(202, 65, 65, 0.32)",
+                "Normal contrast did not restore the original replacement background");
+
+            setRange("replaceDiffContrast", 100);
+
+            equal(getComputedStyle(removed).backgroundColor, "rgba(202, 65, 65, 0.6)",
+                "High contrast did not strengthen the replacement background");
+
+            equal(getComputedStyle(removed).textDecorationLine, "none",
+                "Background mode retained an underline");
+
+            chooseAppearance("replaceDiffSyntax", "white");
+
+            equal(getComputedStyle(oldNumber).color, "rgb(216, 222, 233)",
+                "Diff contrast incorrectly changed white foreground");
+
+            chooseAppearance("replaceDiffSyntax", "syntax");
+
+            equal(getComputedStyle(oldNumber).color, "rgb(227, 173, 131)",
+                "Diff contrast incorrectly changed ordinary syntax colors");
+
+            equal(rawContainer.querySelector(".syntax-replace-removed"), removed,
+                "Appearance change rebuilt replacement tokens");
+
+            // Exercise the modifier tracking used by native range inputs.
+            document.dispatchEvent(new KeyboardEvent("keydown", {
+                key: "Control", ctrlKey: true, bubbles: true
+            }));
+
+            try {
+                setRange("replaceSameSyntax", 149);
+
+                equal($("replaceSameSyntax").valueAsNumber, 100,
+                    "Ctrl did not snap Same syntax to the center anchor");
+
+                setRange("replaceSameSyntax", 151);
+
+                equal($("replaceSameSyntax").valueAsNumber, 200,
+                    "Ctrl did not snap Same syntax to the right anchor");
+
+                setRange("replaceDiffContrast", 19);
+
+                equal($("replaceDiffContrast").valueAsNumber, 0,
+                    "Ctrl did not snap Diff contrast to the left anchor");
+
+                setRange("replaceDiffContrast", 71);
+
+                equal($("replaceDiffContrast").valueAsNumber, 50,
+                    "Ctrl did not snap Diff contrast to the center anchor");
+
+                $("replaceDiffContrast").dispatchEvent(new KeyboardEvent("keydown", {
+                    key: "ArrowRight", ctrlKey: true, bubbles: true, cancelable: true
+                }));
+
+                equal($("replaceDiffContrast").valueAsNumber, 100,
+                    "Ctrl+Right did not advance to the next contrast anchor");
+
+                $("replaceDiffContrast").dispatchEvent(new KeyboardEvent("keydown", {
+                    key: "ArrowLeft", ctrlKey: true, bubbles: true, cancelable: true
+                }));
+
+                equal($("replaceDiffContrast").valueAsNumber, 50,
+                    "Ctrl+Left did not return to the previous contrast anchor");
+            } finally {
+                document.dispatchEvent(new KeyboardEvent("keyup", {
+                    key: "Control", ctrlKey: false, bubbles: true
+                }));
+            }
+
+            setRange("replaceSameSyntax", 137);
+            setRange("replaceDiffContrast", 63);
+
+            equal($("replaceSameSyntax").valueAsNumber, 137,
+                "Same syntax remained snapped after Ctrl release");
+
+            equal($("replaceDiffContrast").valueAsNumber, 63,
+                "Diff contrast remained snapped after Ctrl release");
+
+            $("replaceAppearanceReset").click();
+
+            await until(() => $("menuSettingsStatus").dataset.state === "success",
+                "Replacement appearance settings were not saved.");
+
+            $("toolsInputMode").click();
+
+            await until(() => !$("agentRenderedArea").hidden,
+                "Replacement Tools view did not open.");
+
+            const module = [...$("agentInputArea").querySelectorAll(".agent-module")]
+                .find(element => element.querySelector(".agent-module-header")
+                    ?.textContent.includes("replace"));
+
+            assert(module, "Expected rendered replacement module");
+
+            const content = module.querySelector(".agent-module-content");
+
+            if (content.hidden) module.querySelector(".agent-module-header").click();
+
+            const [oldArea, newArea] = module.querySelectorAll("textarea");
+            const oldContainer = LineEditor.getContainer(oldArea);
+            const newContainer = LineEditor.getContainer(newArea);
+
+            await until(() =>
+                changed(oldContainer, "removed") === "100" &&
+                changed(newContainer, "added") === "250",
+                "Rendered replacement differences were not highlighted.");
+
+            chooseAppearance("replaceDiffHighlight", "underline");
+            chooseAppearance("replaceDiffSyntax", "diff");
+
+            const renderedRemoved = oldContainer.querySelector(".syntax-replace-removed");
+            const renderedAdded = newContainer.querySelector(".syntax-replace-added");
+            const renderedKeyword = oldContainer.querySelector(".syntax-replace-payload .syntax-keyword");
+
+            assert(renderedKeyword, "Tools replacement lost unchanged syntax tokens");
+
+            equal(getComputedStyle(renderedRemoved).backgroundColor, "rgba(0, 0, 0, 0)",
+                "Tools underline mode retained a background");
+
+            equal(getComputedStyle(renderedRemoved).textDecorationLine, "underline",
+                "Tools view ignored the removed underline");
+
+            equal(getComputedStyle(renderedAdded).textDecorationThickness, "3px",
+                "Tools view ignored the added underline thickness");
+
+            equal(getComputedStyle(renderedRemoved.querySelector(".syntax-number")).color,
+                "rgb(239, 160, 160)", "Tools view ignored removed diff syntax");
+
+            equal(getComputedStyle(renderedAdded.querySelector(".syntax-number")).color,
+                "rgb(142, 214, 164)", "Tools view ignored added diff syntax");
+
+            setRange("replaceSameSyntax", 160);
+
+            assert(Math.abs(colorBytes(getComputedStyle(renderedKeyword).color)[3] - 102) <= 1,
+                "Tools view ignored unchanged syntax dimming");
+
+            setRange("replaceDiffContrast", 100);
+            chooseAppearance("replaceDiffHighlight", "diff");
+
+            equal(getComputedStyle(renderedRemoved).backgroundColor, "rgba(202, 65, 65, 0.6)",
+                "Tools view ignored high contrast");
+
+            chooseAppearance("replaceDiffHighlight", "none");
+
+            equal(getComputedStyle(renderedRemoved).backgroundColor, "rgba(0, 0, 0, 0)",
+                "Tools view ignored the disabled diff highlight");
+
+            equal(getComputedStyle(renderedRemoved).textDecorationLine, "none",
+                "Tools view retained an obsolete underline");
+
+            $("replaceAppearanceReset").click();
+
+            const originalNew = newArea.value;
+
+            newArea.value = "const unchanged = true;\nconst limit = 100;";
+            newArea.dispatchEvent(new Event("input", { bubbles: true }));
+
+            await until(() =>
+                changed(oldContainer, "removed") === "" &&
+                changed(newContainer, "added") === "",
+                "Identical rendered payloads retained obsolete diff colors.");
+
+            newArea.value = originalNew;
+            newArea.dispatchEvent(new Event("input", { bubbles: true }));
+
+            await until(() =>
+                changed(oldContainer, "removed") === "100" &&
+                changed(newContainer, "added") === "250",
+                "Rendered comparison did not update after editing.");
+
+            $("rawInputMode").click();
+
+            await until(() => !$("agentRawInputArea").hidden,
+                "Raw view did not return after replacement editing.");
+
+            equal(value("agentRawInput"), raw,
+                "Replacement comparison changed serialized Agent source.");
+        } finally {
+            if (!$("agentRenderedArea").hidden) {
+                $("rawInputMode").click();
+                await until(() => !$("agentRawInputArea").hidden,
+                    "Could not restore Raw view after replacement test.");
+            }
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
+    await check("whitespace decoration preserves source and updates in Raw and Tools views", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        const ticks = String.fromCharCode(96).repeat(3);
+
+        const source = [
+            '~~:replace path="whitespace.js"',
+            ticks,
+            "    oldAction();",
+            "",
+            "    oldCleanup();",
+            ticks,
+            ticks,
+            "    initializeWorkspace();",
+            "    restoreHistory();",
+            "    verifyFragments();",
+            ticks,
+            '~~:replace path="indentation.js"',
+            ticks,
+            "    const value = 42;",
+            ticks,
+            ticks,
+            "        const value = 42;",
+            ticks
+        ].join("\n");
+
+        function selected(name) {
+            return document.querySelector(`input[name="${name}"]:checked`).value;
+        }
+
+        const previous = {
+            replaceDiffWhitespace: selected("replaceDiffWhitespace"),
+            replaceDiffHighlight: selected("replaceDiffHighlight")
+        };
+
+        function choose(name, value) {
+            document.querySelector(`input[name="${name}"][value="${value}"]`).click();
+        }
+
+        function verifyAppearance(container) {
+            const indent = container.querySelector(".syntax-replace-indent.syntax-replace-removed");
+            const addedIndent = container.querySelector(".syntax-replace-indent.syntax-replace-added");
+            const blank = container.querySelector(".syntax-replace-line-break.syntax-replace-removed");
+
+            assert(indent && addedIndent && blank,
+                "Expected distinct incidental indentation and blank-line decorations");
+
+            equal(indent.textContent, "    ", "Incidental indentation changed its source");
+
+            const originalWidth = indent.getBoundingClientRect().width;
+
+            assert(originalWidth > 0, "Incidental indentation has no rendered width");
+
+            for (const highlight of ["diff", "underline", "none"]) {
+                choose("replaceDiffHighlight", highlight);
+
+                for (const whitespace of ["full", "dotted", "hidden"]) {
+                    choose("replaceDiffWhitespace", whitespace);
+
+                    for (const node of [indent, addedIndent]) {
+                        const style = getComputedStyle(node);
+                        const context = `${highlight}/${whitespace}`;
+
+                        equal(style.backgroundColor, "rgba(0, 0, 0, 0)",
+                            `Unexpected incidental indentation background: ${context}`);
+
+                        equal(style.textDecorationLine, whitespace === "hidden" ? "none" : "underline",
+                            `Incorrect independent whitespace decoration: ${context}`);
+
+                        if (whitespace !== "hidden") {
+                            equal(style.textDecorationStyle, whitespace === "dotted" ? "dotted" : "solid",
+                                `Incorrect whitespace underline style: ${context}`);
+
+                            equal(style.textDecorationThickness, whitespace === "dotted" ? "2px" : "3px",
+                                `Incorrect whitespace underline thickness: ${context}`);
+                        }
+                    }
+
+                    const marker = getComputedStyle(blank, "::before");
+
+                    if (highlight === "none" && whitespace === "hidden") {
+                        equal(marker.content, "none",
+                            "Blank-line marker remained visible with both decorations disabled");
+                    } else {
+                        equal(marker.borderBottomStyle, "dotted",
+                            `Missing blank-line marker: ${highlight}/${whitespace}`);
+                    }
+                }
+            }
+
+            equal(container.querySelector(".syntax-replace-indent.syntax-replace-removed"), indent,
+                "Changing whitespace preferences rebuilt the highlight layer");
+
+            equal(indent.getBoundingClientRect().width, originalWidth,
+                "Changing whitespace preferences altered text geometry");
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", source);
+            setEditor("inputSuffix", "@agent-end");
+
+            const rawEditor = $("agentRawInput");
+            const rawContainer = LineEditor.getContainer(rawEditor);
+
+            await until(() =>
+                rawContainer.querySelector(".syntax-replace-indent.syntax-replace-removed") &&
+                rawContainer.querySelector(".syntax-replace-line-break.syntax-replace-removed"),
+                "Raw whitespace decorations did not render");
+
+            verifyAppearance(rawContainer);
+
+            choose("replaceDiffHighlight", "underline");
+            choose("replaceDiffWhitespace", "hidden");
+
+            const actualIndent = [...rawContainer.querySelectorAll(".syntax-replace-removed")]
+                .find(node => node.textContent === "    " &&
+                    !node.classList.contains("syntax-replace-indent"));
+
+            assert(actualIndent, "Actual indentation edit was classified as incidental");
+
+            equal(getComputedStyle(actualIndent).textDecorationLine, "underline",
+                "Hidden mode concealed a genuine indentation edit");
+
+            equal(rawContainer.querySelector(".line-editor-highlight-content").textContent,
+                rawEditor.value, "Whitespace decoration changed the Raw mirror text");
+
+            equal(value("agentRawInput"), source, "Whitespace appearance changed stored source");
+
+            $("toolsInputMode").click();
+
+            await until(() => $("toolsInputMode").getAttribute("aria-pressed") === "true",
+                "Unable to open Tools for whitespace verification");
+
+            const module = [...$("agentInputArea").querySelectorAll(".agent-module")]
+                .find(node => node.querySelector(".agent-module-header")
+                    ?.textContent.startsWith("--- replace"));
+
+            assert(module, "Rendered replacement tool missing");
+
+            module.querySelector(".agent-module-header").click();
+
+            await until(() =>
+                module.querySelector(".syntax-replace-indent.syntax-replace-removed") &&
+                module.querySelector(".syntax-replace-indent.syntax-replace-added") &&
+                module.querySelector(".syntax-replace-line-break.syntax-replace-removed"),
+                "Tools whitespace decorations did not render");
+
+            verifyAppearance(module);
+
+            for (const editor of module.querySelectorAll("textarea")) {
+                const mirror = LineEditor.getContainer(editor)
+                    ?.querySelector(".line-editor-highlight-content");
+
+                if (mirror) equal(mirror.textContent, editor.value,
+                    "Whitespace decoration changed a rendered editor's mirror");
+            }
+
+            $("rawInputMode").click();
+
+            await until(() => $("rawInputMode").getAttribute("aria-pressed") === "true",
+                "Unable to return to Raw after whitespace verification");
+
+            equal(value("agentRawInput"), source,
+                "Whitespace rendering changed source during Tools round trip");
+
+            choose("replaceDiffWhitespace", "hidden");
+            $("replaceAppearanceReset").click();
+
+            equal(selected("replaceDiffWhitespace"), "dotted",
+                "Restore defaults did not reset the whitespace preference");
+        } finally {
+            $("rawInputMode").click();
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+
+            for (const [name, value] of Object.entries(previous)) choose(name, value);
+
+            await until(() => $("menuSettingsStatus").dataset.state === "success",
+                "Unable to restore appearance preferences");
+        }
+    });
+
+    await check("fragment sharing and independent mode restoration preserve exact source", async () => {
+        const agentRaw = value("agentRawInput");
+
+        setEditor("beforeOutput", "AGENT OUTPUT PREFIX\r");
+        setEditor("afterOutput", "\nAGENT OUTPUT SUFFIX");
+
+        $("shellMode").click();
+
+        equal(value("inputPrefix"), data.shellPrefix, "Shell prefix was not restored");
+        equal(value("inputSuffix"), data.shellSuffix, "Shell suffix was not restored");
+        equal(value("inputText"), data.shellRaw, "Shell raw input was not restored");
+        equal(value("beforeOutput"), "SHELL OUTPUT PREFIX\r\n", "Shell output prefix changed");
+        equal(value("afterOutput"), "\r\nSHELL OUTPUT SUFFIX", "Shell output suffix changed");
+
+        $("agentMode").click();
+
+        equal(value("inputPrefix"), data.agentPrefix, "Agent prefix was not restored");
+        equal(value("inputSuffix"), data.agentSuffix, "Agent suffix was not restored");
+        equal(value("agentRawInput"), agentRaw, "Agent raw input changed");
+        equal(value("beforeOutput"), "AGENT OUTPUT PREFIX\r", "Agent output prefix changed");
+
+        const originalConfirm = window.confirm;
+        let confirmations = 0;
+
+        try {
+            window.confirm = () => {
+                confirmations++;
+                return false;
+            };
+
+            $("shareInputFragments").click();
+
+            assert(!$("shareInputFragments").checked,
+                "Cancelled sharing transition still changed the setting.");
+
+            equal(value("inputPrefix"), data.agentPrefix,
+                "Cancelled sharing transition changed source");
+
+            window.confirm = () => {
+                confirmations++;
+                return true;
+            };
+
+            $("shareInputFragments").click();
+
+            assert($("shareInputFragments").checked, "Input sharing was not enabled");
+            assert(!$("shareOutputFragments").checked, "Input sharing changed output sharing");
+
+            $("shellMode").click();
+
+            equal(value("inputPrefix"), data.agentPrefix, "Shared prefix not visible in Shell");
+            equal(value("inputSuffix"), data.agentSuffix, "Shared suffix not visible in Shell");
+            equal(value("beforeOutput"), "SHELL OUTPUT PREFIX\r\n", "Output should remain independent");
+
+            $("agentMode").click();
+            $("shareInputFragments").click();
+
+            assert(!$("shareInputFragments").checked, "Input sharing was not disabled");
+
+            $("shellMode").click();
+
+            equal(value("inputPrefix"), data.shellPrefix, "Parked Shell prefix was lost");
+            equal(value("inputSuffix"), data.shellSuffix, "Parked Shell suffix was lost");
+
+            $("shareOutputFragments").click();
+
+            assert($("shareOutputFragments").checked, "Output sharing was not enabled");
+            assert(!$("shareInputFragments").checked, "Output sharing changed input sharing");
+
+            $("agentMode").click();
+
+            equal(value("beforeOutput"), "SHELL OUTPUT PREFIX\r\n", "Shared output prefix missing");
+            equal(value("inputPrefix"), data.agentPrefix, "Independent Agent prefix changed");
+
+            $("shellMode").click();
+            $("shareOutputFragments").click();
+            $("agentMode").click();
+
+            equal(value("beforeOutput"), "AGENT OUTPUT PREFIX\r", "Parked Agent output prefix lost");
+            equal(value("afterOutput"), "\nAGENT OUTPUT SUFFIX", "Parked Agent output suffix lost");
+
+            equal(confirmations, 5, "Unexpected conflict confirmation count");
+
+            $("clearButton").click();
+            $("shellMode").click();
+
+            equal(value("inputPrefix"), data.shellPrefix, "Clear erased inactive Shell prefix");
+            equal(value("inputText"), data.shellRaw, "Clear erased inactive Shell input");
+            equal(value("inputSuffix"), data.shellSuffix, "Clear erased inactive Shell suffix");
+            equal(value("beforeOutput"), "SHELL OUTPUT PREFIX\r\n", "Clear erased inactive output prefix");
+        } finally {
+            window.confirm = originalConfirm;
+        }
+    });
+
+    await check("all Menu preferences are saved through the real settings service", async () => {
+        function setSlider(id, value) {
+            const input = $(id);
+            input.value = String(value);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+
+        const originalConfirm = window.confirm;
+
+        try {
+            window.confirm = () => true;
+
+            if (!$("shareInputFragments").checked) $("shareInputFragments").click();
+            if (!$("shareOutputFragments").checked) $("shareOutputFragments").click();
+
+            setSlider("focusDimming", 63);
+            setSlider("focusGrayscale", 72);
+
+            setSlider("replaceSameSyntax", 160);
+            setSlider("replaceDiffContrast", 83);
+
+            document.querySelector('input[name="replaceDiffHighlight"][value="underline"]').click();
+            document.querySelector('input[name="replaceDiffSyntax"][value="diff"]').click();
+            document.querySelector('input[name="replaceDiffWhitespace"][value="hidden"]').click();
+
+            await until(() => $("menuSettingsStatus").dataset.state === "success",
+                "Menu preferences were not saved.");
+        } finally {
+            window.confirm = originalConfirm;
+        }
     });
 
     return results;
@@ -357,18 +1801,69 @@ app.whenReady().then(async () => {
         assert.equal(runs[0].mode, "shell");
         assert.equal(runs[0].input, shellPrefix + "\n" + shellRaw + shellSuffix);
 
-        const malformed = agentPrefix + "\n" + agentBody + "\n" + agentSuffix + "invalid\n" + shellSuffix;
+        const malformed = agentPrefix + "\n" + agentBody + "\n" + agentSuffix + "invalid";
         const corrected = agentPrefix + "\n" + agentBody + "\n" + agentSuffix;
         const edited = corrected.replace("~~:echo hello", "~~:echo hello edited");
 
         assert.ok(parsedSources.includes(malformed));
         assert.ok(parsedSources.includes(corrected));
-        assert.equal(parsedSources.at(-1), edited);
+        assert.equal(parsedSourceAtRun[1], edited,
+            "Agent execution did not use the expected parsed source");
 
         assert.equal(runs[1].mode, "agent");
         assert.deepEqual(runs[1].input, agent.parse(edited).modules);
 
         results.push("IPC payloads match exact source and invalid input never starts a run");
+
+        const expectedSettings = {
+            shareInputFragments: true,
+            shareOutputFragments: true,
+            focusDimming: 63,
+            focusGrayscale: 72,
+            replaceSameSyntax: 160,
+            replaceDiffSyntax: "diff",
+            replaceDiffHighlight: "underline",
+            replaceDiffWhitespace: "hidden",
+            replaceDiffContrast: 83
+        };
+
+        assert.deepEqual(createSettingsConfig(settingsFile).load(), expectedSettings);
+
+        await window.loadFile(path.join(__dirname, "../../ui/index.html"));
+
+        const restored = await window.webContents.executeJavaScript(`
+            (async () => {
+                const $ = id => document.getElementById(id);
+                const start = performance.now();
+
+                while ($("menuSettingsStatus").dataset.state === "loading") {
+                    if (performance.now() - start > 4000) throw new Error("Settings restore timed out");
+                    await new Promise(resolve => setTimeout(resolve, 20));
+                }
+
+                if ($("menuSettingsStatus").dataset.state !== "success") {
+                    throw new Error($("menuSettingsStatus").textContent);
+                }
+
+                const radio = name => document.querySelector('input[name="' + name + '"]:checked').value;
+
+                return {
+                    shareInputFragments: $("shareInputFragments").checked,
+                    shareOutputFragments: $("shareOutputFragments").checked,
+                    focusDimming: $("focusDimming").valueAsNumber,
+                    focusGrayscale: $("focusGrayscale").valueAsNumber,
+                    replaceSameSyntax: $("replaceSameSyntax").valueAsNumber,
+                    replaceDiffSyntax: radio("replaceDiffSyntax"),
+                    replaceDiffHighlight: radio("replaceDiffHighlight"),
+                    replaceDiffWhitespace: radio("replaceDiffWhitespace"),
+                    replaceDiffContrast: $("replaceDiffContrast").valueAsNumber
+                };
+            })()
+        `);
+
+        assert.deepEqual(restored, expectedSettings);
+
+        results.push("all Menu preferences restore from disk after renderer recreation");
 
         for (const result of results) {
             fs.writeSync(1, `PASS: ${result}\n`);

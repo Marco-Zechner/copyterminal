@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("copyTerminal", {
     chooseRootFolder: () => ipcRenderer.invoke("select-root-folder"),
     getAppInfo: () => ipcRenderer.invoke("app:info"),
+    loadMenuSettings: () => ipcRenderer.invoke("menu-settings:load"),
+    saveMenuSettings: patch => ipcRenderer.invoke("menu-settings:save", patch),
     start: (mode, input, cwd) => ipcRenderer.invoke("terminal:start", { mode, input, cwd }),
     stop: () => ipcRenderer.invoke("terminal:stop"),
     copy: text => ipcRenderer.invoke("copy-text", text),

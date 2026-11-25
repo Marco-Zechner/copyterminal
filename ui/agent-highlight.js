@@ -409,8 +409,34 @@
             output.push(line.eol);
         }
 
-        function flushPayload() {
-            output.push(...tokenizePayload(payload, fence.language, prism));
+        function flushPayload(complete = false) {
+            let tokens = tokenizePayload(payload, fence.language, prism);
+
+            if (pending?.type === "replace") {
+                if (complete && pending.remaining === 2) {
+                    pending.comparison = {
+                        index: output.length,
+                        tokens
+                    };
+                } else if (complete && pending.remaining === 1 && pending.comparison) {
+                    const projection = typeof module !== "undefined" && module.exports
+                        ? require("./highlight-projection")
+                        : window.HighlightProjection;
+
+                    const previous = pending.comparison;
+
+                    if (projection) {
+                        const highlighted = projection.highlightReplacement(previous.tokens, tokens, true);
+
+                        output[previous.index] = token("replace-payload", highlighted.before);
+                        tokens = highlighted.after;
+                    }
+                }
+
+                tokens = [token("replace-payload", tokens)];
+            }
+
+            output.push(...tokens);
             payload = [];
         }
 
@@ -421,7 +447,7 @@
 
             if (fence) {
                 if (closingFence(line.text, fence.length)) {
-                    flushPayload();
+                    flushPayload(true);
 
                     emit([token("agent-fence", line.text)], line);
 
@@ -461,7 +487,13 @@
                     language: languageForTool(tool?.type, tool?.args, opening.label)
                 };
 
-                emit([token("agent-fence", line.text)], line);
+                const openingToken = token("agent-fence", line.text);
+
+                if (tool?.type === "replace") {
+                    openingToken.focusGroup = tool.focusGroup;
+                }
+
+                emit([openingToken], line);
                 continue;
             }
 
@@ -479,7 +511,7 @@
                     remaining = 1;
                 }
 
-                pending = remaining ? { type, args, remaining } : null;
+                pending = remaining ? { type, args, remaining, focusGroup: i } : null;
 
                 emit(tokens, line);
                 continue;

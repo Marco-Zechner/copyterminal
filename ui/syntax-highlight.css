@@ -85,88 +85,218 @@
 .syntax-prolog,
 .syntax-doctype,
 .syntax-cdata {
-    color: #8b98aa;
+    --syntax-ink: #8b98aa;
+    color: var(--syntax-ink);
 }
 
 .syntax-keyword,
 .syntax-atrule,
 .syntax-important {
-    color: #c9a0ef;
+    --syntax-ink: #c9a0ef;
+    color: var(--syntax-ink);
 }
 
 .syntax-string,
 .syntax-char,
 .syntax-attr-value,
 .syntax-regex {
-    color: #a3d39c;
+    --syntax-ink: #a3d39c;
+    color: var(--syntax-ink);
 }
 
 .syntax-number,
 .syntax-boolean,
 .syntax-constant,
 .syntax-symbol {
-    color: #e3ad83;
+    --syntax-ink: #e3ad83;
+    color: var(--syntax-ink);
 }
 
 .syntax-variable,
 .syntax-property,
 .syntax-attr-name,
 .syntax-parameter {
-    color: #91c1f2;
+    --syntax-ink: #91c1f2;
+    color: var(--syntax-ink);
 }
 
 .syntax-function,
 .syntax-function-name,
 .syntax-method {
-    color: #e8d28f;
+    --syntax-ink: #e8d28f;
+    color: var(--syntax-ink);
 }
 
 .syntax-class-name,
 .syntax-builtin,
 .syntax-namespace {
-    color: #81d3cb;
+    --syntax-ink: #81d3cb;
+    color: var(--syntax-ink);
 }
 
 .syntax-operator,
 .syntax-punctuation {
-    color: #c0cad9;
+    --syntax-ink: #c0cad9;
+    color: var(--syntax-ink);
 }
 
 .syntax-tag,
 .syntax-selector {
-    color: #e7a2b0;
+    --syntax-ink: #e7a2b0;
+    color: var(--syntax-ink);
 }
 
 .syntax-inserted,
 .syntax-inserted-sign {
-    color: #8ed6a4;
+    --syntax-ink: #8ed6a4;
+    color: var(--syntax-ink);
     background-color: rgba(50, 130, 76, 0.15);
 }
 
 .syntax-deleted,
 .syntax-deleted-sign {
-    color: #efa0a0;
+    --syntax-ink: #efa0a0;
+    color: var(--syntax-ink);
     background-color: rgba(180, 65, 65, 0.15);
 }
 
 .syntax-coord {
-    color: #9caaff;
+    --syntax-ink: #9caaff;
+    color: var(--syntax-ink);
 }
 
 .syntax-agent-boundary,
 .syntax-agent-directive {
-    color: #c9a0ef;
+    --syntax-ink: #c9a0ef;
+    color: var(--syntax-ink);
 }
 
 .syntax-agent-tool {
-    color: #91c1f2;
+    --syntax-ink: #91c1f2;
+    color: var(--syntax-ink);
 }
 
 .syntax-agent-argument {
-    color: #e8d28f;
+    --syntax-ink: #e8d28f;
+    color: var(--syntax-ink);
 }
 
 .syntax-agent-fence,
 .syntax-agent-transport {
-    color: #8b98aa;
+    --syntax-ink: #8b98aa;
+    color: var(--syntax-ink);
+}
+
+/* Replacement appearance remains independent of syntax tokenization. */
+.syntax-replace-payload {
+    --syntax-ink: #d8dee9;
+    color: var(--syntax-ink);
+}
+
+.syntax-replace-removed {
+    --replace-diff-ink: var(--replace-removed-ink, 239 160 160);
+    --replace-diff-background: 202 65 65;
+}
+
+.syntax-replace-added {
+    --replace-diff-ink: var(--replace-added-ink, 142 214 164);
+    --replace-diff-background: 49 153 85;
+}
+
+/* Do not mix backgrounds from embedded grammars with replacement diffs. */
+.syntax-replace-payload .syntax-token:not(.syntax-replace-removed, .syntax-replace-added) {
+    background-color: transparent;
+}
+
+/* Blend each unchanged token independently, including uncolored text.
+   Never apply opacity to an ancestor containing changed content. */
+#inputDocument[data-replace-same-mode="white"] .syntax-replace-payload,
+#inputDocument[data-replace-same-mode="white"] .syntax-replace-payload
+.syntax-token:not(.syntax-replace-removed, .syntax-replace-added, .syntax-replace-removed *, .syntax-replace-added *) {
+    color: #d8dee9;
+}
+
+#inputDocument[data-replace-same-mode="blend"] .syntax-replace-payload,
+#inputDocument[data-replace-same-mode="blend"] .syntax-replace-payload
+.syntax-token:not(.syntax-replace-removed, .syntax-replace-added, .syntax-replace-removed *, .syntax-replace-added *) {
+    color: color-mix(in srgb, var(--syntax-ink, #d8dee9) var(--replace-same-strength, 100%), var(--replace-same-target, #d8dee9));
+}
+
+/* Changed text restores the original syntax palette independently. */
+#inputDocument :is(.syntax-replace-removed, .syntax-replace-added),
+#inputDocument :is(.syntax-replace-removed, .syntax-replace-added) .syntax-token {
+    color: var(--syntax-ink, #d8dee9);
+}
+
+#inputDocument[data-replace-diff-syntax="white"] :is(.syntax-replace-removed, .syntax-replace-added),
+#inputDocument[data-replace-diff-syntax="white"] :is(.syntax-replace-removed, .syntax-replace-added) * {
+    color: #d8dee9;
+}
+
+#inputDocument[data-replace-diff-syntax="diff"] :is(.syntax-replace-removed, .syntax-replace-added),
+#inputDocument[data-replace-diff-syntax="diff"] :is(.syntax-replace-removed, .syntax-replace-added) * {
+    color: rgb(var(--replace-diff-ink));
+}
+
+#inputDocument[data-replace-diff-highlight="diff"] :is(.syntax-replace-removed, .syntax-replace-added) {
+    background-color: rgb(var(--replace-diff-background) / var(--replace-background-alpha, 0.32));
+}
+
+#inputDocument[data-replace-diff-highlight="underline"] :is(.syntax-replace-removed, .syntax-replace-added) {
+    text-decoration-line: underline;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 2px;
+    text-decoration-skip-ink: none;
+    text-decoration-color: rgb(var(--replace-diff-ink) / var(--replace-underline-alpha, 0.8));
+}
+
+/* Incidental indentation has its own appearance setting, independent
+   of the decoration applied to changed code. */
+#inputDocument .syntax-replace-indent:is(.syntax-replace-removed, .syntax-replace-added) {
+    background-color: transparent;
+    text-decoration: none;
+}
+
+#inputDocument:is([data-replace-diff-whitespace="full"], [data-replace-diff-whitespace="dotted"])
+.syntax-replace-indent:is(.syntax-replace-removed, .syntax-replace-added) {
+    text-decoration-line: underline;
+    text-decoration-style: solid;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 2px;
+    text-decoration-skip-ink: none;
+    text-decoration-color: rgb(var(--replace-diff-ink) / var(--replace-underline-alpha, 0.8));
+}
+
+#inputDocument[data-replace-diff-whitespace="dotted"]
+.syntax-replace-indent:is(.syntax-replace-removed, .syntax-replace-added) {
+    text-decoration-style: dotted;
+    text-decoration-thickness: 2px;
+    text-decoration-color: rgb(var(--replace-diff-ink) / calc(var(--replace-underline-alpha, 0.8) * 0.5));
+}
+
+/* Keep blank-line changes visible whenever either code highlighting
+   or whitespace highlighting is enabled. */
+#inputDocument:is([data-replace-diff-highlight="diff"], [data-replace-diff-highlight="underline"], [data-replace-diff-whitespace="full"], [data-replace-diff-whitespace="dotted"])
+.syntax-replace-line-break:is(.syntax-replace-removed, .syntax-replace-added) {
+    position: relative;
+    background-color: transparent;
+    text-decoration: none;
+}
+
+#inputDocument:is([data-replace-diff-highlight="diff"], [data-replace-diff-highlight="underline"], [data-replace-diff-whitespace="full"], [data-replace-diff-whitespace="dotted"])
+.syntax-replace-line-break::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.9em;
+    width: 0.8ch;
+    height: 0;
+    border-bottom: 2px dotted rgb(var(--replace-diff-ink) / var(--replace-underline-alpha, 0.8));
+    pointer-events: none;
+}
+
+/* Apply independent appearance settings without changing token geometry. */
+.syntax-agent-focus-dim {
+    opacity: var(--agent-unfocused-opacity, 0.78);
+    filter: grayscale(var(--agent-unfocused-grayscale, 0));
 }

@@ -131,6 +131,13 @@ function createDom() {
 
             return state ? state.accept(textarea.value) : textarea.value;
         },
+        attachComparison(before, after, { beforeSource, afterSource, pathInput }) {
+            LineEditor.attach(before, { source: beforeSource, pathInput, managedHighlight: true });
+            LineEditor.attach(after, { source: afterSource, pathInput, managedHighlight: true });
+
+            before.comparisonPeer = after;
+            after.comparisonPeer = before;
+        },
         detach(textarea) {
             textarea.detached = true;
             editorStates.delete(textarea);
@@ -225,6 +232,13 @@ test("rendered payload editors use exact sources and appropriate highlighting op
         const editors = renderer.element.querySelectorAll("textarea");
 
         assert.equal(editors.length, item.fields.length, item.type);
+
+        if (item.type === "replace") {
+            assert.equal(editors[0].comparisonPeer, editors[1]);
+            assert.equal(editors[1].comparisonPeer, editors[0]);
+            assert.equal(editors[0].editorOptions.managedHighlight, true);
+            assert.equal(editors[1].editorOptions.managedHighlight, true);
+        }
 
         for (let i = 0; i < editors.length; i++) {
             const editor = editors[i];

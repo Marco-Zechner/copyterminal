@@ -804,12 +804,13 @@
         if (current) list.scrollTop = list.scrollHeight;
     }
 
-    function start({ mode, input, outputView, inputSource }) {
+    function start({ mode, input, outputView, inputSource, outputSource }) {
         const entry = {
             id: nextId++,
             mode,
             input: clone(input),
             inputSource: clone(inputSource),
+            outputSource: clone(outputSource),
             rawOutput: "",
             processedOutput: "",
             rawTotals: { lines: 0, chars: 0, _hasPartialLine: false, _pendingCR: false },

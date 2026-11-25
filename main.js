@@ -12,6 +12,7 @@ const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config
 const APP_STARTED_AT = new Date().toLocaleString();
 
 const globalIgnoreConfig = createGlobalIgnoreConfig();
+const menuSettingsConfig = require("./settings-config").createSettingsConfig();
 
 const modules = {
     shell: require("./shell"),
@@ -66,6 +67,22 @@ ipcMain.handle("copy-text", (_event, value) => {
 ipcMain.handle("read-text", () => clipboard.readText());
 ipcMain.handle("app:info", () => ({ version: app.getVersion(), startedAt: APP_STARTED_AT }));
 ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
+
+ipcMain.handle("menu-settings:load", () => {
+    try {
+        return { ok: true, settings: menuSettingsConfig.load() };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
+ipcMain.handle("menu-settings:save", (_event, patch) => {
+    try {
+        return { ok: true, settings: menuSettingsConfig.save(patch) };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
 
 ipcMain.handle("global-ignore:load", () => {
     try {

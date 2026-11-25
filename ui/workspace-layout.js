@@ -164,8 +164,8 @@
         return { render };
     }
 
-    const inputStack = createStack("inputPane", "inputPrefixBlock", "inputPrefixSplitter", "inputSuffixBlock", "inputSuffixSplitter", 120);
-    const outputStack = createStack("outputPane", "beforeOutputBlock", "beforeOutputSplitter", "afterOutputBlock", "afterOutputSplitter", 110);
+    const inputStack = createStack("inputDocument", "inputPrefixBlock", "inputPrefixSplitter", "inputSuffixBlock", "inputSuffixSplitter", 120);
+    const outputStack = createStack("outputDocument", "beforeOutputBlock", "beforeOutputSplitter", "afterOutputBlock", "afterOutputSplitter", 110);
 
     function refresh() {
         resizeWidths();
@@ -176,5 +176,14 @@
 
     window.WorkspaceLayout = { refresh };
     new ResizeObserver(refresh).observe(workspace);
+
+    const documentObserver = new ResizeObserver(() => {
+        inputStack.render();
+        outputStack.render();
+    });
+
+    documentObserver.observe($("inputDocument"));
+    documentObserver.observe($("outputDocument"));
+
     refresh();
 })();

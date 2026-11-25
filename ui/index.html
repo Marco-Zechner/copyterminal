@@ -55,9 +55,99 @@
                     <div id="menuModeHint" class="side-card-text">Shell runs prefix + raw + suffix.</div>
                 </div>
                 <div class="side-card">
+                    <div class="side-card-title">Fragment sharing</div>
+                    <label class="fragment-sharing-option">
+                        <input type="checkbox" id="shareInputFragments">
+                        <span>Share input prefix and suffix</span>
+                    </label>
+                    <label class="fragment-sharing-option">
+                        <input type="checkbox" id="shareOutputFragments">
+                        <span>Share output prefix and suffix</span>
+                    </label>
+                    <div class="side-card-text">Unchecked: Shell and Agent retain separate values.</div>
+                </div>
+                <div class="side-card">
+                    <div class="side-card-title">Codeblock focus</div>
+                    <div class="focus-appearance-control">
+                        <label for="focusDimming">
+                            <span>Dimming</span>
+                            <output id="focusDimmingValue" for="focusDimming">22%</output>
+                        </label>
+                        <input type="range" id="focusDimming" min="0" max="80" step="1" value="22">
+                        <div class="focus-appearance-endpoints">
+                            <span>Same brightness</span>
+                            <span>Very dim</span>
+                        </div>
+                    </div>
+                    <div class="focus-appearance-control">
+                        <label for="focusGrayscale">
+                            <span>Grayscale</span>
+                            <output id="focusGrayscaleValue" for="focusGrayscale">0%</output>
+                        </label>
+                        <input type="range" id="focusGrayscale" min="0" max="100" step="1" value="0">
+                        <div class="focus-appearance-endpoints">
+                            <span>Same color</span>
+                            <span>Gray color</span>
+                        </div>
+                    </div>
+                    <button id="focusAppearanceReset">Restore defaults</button>
+                    <div class="side-card-text">Applies only to unfocused Agent input regions.</div>
+                </div>
+                <div class="side-card">
+                    <div class="side-card-title">Replace</div>
+                    <div class="focus-appearance-control">
+                        <label for="replaceSameSyntax">
+                            <span>Same syntax</span>
+                            <output id="replaceSameSyntaxValue" for="replaceSameSyntax">Syntax</output>
+                        </label>
+                        <input type="range" id="replaceSameSyntax" min="0" max="200" step="1" value="100" title="Hold Ctrl to snap to White, Syntax or Dimmed">
+                        <div class="focus-appearance-endpoints replace-slider-endpoints">
+                            <span>White</span><span>Syntax</span><span>Dimmed</span>
+                        </div>
+                    </div>
+                    <fieldset class="replace-appearance-option">
+                        <legend>Diff syntax</legend>
+                        <div class="replace-appearance-toggle">
+                            <label><input type="radio" name="replaceDiffSyntax" value="white" checked><span>White</span></label>
+                            <label><input type="radio" name="replaceDiffSyntax" value="diff"><span>Diff</span></label>
+                            <label><input type="radio" name="replaceDiffSyntax" value="syntax"><span>Syntax</span></label>
+                        </div>
+                    </fieldset>
+                    <fieldset class="replace-appearance-option">
+                        <legend>Diff highlight</legend>
+                        <div class="replace-appearance-toggle">
+                            <label><input type="radio" name="replaceDiffHighlight" value="diff" checked><span>Diff</span></label>
+                            <label><input type="radio" name="replaceDiffHighlight" value="underline"><span>Underline</span></label>
+                            <label><input type="radio" name="replaceDiffHighlight" value="none"><span>None</span></label>
+                        </div>
+                    </fieldset>
+                    <fieldset class="replace-appearance-option">
+                        <legend>Diff whitespace</legend>
+                        <div class="replace-appearance-toggle">
+                            <label><input type="radio" name="replaceDiffWhitespace" value="full"><span>Full</span></label>
+                            <label><input type="radio" name="replaceDiffWhitespace" value="dotted" checked><span>Dotted</span></label>
+                            <label><input type="radio" name="replaceDiffWhitespace" value="hidden"><span>Hidden</span></label>
+                        </div>
+                    </fieldset>
+                    <div class="focus-appearance-control">
+                        <label for="replaceDiffContrast">
+                            <span>Diff contrast</span>
+                            <output id="replaceDiffContrastValue" for="replaceDiffContrast">Normal</output>
+                        </label>
+                        <input type="range" id="replaceDiffContrast" min="0" max="100" step="1" value="50" title="Hold Ctrl to snap to Low, Normal or High">
+                        <div class="focus-appearance-endpoints replace-slider-endpoints">
+                            <span>Low</span><span>Normal</span><span>High</span>
+                        </div>
+                    </div>
+                    <div class="side-card-text">Hold Ctrl while adjusting a slider to snap to its three anchors.</div>
+                    <button id="replaceAppearanceReset">Restore defaults</button>
+                    <div class="side-card-text">Applies to replace payloads in Raw and Tools.</div>
+                </div>
+                <div class="side-card">
                     <div class="side-card-title">Agent view</div>
                     <div class="side-card-text" title="Tools view renders parsed agent modules. Raw view edits the body between the markers.">Tools view renders parsed agent modules. Raw view edits the body between the markers.</div>
                 </div>
+                <div class="side-card-text" id="menuSettingsStatus" role="status" aria-live="polite" data-state="loading">Loading settings...</div>
             </div>
         </aside>
 
@@ -66,58 +156,60 @@
         <section id="inputPanel" class="workspace-panel" aria-label="Input">
             <div class="panel-rail">Input</div>
             <div id="inputPane" class="stack-pane panel-content">
-                <div id="inputPrefixBlock" class="stack-block stack-fixed">
-                    <div class="stack-block-title">Prefix input</div>
-                    <textarea wrap="off" id="inputPrefix" spellcheck="false" placeholder="Prepended before every run..."></textarea>
-                </div>
-
-                <div id="inputPrefixSplitter" class="splitter splitter-horizontal" title="Resize prefix input"></div>
-
-                <div id="inputCenterBlock" class="stack-block stack-fill">
-                    <div id="inputCenterTitle" class="stack-block-title">Raw input</div>
-
-                    <div id="shellInputArea" class="editor-host">
-                        <textarea wrap="off" id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
+                <div id="inputDocument" class="workspace-document">
+                    <div id="inputPrefixBlock" class="stack-block stack-fixed">
+                        <div class="stack-block-title">Prefix input</div>
+                        <textarea wrap="off" id="inputPrefix" spellcheck="false" placeholder="Prepended before every run..."></textarea>
                     </div>
 
-                    <div id="agentRawInputArea" class="editor-host" hidden>
-                        <textarea wrap="off" id="agentRawInput" spellcheck="false" placeholder="Paste the full Agent response, including @agent-start and @agent-end..."></textarea>
-                    </div>
+                    <div id="inputPrefixSplitter" class="splitter splitter-horizontal" title="Resize prefix input"></div>
 
-                    <div id="agentRenderedArea" class="editor-host" hidden>
-                        <div id="agentInputArea" class="agent-input-list">
-                            <div class="agent-empty">Switch to Tools after entering valid Agent input.</div>
+                    <div id="inputCenterBlock" class="stack-block stack-fill">
+                        <div id="inputCenterTitle" class="stack-block-title">Raw input</div>
+
+                        <div id="shellInputArea" class="editor-host">
+                            <textarea wrap="off" id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
                         </div>
-                    </div>
 
-                    <details id="globalIgnorePanel" class="global-ignore-panel" hidden>
-                        <summary>
-                            <span>Global ignore rules</span>
-                            <span id="globalIgnoreDirty" class="global-ignore-dirty" hidden>Unsaved</span>
-                        </summary>
+                        <div id="agentRawInputArea" class="editor-host" hidden>
+                            <textarea wrap="off" id="agentRawInput" spellcheck="false" placeholder="Paste the Agent response here. Boundaries may also be in prefix and suffix..."></textarea>
+                        </div>
 
-                        <div class="global-ignore-body">
-                            <div class="global-ignore-description">
-                                Applies to tree and search across all projects. Uses .gitignore syntax. Bypass with all=true.
-                            </div>
-
-                            <textarea wrap="off" id="globalIgnoreInput" aria-label="Global ignore rules" spellcheck="false" placeholder="node_modules/&#10;*.log&#10;build/" readonly></textarea>
-
-                            <div class="global-ignore-actions">
-                                <span id="globalIgnoreStatus" role="status" aria-live="polite">Loading...</span>
-                                <button id="globalIgnoreReload" disabled>Reload</button>
-                                <button id="globalIgnoreSave" class="primary" disabled>Save</button>
+                        <div id="agentRenderedArea" class="editor-host" hidden>
+                            <div id="agentInputArea" class="agent-input-list">
+                                <div class="agent-empty">Switch to Tools after entering valid Agent input.</div>
                             </div>
                         </div>
-                    </details>
+                    </div>
+
+                    <div id="inputSuffixSplitter" class="splitter splitter-horizontal" title="Resize suffix input"></div>
+
+                    <div id="inputSuffixBlock" class="stack-block stack-fixed">
+                        <div class="stack-block-title">Suffix input</div>
+                        <textarea wrap="off" id="inputSuffix" spellcheck="false" placeholder="Appended after every run..."></textarea>
+                    </div>
                 </div>
 
-                <div id="inputSuffixSplitter" class="splitter splitter-horizontal" title="Resize suffix input"></div>
+                <details id="globalIgnorePanel" class="global-ignore-panel" hidden>
+                    <summary>
+                        <span>Global ignore rules</span>
+                        <span id="globalIgnoreDirty" class="global-ignore-dirty" hidden>Unsaved</span>
+                    </summary>
 
-                <div id="inputSuffixBlock" class="stack-block stack-fixed">
-                    <div class="stack-block-title">Suffix input</div>
-                    <textarea wrap="off" id="inputSuffix" spellcheck="false" placeholder="Appended after every run..."></textarea>
-                </div>
+                    <div class="global-ignore-body">
+                        <div class="global-ignore-description">
+                            Applies to tree and search across all projects. Uses .gitignore syntax. Bypass with all=true.
+                        </div>
+
+                        <textarea wrap="off" id="globalIgnoreInput" aria-label="Global ignore rules" spellcheck="false" placeholder="node_modules/&#10;*.log&#10;build/" readonly></textarea>
+
+                        <div class="global-ignore-actions">
+                            <span id="globalIgnoreStatus" role="status" aria-live="polite">Loading...</span>
+                            <button id="globalIgnoreReload" disabled>Reload</button>
+                            <button id="globalIgnoreSave" class="primary" disabled>Save</button>
+                        </div>
+                    </div>
+                </details>
             </div>
         </section>
 
@@ -126,23 +218,25 @@
         <section id="outputPanel" class="workspace-panel" aria-label="Output">
             <div class="panel-rail">Output</div>
             <div id="outputPane" class="stack-pane panel-content">
-                <div id="beforeOutputBlock" class="stack-block stack-fixed">
-                    <div class="stack-block-title">Prefix output</div>
-                    <textarea wrap="off" id="beforeOutput" spellcheck="false" placeholder="Text added before every output..."></textarea>
-                </div>
+                <div id="outputDocument" class="workspace-document">
+                    <div id="beforeOutputBlock" class="stack-block stack-fixed">
+                        <div class="stack-block-title">Prefix output</div>
+                        <textarea wrap="off" id="beforeOutput" spellcheck="false" placeholder="Text added before every output..."></textarea>
+                    </div>
 
-                <div id="beforeOutputSplitter" class="splitter splitter-horizontal" title="Resize prefix output"></div>
+                    <div id="beforeOutputSplitter" class="splitter splitter-horizontal" title="Resize prefix output"></div>
 
-                <div id="outputCenterBlock" class="stack-block stack-fill">
-                    <div id="outputCenterTitle" class="stack-block-title">Processed output</div>
-                    <textarea wrap="off" id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
-                </div>
+                    <div id="outputCenterBlock" class="stack-block stack-fill">
+                        <div id="outputCenterTitle" class="stack-block-title">Processed output</div>
+                        <textarea wrap="off" id="outputText" readonly spellcheck="false" placeholder="Command output will appear here..."></textarea>
+                    </div>
 
-                <div id="afterOutputSplitter" class="splitter splitter-horizontal" title="Resize suffix output"></div>
+                    <div id="afterOutputSplitter" class="splitter splitter-horizontal" title="Resize suffix output"></div>
 
-                <div id="afterOutputBlock" class="stack-block stack-fixed">
-                    <div class="stack-block-title">Suffix output</div>
-                    <textarea wrap="off" id="afterOutput" spellcheck="false" placeholder="Text added after every output..."></textarea>
+                    <div id="afterOutputBlock" class="stack-block stack-fixed">
+                        <div class="stack-block-title">Suffix output</div>
+                        <textarea wrap="off" id="afterOutput" spellcheck="false" placeholder="Text added after every output..."></textarea>
+                    </div>
                 </div>
             </div>
 
@@ -189,6 +283,7 @@
     <script src="editor-state.js"></script>
     <script src="line-editor.js"></script>
     <script src="document-highlight.js"></script>
+    <script src="fragment-state.js"></script>
     <script src="../agent/modules/raw/ui.js"></script>
     <script src="../agent/modules/text/ui.js"></script>
     <script src="../agent/tools/ui.js"></script>
@@ -209,6 +304,7 @@
     <script src="workspace-layout.js"></script>
     <script src="agent-source.js"></script>
     <script src="agent-diagnostics.js"></script>
+    <script src="menu-settings.js"></script>
     <script src="ui.js"></script>
     <script src="global-ignore.js"></script>
 </body>

@@ -49,6 +49,10 @@
         let cachedText = null;
         let cachedLanguage = null;
         let previousLineCount = null;
+        let previousFirstLine = null;
+        let previousDigits = null;
+        let firstLine = 1;
+        let minimumDigits = 2;
         let gutterWidth = "38px";
         let disposed = false;
         let composing = false;
@@ -257,20 +261,26 @@
             }, highlighter.LIMITS.debounceMs);
         }
 
+        let unnumberedRows = new Set();
+
         function update() {
             if (disposed) return;
 
             const lineCount = Math.max(1, textarea.value.split(/\r\n|\r|\n/).length);
 
-            if (previousLineCount !== lineCount) {
-                previousLineCount = lineCount;
+            const digits = Math.max(minimumDigits, String(firstLine + lineCount - 1).length);
 
-                const digits = Math.max(2, String(lineCount).length);
+            if (previousLineCount !== lineCount ||
+                previousFirstLine !== firstLine || previousDigits !== digits) {
+                previousLineCount = lineCount;
+                previousFirstLine = firstLine;
+                previousDigits = digits;
+
                 gutterWidth = `${digits * 9 + 18}px`;
 
                 numbers.textContent = Array.from({
                     length: lineCount
-                }, (_, i) => i + 1).join("\n");
+                }, (_, i) => unnumberedRows.has(i) ? "-" : firstLine + i).join("\n");
 
                 gutter.style.width = gutterWidth;
                 gutter.style.flexBasis = gutterWidth;
@@ -291,6 +301,30 @@
 
             language = next;
             updateHighlight();
+        }
+
+        function setLineNumbers(start, digits, suppressedRows = []) {
+            if (!Number.isSafeInteger(start) || start < 1 ||
+                !Number.isSafeInteger(digits) || digits < 2 ||
+                !Array.isArray(suppressedRows) ||
+                suppressedRows.some(row => !Number.isSafeInteger(row) || row < 0)) {
+                throw new RangeError("Invalid editor line numbering.");
+            }
+
+            const nextRows = new Set(suppressedRows);
+            const sameRows = nextRows.size === unnumberedRows.size &&
+                [...nextRows].every(row => unnumberedRows.has(row));
+
+            if (firstLine === start && minimumDigits === digits && sameRows) return;
+
+            firstLine = start;
+            minimumDigits = digits;
+            unnumberedRows = nextRows;
+
+            // Labels may change without changing the textarea line count.
+            previousLineCount = null;
+
+            update();
         }
 
         function setProjection(nextProjection) {
@@ -385,6 +419,7 @@
 
             disposed = true;
             resizeObserver.disconnect();
+            options.onDispose?.();
             cancelHighlight();
             hideHighlight();
             clearCachedTokens();
@@ -430,7 +465,8 @@
         resizeObserver.observe(wrapper);
 
         const editor = {
-            wrapper, update, setLanguage, setProjection, getValue, setValue, dispose
+            wrapper, update, setLanguage, setProjection, setLineNumbers,
+            getValue, setValue, dispose
         };
 
         editors.set(textarea, editor);
@@ -445,6 +481,127 @@
         update();
 
         return wrapper;
+    }
+
+    function attachComparison(before, after, { beforeSource, afterSource, pathInput }) {
+        const highlighter = window.SyntaxHighlight;
+        const projection = window.HighlightProjection;
+
+        let disposed = false;
+        let timer = null;
+        let previous = null;
+        let observer = null;
+
+        function cancel() {
+            if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+            }
+        }
+
+        function cleanup() {
+            if (disposed) return;
+
+            disposed = true;
+            cancel();
+            observer?.disconnect();
+
+            before.removeEventListener("input", schedule);
+            after.removeEventListener("input", schedule);
+            pathInput.removeEventListener("input", schedule);
+        }
+
+        const beforeWrapper = attach(before, {
+            source: beforeSource,
+            managedHighlight: true,
+            onDispose: cleanup
+        });
+
+        const afterWrapper = attach(after, {
+            source: afterSource,
+            managedHighlight: true,
+            onDispose: cleanup
+        });
+
+        function visible() {
+            return (beforeWrapper.clientWidth && beforeWrapper.clientHeight) ||
+                (afterWrapper.clientWidth && afterWrapper.clientHeight);
+        }
+
+        function snapshot() {
+            return {
+                before: before.value,
+                after: after.value,
+                language: window.AgentHighlight.languageForPath(pathInput.value)
+            };
+        }
+
+        function same(a, b) {
+            return a && b && a.before === b.before &&
+                a.after === b.after && a.language === b.language;
+        }
+
+        function schedule() {
+            if (disposed) return;
+
+            cancel();
+
+            if (!visible()) return;
+
+            const next = snapshot();
+
+            if (same(previous, next)) return;
+
+            timer = setTimeout(() => {
+                timer = null;
+
+                if (disposed || !visible()) return;
+
+                if (!same(next, snapshot())) {
+                    schedule();
+                    return;
+                }
+
+                try {
+                    const oldWithinLimits = highlighter.withinLimits(next.before);
+                    const newWithinLimits = highlighter.withinLimits(next.after);
+
+                    const tokenize = text =>
+                        highlighter.tokenize(text, next.language, window.Prism) ?? [text];
+
+                    const oldTokens = oldWithinLimits ? tokenize(next.before) : null;
+                    const newTokens = newWithinLimits ? tokenize(next.after) : null;
+
+                    const compared = oldTokens && newTokens
+                        ? projection.highlightReplacement(oldTokens, newTokens)
+                        : { before: oldTokens, after: newTokens };
+
+                    function replacementProjection(text, tokens) {
+                        return tokens
+                            ? { text, tokens: [{ type: "replace-payload", content: tokens }] }
+                            : null;
+                    }
+
+                    setProjection(before, replacementProjection(next.before, compared.before));
+                    setProjection(after, replacementProjection(next.after, compared.after));
+
+                    previous = next;
+                } catch {
+                    setProjection(before, null);
+                    setProjection(after, null);
+                }
+            }, highlighter.LIMITS.debounceMs);
+        }
+
+        before.addEventListener("input", schedule);
+        after.addEventListener("input", schedule);
+        pathInput.addEventListener("input", schedule);
+
+        observer = new ResizeObserver(schedule);
+        observer.observe(beforeWrapper);
+        observer.observe(afterWrapper);
+
+        schedule();
     }
 
     function getContainer(textarea) {
@@ -480,8 +637,12 @@
         editors.get(textarea)?.setProjection(projection);
     }
 
+    function setLineNumbers(textarea, firstLine, digits, suppressedRows = []) {
+        editors.get(textarea)?.setLineNumbers(firstLine, digits, suppressedRows);
+    }
+
     window.LineEditor = {
-        attach, getContainer, refresh, setLanguage, setProjection,
+        attach, attachComparison, getContainer, refresh, setLanguage, setProjection, setLineNumbers,
         detach, getValue, setValue
     };
 })();

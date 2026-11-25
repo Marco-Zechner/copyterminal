@@ -40,7 +40,8 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 
 - [x] 12 - Patch tool
 - [x] 12.5 - Shared editor syntax highlighting
-- [ ] 12.6 - Unified workspace editors
+- [x] 12.6 - Unified workspace editors
+- [ ] 12.7 - Agent invalidation marker
 - [ ] 13 - Exec tool
 - [ ] 14 - Help tool and documentation
 
@@ -53,8 +54,10 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [ ] 15D - Live syntax diagnostics
 - [ ] 15E - Output syntax highlighting
 - [ ] 15F - History source navigation
+- [ ] 15G - Wrong-mode input detection
 - [ ] 16A - Persistent root folder
 - [ ] 16 - Multiple application instances
+- [ ] 16B - Controlled root management
 - [ ] 17 - Interactive shell investigation
 
 ## Phase 6 - Integration

@@ -33,6 +33,227 @@
     const inputSuffixBlock = $("inputSuffixBlock");
     const inputSuffixSplitter = $("inputSuffixSplitter");
     const menuModeHint = $("menuModeHint");
+    const shareInputFragments = $("shareInputFragments");
+    const shareOutputFragments = $("shareOutputFragments");
+    const focusDimming = $("focusDimming");
+    const focusGrayscale = $("focusGrayscale");
+    const focusDimmingValue = $("focusDimmingValue");
+    const focusGrayscaleValue = $("focusGrayscaleValue");
+    const menuSettingsStatus = $("menuSettingsStatus");
+    const menuDefaults = window.MenuSettings.defaults;
+    const replacementSliderKeys = ["replaceSameSyntax", "replaceDiffContrast"];
+    const replacementRadioKeys = ["replaceDiffSyntax", "replaceDiffHighlight", "replaceDiffWhitespace"];
+    const replacementKeys = [...replacementSliderKeys, ...replacementRadioKeys];
+
+    let menuSettingsLoaded = false;
+    let menuSaveRevision = 0;
+
+    function setMenuSettingsStatus(message, kind) {
+        menuSettingsStatus.textContent = message;
+        menuSettingsStatus.dataset.state = kind;
+    }
+
+    async function saveMenuSettings(patch) {
+        if (!menuSettingsLoaded) {
+            setMenuSettingsStatus("Settings not saved: initial configuration could not be loaded.", "error");
+            return;
+        }
+
+        const revision = ++menuSaveRevision;
+        setMenuSettingsStatus("Saving settings...", "loading");
+
+        try {
+            const result = await window.copyTerminal.saveMenuSettings(patch);
+
+            if (!result.ok) throw new Error(result.error);
+
+            if (revision === menuSaveRevision) {
+                setMenuSettingsStatus("Settings saved", "success");
+            }
+        } catch (error) {
+            if (revision === menuSaveRevision) {
+                setMenuSettingsStatus(`Save failed: ${error.message}`, "error");
+            }
+        }
+    }
+
+    function getReplacementSetting(key) {
+        if (replacementSliderKeys.includes(key)) return $(key).valueAsNumber;
+        return document.querySelector(`input[name="${key}"]:checked`).value;
+    }
+
+    function setReplacementSetting(key, value) {
+        if (replacementSliderKeys.includes(key)) {
+            $(key).value = String(value);
+        } else {
+            document.querySelector(`input[name="${key}"][value="${value}"]`).checked = true;
+        }
+    }
+
+    function interpolate(from, to, amount) {
+        return from + (to - from) * amount;
+    }
+
+    function contrastColor(normal, strong, contrast) {
+        const target = contrast < 50 ? [17, 19, 24] : strong;
+        const amount = contrast < 50 ? (50 - contrast) / 100 : (contrast - 50) / 50;
+
+        return normal.map((channel, index) => Math.round(interpolate(channel, target[index], amount))).join(" ");
+    }
+
+    function updateReplacementAppearance() {
+        const inputDocument = $("inputDocument");
+        const attributes = inputDocument.dataset;
+        const style = inputDocument.style;
+        const same = getReplacementSetting("replaceSameSyntax");
+        const contrast = getReplacementSetting("replaceDiffContrast");
+
+        attributes.replaceSameMode = same === 0 ? "white" : same === 100 ? "syntax" : "blend";
+        attributes.replaceDiffSyntax = getReplacementSetting("replaceDiffSyntax");
+        attributes.replaceDiffHighlight = getReplacementSetting("replaceDiffHighlight");
+        attributes.replaceDiffWhitespace = getReplacementSetting("replaceDiffWhitespace");
+
+        const strength = same <= 100 ? same : 200 - same;
+
+        style.setProperty("--replace-same-strength", `${strength}%`);
+        style.setProperty("--replace-same-target", same <= 100 ? "#d8dee9" : "transparent");
+
+        style.setProperty("--replace-removed-ink", contrastColor([239, 160, 160], [239, 65, 65], contrast));
+        style.setProperty("--replace-added-ink", contrastColor([142, 214, 164], [45, 214, 85], contrast));
+
+        const backgroundAlpha = contrast <= 50
+            ? interpolate(0.12, 0.32, contrast / 50)
+            : interpolate(0.32, 0.60, (contrast - 50) / 50);
+
+        const underlineAlpha = contrast <= 50
+            ? interpolate(0.35, 0.8, contrast / 50)
+            : interpolate(0.8, 1, (contrast - 50) / 50);
+
+        style.setProperty("--replace-background-alpha", String(backgroundAlpha));
+        style.setProperty("--replace-underline-alpha", String(underlineAlpha));
+
+        $("replaceSameSyntaxValue").value = same === 0 ? "White"
+            : same === 100 ? "Syntax"
+            : same === 200 ? "100% dimmed"
+            : same < 100 ? `${same}% color`
+            : `${same - 100}% dimmed`;
+
+        $("replaceDiffContrastValue").value = contrast === 0 ? "Low"
+            : contrast === 50 ? "Normal"
+            : contrast === 100 ? "High"
+            : contrast < 50 ? `${(50 - contrast) * 2}% lower`
+            : `${(contrast - 50) * 2}% higher`;
+    }
+
+    function updateFocusAppearance() {
+        const dimming = focusDimming.valueAsNumber;
+        const grayscale = focusGrayscale.valueAsNumber;
+        const documentStyle = $("inputDocument").style;
+
+        documentStyle.setProperty("--agent-unfocused-opacity", String((100 - dimming) / 100));
+        documentStyle.setProperty("--agent-unfocused-grayscale", `${grayscale}%`);
+
+        focusDimmingValue.value = `${dimming}%`;
+        focusGrayscaleValue.value = `${grayscale}%`;
+    }
+
+    focusDimming.addEventListener("input", updateFocusAppearance);
+    focusGrayscale.addEventListener("input", updateFocusAppearance);
+
+    focusDimming.addEventListener("change", () => {
+        updateFocusAppearance();
+        void saveMenuSettings({ focusDimming: focusDimming.valueAsNumber });
+    });
+
+    focusGrayscale.addEventListener("change", () => {
+        updateFocusAppearance();
+        void saveMenuSettings({ focusGrayscale: focusGrayscale.valueAsNumber });
+    });
+
+    $("focusAppearanceReset").addEventListener("click", () => {
+        focusDimming.value = menuDefaults.focusDimming;
+        focusGrayscale.value = menuDefaults.focusGrayscale;
+        updateFocusAppearance();
+
+        void saveMenuSettings({
+            focusDimming: menuDefaults.focusDimming,
+            focusGrayscale: menuDefaults.focusGrayscale
+        });
+    });
+
+    // Native range input events do not reliably expose modifier keys.
+    // Track Ctrl in capturing listeners before native slider processing.
+    let snapModifier = false;
+
+    for (const eventName of ["keydown", "keyup", "pointerdown", "pointermove", "pointerup"]) {
+        document.addEventListener(eventName, event => {
+            snapModifier = event.ctrlKey;
+        }, true);
+    }
+
+    window.addEventListener("blur", () => { snapModifier = false; });
+
+    for (const key of replacementSliderKeys) {
+        const slider = $(key);
+        const maximum = Number(slider.max);
+
+        slider.addEventListener("input", () => {
+            if (snapModifier) {
+                slider.value = String(window.MenuSettings.snapToAnchor(slider.valueAsNumber, maximum));
+            }
+
+            updateReplacementAppearance();
+        });
+
+        slider.addEventListener("change", () => {
+            updateReplacementAppearance();
+            void saveMenuSettings({ [key]: slider.valueAsNumber });
+        });
+
+        slider.addEventListener("keydown", event => {
+            if (!event.ctrlKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+
+            event.preventDefault();
+
+            const direction = ["ArrowRight", "ArrowUp"].includes(event.key) ? 1 : -1;
+            const anchors = [0, maximum / 2, maximum];
+            const value = slider.valueAsNumber;
+
+            const next = direction > 0
+                ? anchors.find(anchor => anchor > value) ?? maximum
+                : anchors.slice().reverse().find(anchor => anchor < value) ?? 0;
+
+            slider.value = String(next);
+            slider.dispatchEvent(new Event("input", { bubbles: true }));
+            slider.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+    }
+
+    for (const key of replacementRadioKeys) {
+        for (const radio of document.querySelectorAll(`input[name="${key}"]`)) {
+            radio.addEventListener("change", () => {
+                updateReplacementAppearance();
+                void saveMenuSettings({ [key]: getReplacementSetting(key) });
+            });
+        }
+    }
+
+    $("replaceAppearanceReset").addEventListener("click", () => {
+        const patch = Object.fromEntries(replacementKeys.map(key => [key, menuDefaults[key]]));
+
+        for (const [key, value] of Object.entries(patch)) {
+            setReplacementSetting(key, value);
+        }
+
+        updateReplacementAppearance();
+        void saveMenuSettings(patch);
+    });
+
+    updateFocusAppearance();
+    updateReplacementAppearance();
+
+    const inputFragments = window.FragmentState.create();
+    const outputFragments = window.FragmentState.create();
 
     const appInfoPromise = window.copyTerminal.getAppInfo().catch(() => ({ version: "unknown", startedAt: "unknown" }));
 
@@ -42,7 +263,8 @@
 
     document.querySelectorAll("textarea").forEach(textarea => {
         window.LineEditor.attach(textarea, {
-            preserveSource: sourceEditors.has(textarea),
+            preserveSource: sourceEditors.has(textarea) ||
+                textarea === beforeOutput || textarea === afterOutput,
             managedHighlight: sourceEditors.has(textarea)
         });
     });
@@ -103,6 +325,7 @@
         state.isRunning = running;
         runButton.disabled = running;
         stopButton.disabled = !running;
+        refreshSharingControls();
     }
 
     function ensureLineEditorRefresh(...nodes) {
@@ -111,12 +334,94 @@
         }
     }
 
-    function getInputSource(mode = state.mode) {
-        const editors = getInputEditors(mode);
+    function readPair(prefix, suffix) {
+        return {
+            prefix: window.LineEditor.getValue(prefix),
+            suffix: window.LineEditor.getValue(suffix)
+        };
+    }
 
-        return Object.fromEntries(Object.entries(editors).map(
-            ([key, editor]) => [key, window.LineEditor.getValue(editor)]
-        ));
+    function writePair(pair, prefix, suffix) {
+        window.LineEditor.setValue(prefix, pair.prefix);
+        window.LineEditor.setValue(suffix, pair.suffix);
+
+        if (prefix === beforeOutput) refreshOutputNumbering();
+    }
+
+    function saveActiveFragments() {
+        inputFragments.set(state.mode, readPair(inputPrefix, inputSuffix));
+        outputFragments.set(state.mode, readPair(beforeOutput, afterOutput));
+    }
+
+    function loadActiveFragments() {
+        writePair(inputFragments.get(state.mode), inputPrefix, inputSuffix);
+        writePair(outputFragments.get(state.mode), beforeOutput, afterOutput);
+    }
+
+    function getInputSource(mode = state.mode) {
+        const fragments = mode === state.mode || inputFragments.isShared()
+            ? readPair(inputPrefix, inputSuffix)
+            : inputFragments.get(mode);
+
+        return {
+            ...fragments,
+            raw: window.LineEditor.getValue(getInputEditors(mode).raw)
+        };
+    }
+
+    function getOutputSource(mode = state.mode) {
+        return mode === state.mode || outputFragments.isShared()
+            ? readPair(beforeOutput, afterOutput)
+            : outputFragments.get(mode);
+    }
+
+    function refreshSharingControls() {
+        shareInputFragments.checked = inputFragments.isShared();
+        shareOutputFragments.checked = outputFragments.isShared();
+
+        shareInputFragments.disabled = state.isRunning ||
+            (state.mode === "agent" && state.inputView === "tools");
+
+        shareOutputFragments.disabled = state.isRunning;
+    }
+
+    function changeFragmentSharing(kind, enabled) {
+        if (state.isRunning || state.preparing || state.viewBusy ||
+            (kind === "input" && state.mode === "agent" && state.inputView === "tools")) {
+            refreshSharingControls();
+            return false;
+        }
+
+        saveActiveFragments();
+
+        const fragments = kind === "input" ? inputFragments : outputFragments;
+        const modeName = state.mode === "shell" ? "Shell" : "Agent";
+        const otherName = state.mode === "shell" ? "Agent" : "Shell";
+
+        if (enabled !== fragments.isShared() && fragments.hasConflict()) {
+            const message = enabled
+                ? `Shell and Agent have different ${kind} fragments.\n\nShare the current ${modeName} values? Independent values will be retained while sharing is enabled.`
+                : `Keep the current shared ${kind} values in ${modeName} and restore the previously saved ${otherName} values?`;
+
+            if (!window.confirm(message)) {
+                refreshSharingControls();
+                return false;
+            }
+        }
+
+        const pair = fragments.setShared(state.mode, enabled);
+
+        if (kind === "input") {
+            writePair(pair, inputPrefix, inputSuffix);
+            documentHighlight.refresh();
+        } else {
+            writePair(pair, beforeOutput, afterOutput);
+        }
+
+        refreshSharingControls();
+        setStatus(`${kind === "input" ? "Input" : "Output"} fragments ${enabled ? "shared" : "independent"}`, "success");
+
+        return true;
     }
 
     function combineParts(parts) {
@@ -127,10 +432,13 @@
     function getAgentRawSource() { return combineParts(getInputSource("agent")); }
 
     function applySourceParts(parts, mode = state.mode) {
-        const editors = getInputEditors(mode);
+        const pair = { prefix: parts.prefix ?? "", suffix: parts.suffix ?? "" };
 
-        for (const [key, editor] of Object.entries(editors)) {
-            window.LineEditor.setValue(editor, parts[key] ?? "");
+        inputFragments.set(mode, pair);
+        window.LineEditor.setValue(getInputEditors(mode).raw, parts.raw ?? "");
+
+        if (mode === state.mode || inputFragments.isShared()) {
+            writePair(pair, inputPrefix, inputSuffix);
         }
 
         documentHighlight.refresh();
@@ -145,6 +453,30 @@
         applySourceParts(window.AgentSource.applyChanges(getInputSource("agent"), changes), "agent");
     }
 
+    function refreshOutputNumbering() {
+        const editors = [beforeOutput, output, afterOutput];
+
+        const maximum = Math.max(...editors.map(
+            editor => editor.value.split("\n").length
+        ));
+
+        const digits = Math.max(2, String(maximum).length);
+
+        for (const editor of editors) {
+            window.LineEditor.setLineNumbers(editor, 1, digits);
+        }
+
+        const container = window.LineEditor.getContainer(output);
+        const gutterWidth = container.style.getPropertyValue("--line-editor-gutter-width");
+
+        if (gutterWidth) {
+            $("outputDocument").style.setProperty("--workspace-gutter-width", gutterWidth);
+        }
+    }
+
+    beforeOutput.addEventListener("input", refreshOutputNumbering);
+    afterOutput.addEventListener("input", refreshOutputNumbering);
+
     function updateOutputCount() {
         const value = output.value;
         const lines = value.length ? value.split(/\r\n|\r|\n/).length : 0;
@@ -154,6 +486,7 @@
     function renderOutput() {
         output.value = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
         ensureLineEditorRefresh(output);
+        refreshOutputNumbering();
         updateOutputCount();
         output.scrollTop = output.scrollHeight;
         outputCenterTitle.textContent = state.outputView === "raw" ? "Raw output" : "Processed output";
@@ -178,6 +511,7 @@
 
         output.value = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
         ensureLineEditorRefresh(output);
+        refreshOutputNumbering();
         updateOutputCount();
         output.scrollTop = output.scrollHeight;
     }
@@ -262,6 +596,7 @@
         shellInputArea.hidden = state.mode !== "shell";
         agentRawInputArea.hidden = !usingAgentRaw;
         agentRenderedArea.hidden = !usingTools;
+        $("inputDocument").classList.toggle("rendered-document", usingTools);
 
         inputPrefixBlock.hidden = usingTools;
         inputPrefixSplitter.hidden = usingTools;
@@ -284,6 +619,7 @@
         }
 
         menuModeHint.title = menuModeHint.textContent;
+        refreshSharingControls();
 
         ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, inputSuffix);
         window.WorkspaceLayout.refresh();
@@ -296,7 +632,12 @@
         if (state.mode === "agent" && state.inputView === "tools" && newMode !== "agent") {
             try { syncRenderedInput(); } catch (error) { setStatus(error.message, "error"); return false; }
         }
-        state.mode = newMode;
+        if (state.mode !== newMode) {
+            saveActiveFragments();
+            state.mode = newMode;
+            loadActiveFragments();
+        }
+
         shellModeButton.classList.toggle("selected", newMode === "shell");
         agentModeButton.classList.toggle("selected", newMode === "agent");
         shellModeButton.setAttribute("aria-pressed", String(newMode === "shell"));
@@ -315,6 +656,11 @@
         showInputView("raw");
         if (entry.inputSource) applySourceParts(entry.inputSource, entry.mode);
         else applySourceParts({ prefix: "", raw: String(entry.input ?? ""), suffix: "" }, entry.mode);
+        if (entry.outputSource) {
+            outputFragments.set(entry.mode, entry.outputSource);
+            writePair(entry.outputSource, beforeOutput, afterOutput);
+        }
+
         state.rawOutput = entry.rawOutput ?? "";
         state.processedOutput = entry.processedOutput ?? "";
         setOutputView(entry.outputView ?? "processed");
@@ -356,6 +702,18 @@
         }
 
         state.stopRequested = false;
+    });
+
+    shareInputFragments.addEventListener("change", () => {
+        if (changeFragmentSharing("input", shareInputFragments.checked)) {
+            void saveMenuSettings({ shareInputFragments: inputFragments.isShared() });
+        }
+    });
+
+    shareOutputFragments.addEventListener("change", () => {
+        if (changeFragmentSharing("output", shareOutputFragments.checked)) {
+            void saveMenuSettings({ shareOutputFragments: outputFragments.isShared() });
+        }
     });
 
     shellModeButton.addEventListener("click", () => setMode("shell"));
@@ -404,12 +762,13 @@
         if (state.isRunning || state.preparing || state.viewBusy) return;
         const cwd = rootFolder.value.trim();
         const mode = state.mode;
-        let payload, historyInput, inputSource;
+        let payload, historyInput, inputSource, outputSource;
         state.preparing = true;
         runButton.disabled = true;
         try {
             if (mode === "agent") syncRenderedInput();
             inputSource = getInputSource(mode);
+            outputSource = getOutputSource(mode);
             const source = combineParts(inputSource);
             if (!source.trim()) { setStatus("Input is empty", "error"); return; }
             if (mode === "shell") payload = source;
@@ -437,11 +796,11 @@
         state.rawOutput = "";
         state.processedOutput = "";
         renderOutput();
-        window.RunHistory.start({ mode, input: historyInput, inputSource, outputView: state.outputView });
+        window.RunHistory.start({ mode, input: historyInput, inputSource, outputSource, outputView: state.outputView });
 
         const appInfo = await appInfoPromise;
-        state.runOutputSuffix = afterOutput.value;
-        appendOutput(beforeOutput.value);
+        state.runOutputSuffix = outputSource.suffix;
+        appendOutput(outputSource.prefix);
         state.shellRun = null;
 
         if (state.mode === "shell") {
@@ -521,25 +880,67 @@
 
     clearButton.addEventListener("click", () => {
         if (state.viewBusy || state.preparing || state.isRunning) return;
-        for (const editor of sourceEditors) {
-            window.LineEditor.setValue(editor, "");
-        }
-        beforeOutput.value = "";
-        afterOutput.value = "";
+        applySourceParts({ prefix: "", raw: "", suffix: "" });
+
+        const emptyPair = { prefix: "", suffix: "" };
+
+        outputFragments.set(state.mode, emptyPair);
+        writePair(emptyPair, beforeOutput, afterOutput);
         state.rawOutput = "";
         state.processedOutput = "";
         window.AgentUI.clear();
         showInputView("raw");
         renderOutput();
         ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, inputSuffix, beforeOutput, afterOutput, output);
-        setStatus("Input and output cleared");
+        setStatus("Current mode input and output cleared");
     });
 
 
 
 
 
+    async function initializeMenuSettings() {
+        const header = document.querySelector(".app-header");
+        const workspace = $("workspace");
+
+        header.inert = true;
+        workspace.inert = true;
+
+        try {
+            const result = await window.copyTerminal.loadMenuSettings();
+
+            if (!result.ok) throw new Error(result.error);
+
+            const settings = window.MenuSettings.normalize(result.settings);
+
+            focusDimming.value = settings.focusDimming;
+            focusGrayscale.value = settings.focusGrayscale;
+
+            for (const key of replacementKeys) {
+                setReplacementSetting(key, settings[key]);
+            }
+
+            inputFragments.setShared(state.mode, settings.shareInputFragments);
+            outputFragments.setShared(state.mode, settings.shareOutputFragments);
+
+            loadActiveFragments();
+            refreshSharingControls();
+            updateFocusAppearance();
+            updateReplacementAppearance();
+            documentHighlight.refresh();
+
+            menuSettingsLoaded = true;
+            setMenuSettingsStatus("Settings loaded", "success");
+        } catch (error) {
+            setMenuSettingsStatus(`Settings load failed: ${error.message}`, "error");
+        } finally {
+            header.inert = false;
+            workspace.inert = false;
+        }
+    }
+
     setMode("shell");
     setOutputView("processed");
     window.WorkspaceLayout.refresh();
+    void initializeMenuSettings();
 })();

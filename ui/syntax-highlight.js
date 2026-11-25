@@ -65,6 +65,22 @@
     function renderTokens(tokens, document, expectedText) {
         const fragment = document.createDocumentFragment();
         let nodeCount = 0;
+        let position = 0;
+        let decorationBudget = 4000000;
+
+        function createSpan(value, extraClass = null) {
+            const span = document.createElement("span");
+            const aliases = Array.isArray(value.alias) ? value.alias : [value.alias];
+
+            span.className = [
+                "syntax-token",
+                ...[value.type, ...aliases, extraClass]
+                    .filter(name => typeof name === "string" && /^[a-zA-Z0-9_-]+$/.test(name))
+                    .map(name => `syntax-${name}`)
+            ].join(" ");
+
+            return span;
+        }
 
         function append(parent, value, depth) {
             if (depth > LIMITS.maxDepth) {
@@ -82,6 +98,7 @@
 
             if (typeof value === "string") {
                 parent.append(document.createTextNode(value));
+                position += value.length;
                 return;
             }
 
@@ -89,15 +106,43 @@
                 throw new Error("Invalid highlight token.");
             }
 
-            const span = document.createElement("span");
-            const aliases = Array.isArray(value.alias) ? value.alias : [value.alias];
+            if (value.type === "replace-removed" || value.type === "replace-added") {
+                const projection = typeof module !== "undefined" && module.exports
+                    ? require("./highlight-projection")
+                    : window.HighlightProjection;
 
-            span.className = [
-                "syntax-token",
-                ...[value.type, ...aliases]
-                    .filter(name => typeof name === "string" && /^[a-zA-Z0-9_-]+$/.test(name))
-                    .map(name => `syntax-${name}`)
-            ].join(" ");
+                const start = position;
+                const length = projection.flattenTokens(value.content).length;
+                const parts = projection.getReplacementDecorationParts(expectedText, start, start + length);
+
+                // Bound repeated token slicing independently of diff
+                // calculation. Large ranges retain ordinary decoration.
+                const cost = length * parts.length;
+
+                if (parts.length && cost <= decorationBudget &&
+                    (parts.length > 1 || parts[0].kind !== null)) {
+                    decorationBudget -= cost;
+
+                    for (const [index, part] of parts.entries()) {
+                        if (index && ++nodeCount > LIMITS.maxNodes) {
+                            throw new Error("Highlight node limit exceeded.");
+                        }
+
+                        const extraClass = part.kind ? `replace-${part.kind}` : null;
+                        const span = createSpan(value, extraClass);
+
+                        const content = parts.length === 1 ? value.content
+                            : projection.sliceTokens(value.content, part.start - start, part.end - start);
+
+                        append(span, content, depth + 1);
+                        parent.append(span);
+                    }
+
+                    return;
+                }
+            }
+
+            const span = createSpan(value);
 
             append(span, value.content, depth + 1);
             parent.append(span);

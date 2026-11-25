@@ -84,8 +84,11 @@ window.AgentToolUI.replace = {
             newArea
         );
 
-        window.LineEditor.attach(oldArea, { source: module.oldContent ?? "", pathInput });
-        window.LineEditor.attach(newArea, { source: module.newContent ?? "", pathInput });
+        window.LineEditor.attachComparison(oldArea, newArea, {
+            beforeSource: module.oldContent ?? "",
+            afterSource: module.newContent ?? "",
+            pathInput
+        });
 
         element.append(header, content);
 
