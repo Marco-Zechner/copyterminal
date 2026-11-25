@@ -39,6 +39,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 ## Phase 4 - New tools
 
 - [x] 12 - Patch tool
+- [ ] 12.5 - Shared editor syntax highlighting
 - [ ] 13 - Exec tool
 - [ ] 14 - Help tool and documentation
 
