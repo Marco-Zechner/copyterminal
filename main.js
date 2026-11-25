@@ -110,7 +110,7 @@ ipcMain.handle("terminal:start", (event, request) => {
     }
 
     if (mode === "agent") {
-        if (!Array.isArray(request.input)) return { ok: false, error: "Invalid Agent module list." };
+        if (typeof request.input !== "string") return { ok: false, error: "Invalid Agent source." };
     } else {
         if (typeof request.input !== "string" || !request.input.trim()) {
             return { ok: false, error: "Input is empty." };

@@ -23,7 +23,7 @@
     const rawOutputModeButton = $("rawOutputMode");
     const outputCount = $("outputCount");
     const status = $("status");
-    const inputCenterTitle = $("inputCenterTitle");
+    const inputCenterTitle = $("inputCenterLabel");
     const outputCenterTitle = $("outputCenterTitle");
     const shellInputArea = $("shellInputArea");
     const agentRawInputArea = $("agentRawInputArea");
@@ -280,7 +280,8 @@
         processedOutput: "",
         shellRun: null,
         viewBusy: false,
-        preparing: false
+        preparing: false,
+        invalidated: false
     };
 
     function getInputEditors(mode = state.mode) {
@@ -298,7 +299,57 @@
     });
 
     for (const editor of sourceEditors) {
-        editor.addEventListener("input", documentHighlight.refresh);
+        editor.addEventListener("input", refreshInputState);
+    }
+
+    $("agentInputArea").addEventListener("input", refreshInvalidation);
+    $("agentInputArea").addEventListener("change", refreshInvalidation);
+
+    function refreshRunControls() {
+        runButton.disabled = state.isRunning || state.preparing || state.invalidated;
+        toolsInputModeButton.disabled = state.mode !== "agent" || state.invalidated;
+    }
+
+    function refreshInvalidation() {
+        let offset = null;
+        let source = "";
+
+        if (state.mode === "agent") {
+            try {
+                source = combineParts(getEffectiveAgentParts());
+            } catch {
+                // Unserializable edits remain in Tools and are rejected
+                // during run preparation. Do not mutate or discard them.
+                source = getAgentRawSource();
+            }
+
+            offset = window.AgentProtocol.findInvalidation(source);
+        }
+
+        state.invalidated = offset !== null;
+
+        $("inputPanel").classList.toggle("agent-invalidated", state.invalidated);
+
+        const message = state.invalidated
+            ? `Invalidated batch · line ${source.slice(0, offset).split(/\r\n|\r|\n/).length}`
+            : "";
+
+        const indicator = $("inputInvalidation");
+
+        if (indicator.textContent !== message) {
+            indicator.textContent = message;
+        }
+
+        indicator.title = state.invalidated
+            ? "Explicit invalidation marker present. Execution and Tools conversion are blocked."
+            : "";
+
+        refreshRunControls();
+    }
+
+    function refreshInputState() {
+        refreshInvalidation();
+        documentHighlight.refresh();
     }
 
     function setStatus(message, kind = "") {
@@ -318,12 +369,14 @@
         output.scrollLeft = 0;
         ensureLineEditorRefresh(output);
 
-        setStatus("Agent syntax error", "error");
+        setStatus(result.code === "AGENT_INVALIDATED"
+            ? "Agent batch invalidated"
+            : "Agent syntax error", "error");
     }
 
     function setRunning(running) {
         state.isRunning = running;
-        runButton.disabled = running;
+        refreshRunControls();
         stopButton.disabled = !running;
         refreshSharingControls();
     }
@@ -413,7 +466,7 @@
 
         if (kind === "input") {
             writePair(pair, inputPrefix, inputSuffix);
-            documentHighlight.refresh();
+            refreshInputState();
         } else {
             writePair(pair, beforeOutput, afterOutput);
         }
@@ -431,6 +484,16 @@
     function getShellCombinedInput() { return combineParts(getInputSource("shell")); }
     function getAgentRawSource() { return combineParts(getInputSource("agent")); }
 
+    function getEffectiveAgentParts() {
+        const parts = getInputSource("agent");
+
+        if (state.mode !== "agent" || state.inputView !== "tools") return parts;
+
+        const changes = window.AgentUI.getChanges();
+
+        return changes.length ? window.AgentSource.applyChanges(parts, changes) : parts;
+    }
+
     function applySourceParts(parts, mode = state.mode) {
         const pair = { prefix: parts.prefix ?? "", suffix: parts.suffix ?? "" };
 
@@ -441,7 +504,7 @@
             writePair(pair, inputPrefix, inputSuffix);
         }
 
-        documentHighlight.refresh();
+        refreshInputState();
     }
 
     // Changes are applied to original source spans, never to a regenerated document.
@@ -563,6 +626,7 @@
 
     async function setInputView(view) {
         if (state.mode !== "agent" || state.viewBusy || state.preparing || state.isRunning) return false;
+        if (view === "tools" && state.invalidated) return false;
         if (state.inputView === view) return true;
         state.viewBusy = true;
         try {
@@ -603,7 +667,7 @@
         inputSuffixBlock.hidden = usingTools;
         inputSuffixSplitter.hidden = usingTools;
 
-        toolsInputModeButton.disabled = state.mode !== "agent";
+        refreshRunControls();
         $("inputViewToggle").hidden = state.mode !== "agent";
         $("globalIgnorePanel").hidden = state.mode !== "agent";
 
@@ -612,7 +676,7 @@
             menuModeHint.textContent = "Shell joins nonempty input regions with a newline when needed.";
         } else if (usingTools) {
             inputCenterTitle.textContent = "Rendered input";
-            menuModeHint.textContent = "Agent Tools view runs the rendered module list.";
+            menuModeHint.textContent = "Agent Tools view synchronizes rendered edits to the original source before validation and execution.";
         } else {
             inputCenterTitle.textContent = "Raw input";
             menuModeHint.textContent = "Agent joins nonempty input regions with a newline when needed, preserving the original markers.";
@@ -624,7 +688,7 @@
         ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, inputSuffix);
         window.WorkspaceLayout.refresh();
 
-        documentHighlight.refresh();
+        refreshInputState();
     }
 
     function setMode(newMode) {
@@ -744,7 +808,7 @@
 
             if (state.mode === "shell") {
                 window.LineEditor.setValue(shellInput, text);
-                documentHighlight.refresh();
+                refreshInputState();
                 setStatus("Pasted", "success");
                 return;
             }
@@ -759,37 +823,49 @@
     });
 
     runButton.addEventListener("click", async () => {
-        if (state.isRunning || state.preparing || state.viewBusy) return;
+        if (state.isRunning || state.preparing || state.viewBusy || state.invalidated) return;
         const cwd = rootFolder.value.trim();
         const mode = state.mode;
         let payload, historyInput, inputSource, outputSource;
         state.preparing = true;
         runButton.disabled = true;
         try {
-            if (mode === "agent") syncRenderedInput();
-            inputSource = getInputSource(mode);
+            inputSource = mode === "agent" ? getEffectiveAgentParts() : getInputSource(mode);
             outputSource = getOutputSource(mode);
             const source = combineParts(inputSource);
             if (!source.trim()) { setStatus("Input is empty", "error"); return; }
-            if (mode === "shell") payload = source;
-            else {
+            payload = source;
+            historyInput = source;
+
+            if (mode === "agent") {
                 const parsed = await window.copyTerminal.parseAgentInput(source);
+
+                if (source !== combineParts(getEffectiveAgentParts())) {
+                    setStatus("Input changed during parsing; press Run again.", "error");
+                    return;
+                }
+
                 if (!parsed.ok) {
+                    if (state.inputView === "tools") applySourceParts(inputSource, "agent");
+
                     showInputView("raw");
                     reportAgentParseError(parsed, source, "Run");
                     return;
                 }
-                if (source !== getAgentRawSource()) { showInputView("raw"); setStatus("Input changed during parsing; press Run again.", "error"); return; }
-                payload = parsed.modules;
-                if (state.inputView === "tools") window.AgentUI.loadModules(payload);
+
+                historyInput = parsed.modules;
+
+                if (state.inputView === "tools") {
+                    window.AgentUI.loadModules(parsed.modules);
+                    applySourceParts(inputSource, "agent");
+                }
             }
-            historyInput = payload;
         } catch (error) {
             setStatus(`Unable to prepare run: ${error.message}`, "error");
             return;
         } finally {
             state.preparing = false;
-            runButton.disabled = false;
+            refreshInvalidation();
         }
         setRunning(true);
 
@@ -927,7 +1003,7 @@
             refreshSharingControls();
             updateFocusAppearance();
             updateReplacementAppearance();
-            documentHighlight.refresh();
+            refreshInputState();
 
             menuSettingsLoaded = true;
             setMenuSettingsStatus("Settings loaded", "success");

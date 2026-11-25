@@ -314,7 +314,7 @@ test("timeouts cancel real Windows PowerShell processes before continuing", {
     assert.equal(parsed.ok, true, parsed.error);
 
     const startedAt = performance.now();
-    const run = start(parsed.modules, undefined, cwd, agent);
+    const run = start(parsed.cleanedInput, undefined, cwd, agent);
 
     const exit = await run.done;
 

@@ -7,8 +7,12 @@
         const last = Math.min(lines.length, line + 2);
         const width = String(last).length;
 
+        const invalidated = result.code === "AGENT_INVALIDATED";
+
         const output = [
-            "========== AGENT SYNTAX ERROR ==========",
+            invalidated
+                ? "========== AGENT BATCH INVALIDATED =========="
+                : "========== AGENT SYNTAX ERROR ==========",
             `Action: ${action}`,
             `Location: line ${line}, column ${column}`,
             `Error: ${result.error || "Invalid Agent input."}`,
@@ -35,8 +39,12 @@
         output.push(
             "",
             "No tools executed.",
-            "Correct the syntax and try again.",
-            "========== END SYNTAX ERROR ==========",
+            invalidated
+                ? "Review the complete batch and remove the invalidation marker only when it is safe to execute."
+                : "Correct the syntax and try again.",
+            invalidated
+                ? "========== END INVALIDATION =========="
+                : "========== END SYNTAX ERROR ==========",
             ""
         );
 

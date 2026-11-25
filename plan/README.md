@@ -41,7 +41,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 12 - Patch tool
 - [x] 12.5 - Shared editor syntax highlighting
 - [x] 12.6 - Unified workspace editors
-- [ ] 12.7 - Agent invalidation marker
+- [x] 12.7 - Agent invalidation marker
 - [ ] 13 - Exec tool
 - [ ] 14 - Help tool and documentation
 

@@ -208,7 +208,7 @@ test("actual Agent tree traversal observes deadlines while the timer is blocked"
 
     const exit = await new Promise(resolve => {
         const started = agent.run({
-            input: parsed.modules,
+            input: parsed.cleanedInput,
             cwd,
             onOutput(text, metadata) {
                 if (metadata?.event) events.push(metadata);

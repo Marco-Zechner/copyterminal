@@ -293,7 +293,7 @@ test("new replace arguments pass through the actual Agent parser and processor",
 
     const exit = await new Promise(resolve => {
         assert.equal(agent.run({
-            input: parsed.modules,
+            input: parsed.cleanedInput,
             cwd: f.cwd,
             onOutput: text => output.push(text),
             onExit: resolve

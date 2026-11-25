@@ -334,7 +334,7 @@ test("file operations execute with four lines; errors propagate; history groups 
         context.RunHistory.start({ mode: "agent", input: parsed.modules, inputSource: { prefix: "", raw: source, suffix: "" }, outputView: "processed" });
         const output = [], events = [];
         const exit = await new Promise(resolve => {
-            assert.equal(agent.run({ input: parsed.modules, cwd: dir, onOutput: (text, metadata) => {
+            assert.equal(agent.run({ input: parsed.cleanedInput, cwd: dir, onOutput: (text, metadata) => {
                 if (metadata?.event) { events.push(metadata); context.RunHistory.handleEvent(metadata); }
                 else { output.push(text); context.RunHistory.appendOutput(text, metadata?.stream); }
             }, onExit: resolve }).ok, true);

@@ -9,7 +9,7 @@ Each batch has exactly one boundary pair:
 ~~:git status --short
 @agent-end
 
-All invocations use ~~:. Copyable batches need outer fences longer than inner fences. Outside text is inert; plain text inside boundaries becomes unknown output. Fenced tool-like text is literal.
+Invocations use ~~:. Outer fences must exceed inner fences. Outside text is inert; plain body text becomes unknown output. Fenced tools are literal. Exception: standalone @~~:invalid anywhere aborts the entire batch, even inside fences or after boundaries. Append it when abandoning a flawed batch.
 
 Arguments: key=value, strings validated by tools. Quote spaces; escape matching quotes/backslashes inside quotes with backslash. Prefer forward-slash paths. Unknown invocations or malformed/duplicate arguments fail parsing. Use canonical syntax, not transport escapes. Supports CRLF/LF/CR, structural whitespace, inline backticks and consistent escaped-line transport.
 

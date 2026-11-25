@@ -1,11 +1,11 @@
-const { INVOCATION_PREFIX, START_MARKER, END_MARKER } = require("./protocol");
+const { INVOCATION_PREFIX, START_MARKER, END_MARKER, INVALID_MARKER, findInvalidation } = require("./protocol");
 const { normalizeSectionConfig } = require("./section-config");
 
 const RAW_COMMANDS = new Set(["echo", "git"]);
 const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "patch", "pwsh"]);
 
-function syntaxError(message, index) {
-    throw { agentParseError: true, message, index };
+function syntaxError(message, index, code) {
+    throw { agentParseError: true, message, index, code };
 }
 
 function splitLines(source) {
@@ -432,9 +432,15 @@ function parse(source, toolNames) {
         return { ok: false, error: "Invalid input.", line: 1, column: 1 };
     }
 
-    const lines = splitLines(source);
-
     try {
+        const invalidation = findInvalidation(source);
+
+        if (invalidation !== null) {
+            syntaxError(`Agent batch explicitly invalidated by ${INVALID_MARKER}. No tools executed.`,
+                invalidation, "AGENT_INVALIDATED");
+        }
+
+        const lines = splitLines(source);
         const start = findBoundary(lines, 0);
 
         if (!start) syntaxError(`Missing ${START_MARKER} marker.`, source.length);
@@ -497,6 +503,7 @@ function parse(source, toolNames) {
         return {
             ok: false,
             error: error.message,
+            ...(error.code ? { code: error.code } : {}),
             line: prefix.length,
             column: Array.from(prefix.at(-1)).length + 1,
             cleanedInput: source

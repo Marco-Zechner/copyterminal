@@ -1,5 +1,5 @@
 (() => {
-    const { INVOCATION_PREFIX, START_MARKER, END_MARKER } =
+    const { INVOCATION_PREFIX, START_MARKER, END_MARKER, INVALID_MARKER, findInvalidation } =
         typeof module !== "undefined" && module.exports
             ? require("../agent/protocol")
             : window.AgentProtocol;
@@ -388,6 +388,73 @@
         return restoreTransport(tokens, offsets);
     }
 
+    // Invalidation overrides ordinary structural and embedded-language
+    // highlighting without altering the original source or fence metadata.
+    function markInvalidations(source, tokens) {
+        if (findInvalidation(source) === null) return tokens;
+
+        const ranges = [];
+
+        for (const line of source.matchAll(/[^\r\n]+/g)) {
+            const offset = findInvalidation(line[0]);
+
+            if (offset !== null) {
+                const start = line.index + offset;
+                ranges.push({ start, end: start + INVALID_MARKER.length });
+            }
+        }
+
+        let position = 0;
+        let rangeIndex = 0;
+
+        function walk(value) {
+            if (Array.isArray(value)) return value.map(walk);
+
+            if (typeof value !== "string") {
+                return { ...value, content: walk(value.content) };
+            }
+
+            const start = position;
+            const end = start + value.length;
+            position = end;
+
+            while (rangeIndex < ranges.length && ranges[rangeIndex].end <= start) {
+                rangeIndex++;
+            }
+
+            if (rangeIndex >= ranges.length || ranges[rangeIndex].start >= end) {
+                return value;
+            }
+
+            const result = [];
+            let cursor = start;
+
+            while (rangeIndex < ranges.length && ranges[rangeIndex].start < end) {
+                const range = ranges[rangeIndex];
+                const from = Math.max(cursor, range.start);
+                const to = Math.min(end, range.end);
+
+                if (from > cursor) result.push(value.slice(cursor - start, from - start));
+
+                if (to > from) {
+                    result.push(token("agent-invalid", value.slice(from - start, to - start)));
+                }
+
+                cursor = to;
+
+                if (range.end > end) break;
+
+                rangeIndex++;
+            }
+
+            if (cursor < end) result.push(value.slice(cursor - start));
+
+            return result;
+        }
+
+        return walk(tokens);
+    }
+
     function tokenizeAgent(source, prism) {
         const lines = splitLines(source);
         const transport = detectTransport(lines);
@@ -526,7 +593,7 @@
         // currently inside it without treating its content as invocations.
         if (fence) flushPayload();
 
-        return output;
+        return markInvalidations(source, output);
     }
 
     const api = {

@@ -54,7 +54,7 @@ test("the new invocation syntax executes a real read", async t => {
 
     const exit = await new Promise(resolve => {
         const started = agent.run({
-            input: parsed.modules, cwd,
+            input: parsed.cleanedInput, cwd,
             onOutput: text => output.push(text),
             onExit: resolve
         });

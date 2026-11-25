@@ -149,7 +149,7 @@ test("section lifecycle events expose normalized configuration", async () => {
 
     const exit = await new Promise(resolve => {
         const started = agent.run({
-            input: parsed.modules,
+            input: parsed.cleanedInput,
             onOutput(text, metadata) {
                 if (metadata?.event) events.push(metadata);
             },

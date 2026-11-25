@@ -34,8 +34,10 @@ Important distinctions:
 - `~~:section` is a processor directive, not a tool.
 - Old syntax such as `:read` or `:section` must no longer be recognized.
 - Unknown `~~:something` invocations must produce an explicit error.
-- Structural markers are only recognized inside `@agent-start` / `@agent-end`.
+- Executable invocations are recognized only inside the Agent boundary pair.
 - Tool-like text inside code fences must never be executed.
+- Exception: a standalone `@~~:invalid` line anywhere in the complete Agent source rejects the entire batch before parsing, including outside boundaries, inside fences and in escaped transport.
+- Explicit invalidation blocks execution and Tools conversion, preserves source, and displays a live red Input panel outline. Shell mode is unaffected.
 
 The prefix should be configurable centrally rather than duplicated throughout the parser.
 

@@ -31,7 +31,7 @@ async function execute(source, cwd) {
 
     const exit = await new Promise(resolve => {
         const started = agent.run({
-            input: parsed.modules,
+            input: parsed.cleanedInput,
             cwd,
             onOutput(text, metadata) {
                 if (metadata?.event) events.push(metadata);
@@ -285,7 +285,7 @@ test("patch dry runs and applications preserve structural metadata under output 
 
     const exit = await new Promise(resolve => {
         const started = agent.run({
-            input: parsed.modules,
+            input: parsed.cleanedInput,
             cwd,
             onOutput(text, metadata) {
                 frames.push({ text, ...metadata });

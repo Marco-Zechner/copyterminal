@@ -22,7 +22,13 @@ function parse(input) {
 }
 
 function run({ input, cwd, appVersion, appStartedAt, onOutput, onExit }) {
-    return textProcessor.run({ input, cwd, tools, appVersion, appStartedAt, onOutput, onExit });
+    const parsed = parse(input);
+
+    if (!parsed.ok) return parsed;
+
+    return textProcessor.run({
+        input: parsed.modules, cwd, tools, appVersion, appStartedAt, onOutput, onExit
+    });
 }
 
 module.exports = { parse, run, stop: textProcessor.stop };

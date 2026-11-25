@@ -250,6 +250,20 @@
     text-decoration-color: rgb(var(--replace-diff-ink) / var(--replace-underline-alpha, 0.8));
 }
 
+/* Reserved invalidation markers must remain distinct even inside
+   embedded syntax tokens and replacement differences. */
+.syntax-token.syntax-agent-invalid {
+    color: #ff6565 !important;
+    text-decoration: underline !important;
+    text-decoration-color: #ff6565 !important;
+    text-decoration-thickness: 2px !important;
+    text-decoration-skip-ink: none;
+}
+
+#inputDocument .syntax-token.syntax-agent-invalid {
+    color: #ff6565 !important;
+}
+
 /* Incidental indentation has its own appearance setting, independent
    of the decoration applied to changed code. */
 #inputDocument .syntax-replace-indent:is(.syntax-replace-removed, .syntax-replace-added) {

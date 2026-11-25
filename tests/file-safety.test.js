@@ -342,7 +342,7 @@ test("expected range payloads are parsed and passed through Agent execution", as
 
     const exit = await new Promise(resolve => {
         assert.equal(agent.run({
-            input: parsed.modules,
+            input: parsed.cleanedInput,
             cwd: f.cwd,
             onOutput: () => {},
             onExit: resolve

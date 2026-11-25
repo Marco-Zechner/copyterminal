@@ -12,6 +12,35 @@
     overflow: hidden;
     background: #1b1e24;
 }
+/* An overlay avoids changing panel dimensions or editor geometry. */
+#inputPanel.agent-invalidated::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid #ef5350;
+    pointer-events: none;
+    z-index: 20;
+}
+
+#inputCenterTitle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#inputInvalidation {
+    color: #ff7777;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#inputInvalidation:empty {
+    display: none;
+}
+
 .workspace-panel > .panel-content {
     position: absolute;
     inset-block: 0;

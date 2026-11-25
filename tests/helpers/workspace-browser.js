@@ -260,6 +260,267 @@ async function verifyWorkspace(data) {
             "Validation modified the invalid source.");
     });
 
+    await check("live invalidation blocks Run and Tools across all input regions", async () => {
+        const marker = "@~~:invalid";
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        function verifyInvalidated(line) {
+            assert($("inputPanel").classList.contains("agent-invalidated"),
+                "Invalidated input panel did not receive its error outline");
+
+            assert($("runButton").disabled, "Invalidated input enabled Run");
+            assert($("toolsInputMode").disabled, "Invalidated input enabled Tools");
+
+            equal($("inputInvalidation").textContent, `Invalidated batch · line ${line}`,
+                "Invalidation indicator reported an incorrect line");
+
+            const outline = getComputedStyle($("inputPanel"), "::after");
+
+            const borderWidth = parseFloat(outline.borderTopWidth);
+            const roundingTolerance = 1 / window.devicePixelRatio + 0.01;
+
+            assert(borderWidth > 0 && Math.abs(borderWidth - 2) <= roundingTolerance,
+                `Invalidation outline has unexpected width: ${outline.borderTopWidth}`);
+
+            equal(outline.borderTopStyle, "solid", "Invalidation outline is not solid");
+            equal(outline.borderTopColor, "rgb(239, 83, 80)", "Invalidation outline is not red");
+            equal(outline.pointerEvents, "none", "Invalidation outline intercepts input");
+        }
+
+        function verifyNormal() {
+            assert(!$("inputPanel").classList.contains("agent-invalidated"),
+                "Normal input retained its invalidation outline");
+
+            assert(!$("runButton").disabled, "Normal input disabled Run");
+            equal($("inputInvalidation").textContent, "", "Stale invalidation indicator");
+
+            if ($("agentMode").getAttribute("aria-pressed") === "true") {
+                assert(!$("toolsInputMode").disabled, "Normal Agent input disabled Tools");
+            }
+        }
+
+        function setParts(prefix, raw, suffix) {
+            setEditor("inputPrefix", prefix);
+            setEditor("agentRawInput", raw);
+            setEditor("inputSuffix", suffix);
+        }
+
+        try {
+            showRegion("inputPrefixBlock");
+            showRegion("inputSuffixBlock");
+
+            setParts(marker + "\n@agent-start", "~~:echo safe", "@agent-end");
+            verifyInvalidated(1);
+
+            setParts("@agent-start", "~~:echo safe\n" + marker, "@agent-end");
+            verifyInvalidated(3);
+
+            setParts("@agent-start", "~~:echo safe", "@agent-end\n" + marker);
+            verifyInvalidated(4);
+
+            const rejectedSource = combined("agentRawInput");
+
+            $("runButton").click();
+            $("toolsInputMode").click();
+
+            // Explicit dispatch also exercises the handlers' guards rather
+            // than relying exclusively on disabled native buttons.
+            $("runButton").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            $("toolsInputMode").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+            equal($("rawInputMode").getAttribute("aria-pressed"), "true",
+                "Invalidated input entered Tools view");
+
+            equal(combined("agentRawInput"), rejectedSource,
+                "Blocked actions changed invalidated source");
+
+            await until(() => hasToken("inputSuffix", "agent-invalid"),
+                "Invalidation marker did not receive error highlighting");
+
+            const token = LineEditor.getContainer($("inputSuffix"))
+                .querySelector(".syntax-agent-invalid");
+
+            equal(token.textContent, marker, "Error highlighting changed the marker");
+
+            equal(getComputedStyle(token).color, "rgb(255, 101, 101)",
+                "Invalidation marker did not receive red syntax highlighting");
+
+            setParts("@agent-start", "~~:echo inline " + marker, "@agent-end");
+            verifyNormal();
+
+            const ticks = String.fromCharCode(96).repeat(3);
+
+            setParts("@agent-start", ["~~:pwsh", ticks, marker].join("\n"), "");
+            verifyInvalidated(4);
+
+            await until(() => hasToken("agentRawInput", "agent-invalid"),
+                "Unfinished fenced payload did not highlight invalidation");
+
+            setParts("@agent-start", "~~:echo safe", "@agent-end");
+
+            const validWidth = $("inputPanel").getBoundingClientRect().width;
+            const validHeight = $("inputPanel").getBoundingClientRect().height;
+
+            setEditor("inputSuffix", "@agent-end\n" + marker);
+            verifyInvalidated(4);
+
+            equal($("inputPanel").getBoundingClientRect().width, validWidth,
+                "Invalidation outline changed panel width");
+
+            equal($("inputPanel").getBoundingClientRect().height, validHeight,
+                "Invalidation outline changed panel height");
+
+            // Invalidation must not depend on the syntax tokenization limit.
+            setEditor("agentRawInput", "x".repeat(210000) + "\n" + marker);
+            verifyInvalidated(3);
+
+            setParts("@agent-start", "~~:echo safe", "@agent-end\n" + marker);
+
+            $("shellMode").click();
+            verifyNormal();
+
+            const shellOriginal = value("inputText");
+
+            try {
+                setEditor("inputText", marker);
+                verifyNormal();
+            } finally {
+                setEditor("inputText", shellOriginal);
+                $("agentMode").click();
+            }
+
+            verifyInvalidated(4);
+
+            setEditor("inputSuffix", "@agent-end");
+            verifyNormal();
+        } finally {
+            if ($("agentMode").getAttribute("aria-pressed") !== "true") $("agentMode").click();
+
+            setParts(original.prefix, original.raw, original.suffix);
+        }
+    });
+
+    await check("rendered invalidation and asynchronous preparation preserve unsaved edits", async () => {
+        const marker = "@~~:invalid";
+        const ticks = String.fromCharCode(96).repeat(3);
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        const body = [
+            "~~:echo hello edited",
+            "~~:write path=must-not-execute.txt",
+            ticks,
+            "original payload",
+            ticks
+        ].join("\n");
+
+        function editPayload(editor, source) {
+            LineEditor.setValue(editor, source);
+            editor.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+
+        async function enterTools() {
+            $("toolsInputMode").click();
+
+            await until(() => $("toolsInputMode").getAttribute("aria-pressed") === "true",
+                "Valid source could not enter Tools");
+
+            const module = [...$("agentInputArea").querySelectorAll(".agent-module")]
+                .find(node => node.querySelector(".agent-module-header")
+                    ?.textContent.startsWith("--- write"));
+
+            assert(module, "Expected rendered write tool");
+
+            module.querySelector(".agent-module-header").click();
+
+            return module.querySelector("textarea");
+        }
+
+        async function enterRaw() {
+            $("rawInputMode").click();
+
+            await until(() => $("rawInputMode").getAttribute("aria-pressed") === "true",
+                "Unable to return to Raw");
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", body);
+            setEditor("inputSuffix", "@agent-end");
+
+            let editor = await enterTools();
+
+            editPayload(editor, "edited payload\n" + marker);
+
+            assert($("inputPanel").classList.contains("agent-invalidated"),
+                "Rendered payload invalidation was not detected");
+
+            assert($("runButton").disabled, "Rendered invalidation did not disable Run");
+            assert($("toolsInputMode").disabled, "Rendered invalidation did not disable Tools");
+
+            equal($("toolsInputMode").getAttribute("aria-pressed"), "true",
+                "Live invalidation unexpectedly discarded the current rendered view");
+
+            editPayload(editor, "original payload");
+
+            assert(!$("runButton").disabled, "Removing a rendered marker did not restore Run");
+
+            // The test IPC handler deliberately delays parsing when the
+            // source contains the echo invocation used above.
+            $("runButton").click();
+
+            editPayload(editor, "changed during preparation\n" + marker);
+
+            await until(() => $("status").textContent === "Input changed during parsing; press Run again.",
+                "Run preparation accepted stale rendered source");
+
+            assert($("runButton").disabled,
+                "Preparing a run cleared the live invalidation guard");
+
+            equal(LineEditor.getValue(editor), "changed during preparation\n" + marker,
+                "Run preparation discarded a newer rendered edit");
+
+            await enterRaw();
+
+            equal(value("agentRawInput"), body.replace("original payload",
+                "changed during preparation\n" + marker),
+                "Returning to Raw lost the invalidated rendered edit");
+
+            assert($("inputPanel").classList.contains("agent-invalidated"),
+                "Returning to Raw cleared the invalidation outline");
+
+            $("toolsInputMode").click();
+
+            equal($("rawInputMode").getAttribute("aria-pressed"), "true",
+                "Invalidated Raw source reentered Tools");
+
+            setEditor("agentRawInput", body);
+
+            assert(!$("runButton").disabled, "Corrected Raw source remained blocked");
+            assert(!$("toolsInputMode").disabled, "Corrected Raw source could not enter Tools");
+
+            editor = await enterTools();
+
+            equal(LineEditor.getValue(editor), "original payload",
+                "Corrected source did not reconstruct the expected tool");
+
+            await enterRaw();
+        } finally {
+            if ($("toolsInputMode").getAttribute("aria-pressed") === "true") await enterRaw();
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
     await check("split Agent markers correctly highlight the complete workspace", async () => {
         setEditor("agentRawInput", data.agentBody);
         setEditor("inputSuffix", data.agentSuffix);
@@ -1811,7 +2072,8 @@ app.whenReady().then(async () => {
             "Agent execution did not use the expected parsed source");
 
         assert.equal(runs[1].mode, "agent");
-        assert.deepEqual(runs[1].input, agent.parse(edited).modules);
+        assert.equal(runs[1].input, edited,
+            "Agent execution must receive the exact original source");
 
         results.push("IPC payloads match exact source and invalid input never starts a run");
 
