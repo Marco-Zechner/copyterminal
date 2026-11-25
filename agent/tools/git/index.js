@@ -10,7 +10,9 @@ function run(command, context) {
     const header = toolCall("git", command);
 
     if (!command) {
-        return failure("Missing Git command.", header + "[git error] Missing Git command.\r\n");
+        return failure("Missing Git command.", undefined, undefined, {
+            prefix: header + "[git error] Missing Git command.\r\n"
+        });
     }
 
     return processTool.run(`git ${command}\r\n`, context, header);

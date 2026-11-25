@@ -100,9 +100,13 @@ function run(args = {}, context = {}) {
             checkpoint
         });
 
-        return success(`${call}${end - start} lines replaced with ${newLines.length} lines\r\nSHA-256: ${hash}\r\n`);
+        return success(undefined, undefined, {
+            prefix: `${call}${end - start} lines replaced with ${newLines.length} lines\r\nSHA-256: ${hash}\r\n`
+        });
     } catch (error) {
-        return failure(error, `${call}[overwrite-lines error] ${error.message}\r\n`);
+        return failure(error, undefined, undefined, {
+            prefix: `${call}[overwrite-lines error] ${error.message}\r\n`
+        });
     }
 }
 

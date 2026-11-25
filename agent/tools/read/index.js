@@ -31,9 +31,13 @@ function run(args = {}, context = {}) {
 
         checkpoint();
 
-        return success(`${call}${metadata}Content (start=${start}, lines=${selected.length}):\r\n${content}`);
+        return success(content, undefined, {
+            prefix: `${call}${metadata}Content (start=${start}, lines=${selected.length}):\r\n`
+        });
     } catch (error) {
-        return failure(error, `${call}[read error] ${error.message}\r\n`);
+        return failure(error, undefined, undefined, {
+            prefix: `${call}[read error] ${error.message}\r\n`
+        });
     }
 }
 

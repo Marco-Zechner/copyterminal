@@ -284,11 +284,15 @@ function run(args = {}, context = {}) {
             checkpoint();
 
             if (expected === 0) {
-                return success(`${call}0 replacements - expected zero; file unchanged.\r\nSHA-256: ${original.hash}\r\n`);
+                return success(undefined, undefined, {
+                    prefix: `${call}0 replacements - expected zero; file unchanged.\r\nSHA-256: ${original.hash}\r\n`
+                });
             }
 
             const message = `0 replacements: old content not found.${hint}`;
-            return failure(message, `${call}[replace error] ${message}\r\nSHA-256: ${original.hash}\r\n`);
+            return failure(message, undefined, undefined, {
+                prefix: `${call}[replace error] ${message}\r\nSHA-256: ${original.hash}\r\n`
+            });
         }
 
         if (expected !== undefined && matches.length !== expected) {
@@ -305,14 +309,13 @@ function run(args = {}, context = {}) {
         checkpoint();
 
         if (dryRun) {
-            return success(
-                `${call}Dry run: ${matches.length} proposed replacements - no file changes.\r\n` +
-                `Match lines (1-based): ${locations}\r\n` +
-                describePreview(source, newContent, matches, starts) +
-                `Current SHA-256: ${original.hash}\r\n` +
-                `Proposed SHA-256: ${proposedHash}\r\n` +
-                "Original file formatting will be preserved.\r\n"
-            );
+            return success(describePreview(source, newContent, matches, starts), undefined, {
+                prefix: `${call}Dry run: ${matches.length} proposed replacements - no file changes.\r\n` +
+                    `Match lines (1-based): ${locations}\r\n`,
+                suffix: `Current SHA-256: ${original.hash}\r\n` +
+                    `Proposed SHA-256: ${proposedHash}\r\n` +
+                    "Original file formatting will be preserved.\r\n"
+            });
         }
 
         const unchanged = proposedHash === original.hash;
@@ -320,14 +323,16 @@ function run(args = {}, context = {}) {
             original, expectedHash: args.expectedHash, signal: context.signal, checkpoint
         });
 
-        return success(
-            `${call}${matches.length} replacements - ${updated.length} chars\r\n` +
-            `Match lines (1-based): ${locations}\r\n` +
-            (unchanged ? "File unchanged: replacement produced identical bytes.\r\n" : "") +
-            `SHA-256: ${hash}\r\n`
-        );
+        return success(undefined, undefined, {
+            prefix: `${call}${matches.length} replacements - ${updated.length} chars\r\n` +
+                `Match lines (1-based): ${locations}\r\n` +
+                (unchanged ? "File unchanged: replacement produced identical bytes.\r\n" : "") +
+                `SHA-256: ${hash}\r\n`
+        });
     } catch (error) {
-        return failure(error, `${call}[replace error] ${error.message}\r\n`);
+        return failure(error, undefined, undefined, {
+            prefix: `${call}[replace error] ${error.message}\r\n`
+        });
     }
 }
 

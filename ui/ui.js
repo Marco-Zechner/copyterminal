@@ -468,13 +468,15 @@
     });
 
     copyButton.addEventListener("click", async () => {
-        if (!output.value) {
+        const text = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
+
+        if (!text) {
             setStatus("Output is empty");
             return;
         }
 
         try {
-            await window.copyTerminal.copy(output.value);
+            await window.copyTerminal.copy(text);
             setStatus("Output copied", "success");
         } catch {
             setStatus("Copy failed", "error");

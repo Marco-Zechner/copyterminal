@@ -688,6 +688,33 @@
         row.append(icon, title, stats);
         parent.append(row);
 
+        const outputStats = section.outputStats;
+
+        if (outputStats && (outputStats.omittedChars || outputStats.truncatedLines)) {
+            const limits = document.createElement("div");
+            limits.className = "history-summary history-section-output-limits";
+
+            const details = [];
+
+            if (outputStats.omittedChars) {
+                details.push(`Budget omitted: ${outputStats.omittedChars.toLocaleString()} chars`);
+            }
+
+            if (outputStats.truncatedLines) {
+                details.push(`Lines truncated: ${outputStats.truncatedLines.toLocaleString()}`);
+                details.push(`Line omission: ${outputStats.truncatedChars.toLocaleString()} chars`);
+            }
+
+            if (outputStats.compactLines) {
+                details.push(`Compact truncations: ${outputStats.compactLines.toLocaleString()}`);
+            }
+
+            limits.textContent = `Output limited · ${details.join(" · ")}`;
+            limits.title = limits.textContent;
+
+            parent.append(limits);
+        }
+
         if (section.error) {
             const error = document.createElement("div");
             error.className = "history-section-error";
@@ -933,7 +960,13 @@
                 closeAgentSection(current, status);
             }
 
-            if (section) section.status = status;
+            if (section) {
+                section.status = status;
+
+                if (metadata.outputStats) {
+                    section.outputStats = clone(metadata.outputStats);
+                }
+            }
         }
 
         render();

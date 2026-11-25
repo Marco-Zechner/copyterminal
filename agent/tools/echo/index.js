@@ -11,7 +11,9 @@ function run(args) {
         value = value.slice(1, -1);
     }
 
-    return success(toolCall("echo", args) + ensureNewline(value));
+    return success(ensureNewline(value), undefined, {
+        prefix: toolCall("echo", args)
+    });
 }
 
 module.exports = { run };

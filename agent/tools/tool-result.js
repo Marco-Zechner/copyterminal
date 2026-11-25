@@ -1,22 +1,41 @@
-function success(output, exitCode) {
-    const result = { ok: true };
+function attachOutput(result, output, { prefix = "", suffix = "" } = {}) {
+    if (typeof prefix !== "string" || typeof suffix !== "string") {
+        throw new Error("Structural output must be text.");
+    }
 
-    if (output !== undefined) result.output = output;
-    if (exitCode !== undefined && exitCode !== null) result.exitCode = exitCode;
+    if (prefix || suffix) {
+        if (output !== undefined && typeof output !== "string") {
+            throw new Error("Tool output must be text.");
+        }
+
+        result.output = prefix + (output ?? "") + suffix;
+
+        if (prefix) result.structuralPrefixChars = prefix.length;
+        if (suffix) result.structuralSuffixChars = suffix.length;
+    } else if (output !== undefined) {
+        result.output = output;
+    }
 
     return result;
 }
 
-function failure(error, output, exitCode) {
+function success(output, exitCode, layout) {
+    const result = { ok: true };
+
+    if (exitCode !== undefined && exitCode !== null) result.exitCode = exitCode;
+
+    return attachOutput(result, output, layout);
+}
+
+function failure(error, output, exitCode, layout) {
     const result = {
         ok: false,
         error: String(error?.message || error || "Tool failed.")
     };
 
-    if (output !== undefined) result.output = output;
     if (exitCode !== undefined && exitCode !== null) result.exitCode = exitCode;
 
-    return result;
+    return attachOutput(result, output, layout);
 }
 
 function validateToolResult(result) {
@@ -26,6 +45,20 @@ function validateToolResult(result) {
 
     if (result.output !== undefined && typeof result.output !== "string") {
         throw new Error("Invalid tool result: output must be a string.");
+    }
+
+    for (const key of ["structuralPrefixChars", "structuralSuffixChars"]) {
+        if (result[key] !== undefined &&
+            (!Number.isSafeInteger(result[key]) || result[key] < 0)) {
+            throw new Error(`Invalid tool result: ${key} must be a non-negative safe integer.`);
+        }
+    }
+
+    const prefixChars = result.structuralPrefixChars ?? 0;
+    const suffixChars = result.structuralSuffixChars ?? 0;
+
+    if (prefixChars + suffixChars > (result.output?.length ?? 0)) {
+        throw new Error("Invalid tool result: structural output exceeds output length.");
     }
 
     if (result.exitCode !== undefined && !Number.isInteger(result.exitCode)) {

@@ -183,6 +183,7 @@ function encodePrefixGroup(records, prefixLength) {
 
     const suffixes = records.map(record => ({
         ...record,
+        prefixSuffix: true,
         text: "|" + record.text.slice(prefixLength)
     }));
 

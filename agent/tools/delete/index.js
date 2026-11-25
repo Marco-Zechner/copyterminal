@@ -46,9 +46,13 @@ function run(args = {}, context = {}) {
 
         fs.unlinkSync(file);
 
-        return success(`${call}[delete] Deleted ${args.path}\r\n`);
+        return success(undefined, undefined, {
+            prefix: `${call}[delete] Deleted ${args.path}\r\n`
+        });
     } catch (error) {
-        return failure(error, `${call}[delete error] ${error.message}\r\n`);
+        return failure(error, undefined, undefined, {
+            prefix: `${call}[delete error] ${error.message}\r\n`
+        });
     }
 }
 

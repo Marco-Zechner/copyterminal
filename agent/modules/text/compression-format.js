@@ -29,7 +29,7 @@ function escapeLiteral(record) {
 
     // The second condition also protects an oversized line whose
     // first fragment ends in the middle of a reserved prefix.
-    return { ...record, text: LITERAL_ESCAPE + record.text };
+    return { ...record, literalEscape: true, text: LITERAL_ESCAPE + record.text };
 }
 
 function encodeBlankRun(endings) {

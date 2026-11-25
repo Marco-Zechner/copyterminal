@@ -59,9 +59,13 @@ function run(args = {}, context = {}) {
             checkpoint
         });
 
-        return success(`${call}${lines} lines - ${chars} char\r\nSHA-256: ${hash}\r\n`);
+        return success(undefined, undefined, {
+            prefix: `${call}${lines} lines - ${chars} char\r\nSHA-256: ${hash}\r\n`
+        });
     } catch (error) {
-        return failure(error, `${call}[write error] ${error.message}\r\n`);
+        return failure(error, undefined, undefined, {
+            prefix: `${call}[write error] ${error.message}\r\n`
+        });
     }
 }
 

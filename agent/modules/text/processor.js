@@ -110,6 +110,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     };
 
     const outputProcessor = createOutputProcessor({ onOutput });
+    const suppressedSummaries = [];
 
     function emit(value, countAsOutput = true, metadata = { stream: "agent" }) {
         const text = String(value ?? "");
@@ -198,7 +199,18 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function endSection(section, status) {
-        if (state.activeSection === section) outputProcessor.endSection();
+        const outputStats = state.activeSection === section
+            ? outputProcessor.endSection()
+            : null;
+
+        if (outputStats &&
+            (outputStats.omittedChars || outputStats.truncatedLines) &&
+            ["none", "indicator"].includes(outputStats.summaryMode)) {
+            suppressedSummaries.push({
+                sectionId: section.id,
+                stats: outputStats
+            });
+        }
 
         clearDeadlineTimer(section);
 
@@ -206,7 +218,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
         event("section-end", {
             sectionId: section.id,
-            status
+            status,
+            ...(outputStats ? { outputStats } : {})
         });
 
         if (state.activeSection === section) state.activeSection = null;
@@ -313,7 +326,20 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                         throw new Error("Invalid tool result: a tool cannot both stream and return content output.");
                     }
 
-                    if (result.output !== undefined) emit(result.output);
+                    if (result.output !== undefined) {
+                        const prefixChars = result.structuralPrefixChars ?? 0;
+                        const contentEnd = result.output.length - (result.structuralSuffixChars ?? 0);
+
+                        if (prefixChars) emitStructural(result.output.slice(0, prefixChars));
+
+                        if (contentEnd > prefixChars) {
+                            emit(result.output.slice(prefixChars, contentEnd));
+                        }
+
+                        if (contentEnd < result.output.length) {
+                            emitStructural(result.output.slice(contentEnd));
+                        }
+                    }
 
                     if (!result.ok) {
                         error = result.error;
@@ -384,6 +410,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
             `Sections timed out: ${stats.timedOutSections}`,
             `Unknown content blocks: ${stats.unknownBlocks}`,
             `Run output: ${stats.outputChars.toLocaleString()} characters`,
+            ...suppressedSummaries.map(({ sectionId, stats: output }) =>
+                `Limited output (${sectionId}): O=${output.omittedChars} L=${output.truncatedLines} C=${output.truncatedChars} M=${output.compactLines}`),
             `Finished: ${new Date(finishedAt).toLocaleString()}`,
             "========== END RUN ==========",
             ""

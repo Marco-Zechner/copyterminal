@@ -633,6 +633,144 @@ test("history stores raw and transformed output independently", () => {
     assert.equal(section.status, "done");
 });
 
+test("history reports exact omission statistics even with a zero-character section budget", () => {
+    const { context, document, load } = createDom();
+
+    load("ui/history.js");
+
+    let entry;
+
+    context.RunHistory.init(loaded => { entry = loaded; });
+
+    const history = context.RunHistory;
+
+    history.start({
+        mode: "agent",
+        input: [
+            { type: "section", args: { title: "Limited output", maxOutputChars: "0" } },
+            { type: "echo", value: "example" }
+        ],
+        outputView: "processed"
+    });
+
+    history.handleEvent({
+        event: "section-start",
+        sectionId: "agent-section-1",
+        title: "Limited output"
+    });
+
+    history.handleEvent({
+        event: "tool-start",
+        sectionId: "agent-section-1",
+        toolId: "agent-tool-1",
+        title: "echo"
+    });
+
+    history.appendOutput("abcdef\r\n", "agent", "");
+
+    history.handleEvent({
+        event: "tool-end",
+        toolId: "agent-tool-1",
+        status: "done"
+    });
+
+    const outputStats = {
+        emittedChars: 0,
+        omittedChars: 5,
+        truncatedLines: 1,
+        truncatedChars: 4,
+        compactLines: 1,
+        summaryChars: 0,
+        summaryMode: "none"
+    };
+
+    history.handleEvent({
+        event: "section-end",
+        sectionId: "agent-section-1",
+        status: "done",
+        outputStats
+    });
+
+    history.finish({ code: 0, signal: null });
+
+    const list = document.getElementById("historyList");
+
+    const limits = findElement(list, element =>
+        element.className === "history-summary history-section-output-limits");
+
+    assert.ok(limits);
+    assert.match(limits.textContent, /Output limited/);
+    assert.match(limits.textContent, /Budget omitted: 5 chars/);
+    assert.match(limits.textContent, /Lines truncated: 1/);
+    assert.match(limits.textContent, /Line omission: 4 chars/);
+    assert.match(limits.textContent, /Compact truncations: 1/);
+
+    const button = findElement(list, element => element.dataset.historyLoad);
+
+    list.listeners.click({
+        target: {
+            closest: selector => selector === "[data-history-load]" ? button : null
+        }
+    });
+
+    assert.equal(entry.status, "done");
+    assert.equal(entry.sections[0].status, "done");
+    assert.equal(entry.sections[0].children[0].status, "done");
+    assert.equal(entry.sections[0].outputStats.omittedChars, 5);
+    assert.equal(entry.sections[0].outputStats.truncatedChars, 4);
+    assert.equal(entry.rawOutput, "abcdef\r\n");
+    assert.equal(entry.processedOutput, "");
+});
+
+test("history does not report output limiting when all output fits", () => {
+    const { context, document, load } = createDom();
+
+    load("ui/history.js");
+
+    const history = context.RunHistory;
+
+    history.init(() => {});
+
+    history.start({
+        mode: "agent",
+        input: [
+            { type: "section", args: { title: "Complete output" } },
+            { type: "echo", value: "example" }
+        ],
+        outputView: "processed"
+    });
+
+    history.handleEvent({
+        event: "section-start",
+        sectionId: "agent-section-1",
+        title: "Complete output"
+    });
+
+    history.handleEvent({
+        event: "section-end",
+        sectionId: "agent-section-1",
+        status: "done",
+        outputStats: {
+            emittedChars: 100,
+            omittedChars: 0,
+            truncatedLines: 0,
+            truncatedChars: 0,
+            compactLines: 0,
+            summaryChars: 0,
+            summaryMode: "none"
+        }
+    });
+
+    history.finish({ code: 0, signal: null });
+
+    const list = document.getElementById("historyList");
+
+    const limits = findElement(list, element =>
+        element.className === "history-summary history-section-output-limits");
+
+    assert.ok(!limits);
+});
+
 test("Shell history retains untransformed output in both views", () => {
     const { context, document, load } = createDom();
 

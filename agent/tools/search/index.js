@@ -198,9 +198,10 @@ function run(args, context) {
             rootIsSymlink
         );
 
-        let output = call;
-        output += `ROOT ${JSON.stringify(args.path)}\r\n`;
-        output += `SEARCH ${JSON.stringify(query)} (${regexMode ? "regex" : "literal"}, ${caseSensitive ? "case-sensitive" : "case-insensitive"})\r\n\r\n`;
+        const header = call + `ROOT ${JSON.stringify(args.path)}\r\n` +
+            `SEARCH ${JSON.stringify(query)} (${regexMode ? "regex" : "literal"}, ${caseSensitive ? "case-sensitive" : "case-insensitive"})\r\n\r\n`;
+
+        let output = "";
 
         if (rootIsSymlink) {
             output += "[SYMLINK] Selected root is a symbolic link and was not followed.\r\n";
@@ -272,9 +273,11 @@ function run(args, context) {
 
         checkpoint();
 
-        return success(output);
+        return success(output, undefined, { prefix: header });
     } catch (error) {
-        return { ok: false, output: `${call}[search error] ${error.message}\r\n`, error: error.message };
+        const output = `${call}[search error] ${error.message}\r\n`;
+
+        return { ok: false, output, structuralPrefixChars: output.length, error: error.message };
     }
 }
 

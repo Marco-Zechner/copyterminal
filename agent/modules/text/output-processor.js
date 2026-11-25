@@ -1,6 +1,8 @@
 const { createLineSplitter, DEFAULT_MAX_BUFFERED_CHARS } = require("./line-splitter");
 const { createBlankCompressor } = require("./blank-compressor");
 const { createPrefixCompressor } = require("./prefix-compressor");
+const { createLineLimiter } = require("./line-limiter");
+const { createSectionBudget } = require("./section-budget");
 
 const DEFAULT_MAX_BATCH_CHARS = 64 * 1024;
 
@@ -94,24 +96,42 @@ function createOutputProcessor({
     });
 
     let combineLines = false;
+    let lineLimiter = null;
+    let sectionBudget = null;
+
+    function forwardGroup(group) {
+        if (sectionBudget) {
+            sectionBudget.writeGroup(group);
+        } else {
+            emitter.emitGroup(group);
+        }
+    }
+
+    function limitGroup(group) {
+        if (lineLimiter) {
+            lineLimiter.writeGroup(group);
+        } else {
+            forwardGroup(group);
+        }
+    }
 
     const prefixCompressor = createPrefixCompressor({
-        onGroup: group => emitter.emitGroup(group)
+        onGroup: limitGroup
     });
 
     const blankCompressor = createBlankCompressor({
         onRecord: record => prefixCompressor.write(record)
     });
 
-    // Compression precedes the future line-length and section-budget
-    // stages. Related compression records remain atomic groups.
+    // Compression precedes line limiting and section-budget processing.
+    // Related compression records remain atomic throughout the pipeline.
     function processFragment(fragment) {
         const record = { kind: "content", ...fragment };
 
         if (combineLines) {
             blankCompressor.write(record);
         } else {
-            emitter.emitGroup([record]);
+            limitGroup([record]);
         }
     }
 
@@ -124,19 +144,51 @@ function createOutputProcessor({
         splitter.flush();
         blankCompressor.flush();
         prefixCompressor.flush();
+        lineLimiter?.flush();
         emitter.flush();
+
+        // A tool boundary does not release the budget's reserved
+        // tail or reset its cumulative accounting.
     }
 
     function beginSection(settings = {}) {
-        flush();
+        endSection();
 
         combineLines = settings.combineLines === true;
+
+        const maxLineLength = settings.maxLineLength ?? null;
+        const maxOutputChars = settings.maxOutputChars ?? null;
+
+        if (maxLineLength !== null || maxOutputChars !== null) {
+            sectionBudget = createSectionBudget({
+                maxOutputChars,
+                onGroup: group => emitter.emitGroup(group)
+            });
+        }
+
+        if (maxLineLength !== null) {
+            lineLimiter = createLineLimiter({
+                maxLineLength,
+                truncateDirection: settings.truncateDirection ?? "end",
+                onGroup: forwardGroup
+            });
+        }
     }
 
     function endSection() {
         flush();
 
+        const stats = sectionBudget
+            ? sectionBudget.finish(lineLimiter?.getStats())
+            : null;
+
+        emitter.flush();
+
         combineLines = false;
+        lineLimiter = null;
+        sectionBudget = null;
+
+        return stats;
     }
 
     function write(text, metadata = {}) {
@@ -156,7 +208,23 @@ function createOutputProcessor({
         if (info.kind === "structural") {
             flush();
 
-            if (text) {
+            if (!text) return;
+
+            if (sectionBudget) {
+                // Structural output is exempt from line truncation,
+                // but it still consumes the active section budget.
+                onOutput(text, { ...info, processedText: "" });
+
+                forwardGroup([{
+                    kind: "structural",
+                    text,
+                    ending: "",
+                    continued: false,
+                    final: true
+                }]);
+
+                emitter.flush();
+            } else {
                 onOutput(text, { ...info, processedText: text });
             }
 
@@ -185,6 +253,8 @@ function createOutputProcessor({
         return splitter.getBufferedChars() +
             blankCompressor.getBufferedLines() * 2 +
             prefixCompressor.getBufferedChars() +
+            (lineLimiter?.getBufferedChars() ?? 0) +
+            (sectionBudget?.getBufferedChars() ?? 0) +
             emitter.getBufferedChars();
     }
 

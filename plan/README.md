@@ -34,7 +34,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 08 - Section directives and execution policies
 - [x] 09 - Streaming output processor
 - [x] 10 - Generic output compression
-- [ ] 11 - Output limits and truncation
+- [x] 11 - Output limits and truncation
 
 ## Phase 4 - New tools
 

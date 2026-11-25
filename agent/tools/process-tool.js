@@ -47,7 +47,7 @@ function createProcessTool(name) {
 
         if (signal?.aborted) return failure(`${name} was cancelled before starting.`);
 
-        if (header) onOutput(header);
+        if (header) onOutput(header, { kind: "structural" });
 
         let prepared;
         let current;
@@ -109,7 +109,7 @@ function createProcessTool(name) {
 
                 if (active === record) active = null;
 
-                onOutput(`[${name} exit ${code ?? processSignal ?? "unknown"}]\r\n`);
+                onOutput(`[${name} exit ${code ?? processSignal ?? "unknown"}]\r\n`, { kind: "structural" });
 
                 const error = record.cancelled
                     ? `${name} was cancelled.`

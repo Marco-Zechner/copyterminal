@@ -63,20 +63,27 @@ function run(args, context) {
         const displayRoot = String(args.path).replace(/\\/g, "/");
 
         if (rootStats.isSymbolicLink()) {
-            return success(call + `ROOT ${JSON.stringify(displayRoot)}\r\nLINK ${JSON.stringify(path.basename(root))} [not followed]\r\n`);
+            return success(`LINK ${JSON.stringify(path.basename(root))} [not followed]\r\n`, undefined, {
+                prefix: call + `ROOT ${JSON.stringify(displayRoot)}\r\n`
+            });
         }
 
         if (rootStats.isFile()) {
             if (regex && !matchesRegex(path.basename(root))) {
-                return success(call + `[NO MATCHES] ${JSON.stringify(displayRoot)} does not match the regex.\r\n`);
+                return success(undefined, undefined, {
+                    prefix: call + `[NO MATCHES] ${JSON.stringify(displayRoot)} does not match the regex.\r\n`
+                });
             }
 
-            return success(call + `ROOT ${JSON.stringify(displayRoot)}\r\nFILE ${JSON.stringify(path.basename(root))} (${formatSize(rootStats.size)})\r\n`);
+            return success(`FILE ${JSON.stringify(path.basename(root))} (${formatSize(rootStats.size)})\r\n`, undefined, {
+                prefix: call + `ROOT ${JSON.stringify(displayRoot)}\r\n`
+            });
         }
 
         if (!rootStats.isDirectory()) throw new Error("Path is neither a file nor a directory.");
 
-        const output = [call, `ROOT ${JSON.stringify(displayRoot)}/\r\n`];
+        const header = call + `ROOT ${JSON.stringify(displayRoot)}/\r\n`;
+        const output = [];
         const printedDirectories = new Set();
         const matchedDirectories = new Set();
 
@@ -189,9 +196,11 @@ function run(args, context) {
 
         checkpoint();
 
-        return success(output.join(""));
+        return success(output.join(""), undefined, { prefix: header });
     } catch (error) {
-        return { ok: false, output: `${call}[tree error] ${error.message}\r\n`, error: error.message };
+        const output = `${call}[tree error] ${error.message}\r\n`;
+
+        return { ok: false, output, structuralPrefixChars: output.length, error: error.message };
     }
 }
 

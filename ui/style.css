@@ -732,6 +732,18 @@ textarea[readonly] { color: #aebbd0; }
 .history-section-row.status-interrupted .history-section-icon,
 .history-section-row.status-interrupted .history-section-title { color: #b58ae8; }
 
+.history-summary.history-section-output-limits {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    color: #e3b46f;
+    margin-top: 3px;
+    margin-bottom: 5px;
+    padding: 4px 6px;
+    border-top: none;
+    border-left: 2px solid #b88a49;
+}
+
 .history-summary {
     white-space: nowrap;
     overflow: hidden;
