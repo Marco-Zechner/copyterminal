@@ -6,6 +6,7 @@ const MAX_TIMER_DELAY = 2147483647;
 
 const { validateToolResult } = require("../../tools/tool-result");
 const { normalizeSectionConfig } = require("../../section-config");
+const { createOutputProcessor } = require("./output-processor");
 const { toolCall, ensureNewline } = require("../../tools/file-utils");
 
 let activeRun = null;
@@ -108,15 +109,26 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         finished: false
     };
 
+    const outputProcessor = createOutputProcessor({ onOutput });
+
     function emit(value, countAsOutput = true, metadata = { stream: "agent" }) {
         const text = String(value ?? "");
-        if (!text && !metadata?.event) return;
+        const info = metadata ?? { stream: "agent" };
 
-        if (text && countAsOutput && metadata?.stream !== "diagnostic") {
+        if (!text && !info.event) return;
+
+        if (text && countAsOutput && info.stream !== "diagnostic" && !info.event) {
             stats.outputChars += text.length;
         }
 
-        onOutput(text, metadata);
+        outputProcessor.write(text, {
+            ...info,
+            kind: info.kind ?? (countAsOutput ? "content" : "structural")
+        });
+    }
+
+    function emitStructural(text, countAsOutput = true) {
+        emit(text, countAsOutput, { stream: "agent", kind: "structural" });
     }
 
     function event(name, metadata = {}) {
@@ -165,6 +177,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function startSection(section) {
+        outputProcessor.flush();
+
         state.activeSection = section;
         section.status = "running";
         section.timedOut = false;
@@ -184,6 +198,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function endSection(section, status) {
+        if (state.activeSection === section) outputProcessor.flush();
+
         clearDeadlineTimer(section);
 
         section.status = status;
@@ -197,6 +213,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function endTool(section, item, status, error = null, exitCode) {
+        if (item.status === "running") outputProcessor.flush();
+
         item.status = status;
 
         if (status === "failed") stats.failedToolCalls++;
@@ -300,14 +318,14 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     if (!result.ok) {
                         error = result.error;
 
-                        if (!result.output) emit(`[Tool error] ${error}\r\n`);
+                        if (!result.output) emitStructural(`[Tool error] ${error}\r\n`);
                     }
                 }
             }
         } catch (failure) {
             if (!state.stopped && !checkDeadline(section)) {
                 error = failure?.message || String(failure) || "Tool failed.";
-                emit(`[Tool error] ${error}\r\n`);
+                emitStructural(`[Tool error] ${error}\r\n`);
             }
         } finally {
             state.activeController = null;
@@ -342,8 +360,10 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         if (state.finished) return;
         state.finished = true;
 
+        outputProcessor.flush();
+
         if (error) {
-            emit(`\r\n[Agent error] ${error.message ?? String(error)}\r\n`);
+            emitStructural(`\r\n[Agent error] ${error.message ?? String(error)}\r\n`);
         }
 
         const finishedAt = Date.now();
@@ -407,6 +427,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     if (!item.id) {
                         stats.unknownBlocks++;
                         emit(toolCall("unknown") + ensureNewline(String(item.module.value)));
+                        outputProcessor.flush();
                         item.status = "done";
                     } else {
                         const status = await executeTool(section, item);
@@ -419,7 +440,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             if (section.settings.error !== "continue-next-tool") {
                                 const policy = section.settings.error;
 
-                                emit(`[Error policy] ${policy}: skipping remaining operations.\r\n`);
+                                emitStructural(`[Error policy] ${policy}: skipping remaining operations.\r\n`);
 
                                 skipPendingItems(section, `Skipped by error=${policy}.`);
                                 stopAfterSection = policy === "stop";
@@ -441,7 +462,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 if (checkDeadline(section)) {
                     const reason = `Section deadline exceeded (${section.settings.timeout} ms).`;
 
-                    emit(`[Section timeout] ${reason}\r\n`);
+                    emitStructural(`[Section timeout] ${reason}\r\n`);
 
                     event("section-failed", {
                         sectionId: section.id,

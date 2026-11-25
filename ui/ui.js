@@ -125,13 +125,23 @@
         outputCenterTitle.textContent = state.outputView === "raw" ? "Raw output" : "Processed output";
     }
 
-    function appendOutput(value, stream = "ui") {
+    function appendOutput(value, stream = "ui", processedValue = value) {
         const text = String(value ?? "");
-        if (!text) return;
-        window.RunHistory.appendOutput(text, stream);
+        const processedText = String(processedValue ?? "");
+
+        if (!text && !processedText) return;
+
+        window.RunHistory.appendOutput(text, stream, processedText);
+
         if (stream === "diagnostic") return;
+
         state.rawOutput += text;
-        state.processedOutput += text;
+        state.processedOutput += processedText;
+
+        const visibleAddition = state.outputView === "raw" ? text : processedText;
+
+        if (!visibleAddition) return;
+
         output.value = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
         ensureLineEditorRefresh(output);
         updateOutputCount();
@@ -275,15 +285,23 @@
     });
 
     window.copyTerminal.onOutput(value => {
-        if (typeof value !== "string" && value?.event) {
+        if (value?.event) {
             window.RunHistory.handleEvent(value);
             return;
         }
 
-        const text = typeof value === "string" ? value : String(value?.text ?? "");
-        const stream = typeof value === "string" ? "agent" : value?.stream ?? "agent";
-        if (state.shellRun && stream !== "diagnostic") state.shellRun.outputChars += text.length;
-        appendOutput(text, stream);
+        const text = String(value?.text ?? "");
+        const stream = value?.stream ?? "agent";
+
+        // Shell output is currently untransformed. Agent output explicitly
+        // supplies processedText, including empty processed-only/raw-only frames.
+        const processedText = value?.processedText ?? text;
+
+        if (state.shellRun && stream !== "diagnostic") {
+            state.shellRun.outputChars += text.length;
+        }
+
+        appendOutput(text, stream, processedText);
     });
 
     window.copyTerminal.onExit(({ code, signal }) => {

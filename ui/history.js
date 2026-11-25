@@ -12,7 +12,7 @@
     }
 
     function createSection(id, title, status = "pending") {
-        return { id, title, status, lines: 0, chars: 0, children: [], error: null, _lineBuffer: "" };
+        return { id, title, status, lines: 0, chars: 0, children: [], error: null, _hasPartialLine: false, _pendingCR: false };
     }
 
     // Masks strings and comments while preserving source positions.
@@ -384,15 +384,35 @@
 
         section.chars += text.length;
 
-        const parts = ((section._lineBuffer || "") + text).split(/\r\n|\r|\n/);
-        section.lines += parts.length - 1;
-        section._lineBuffer = parts.pop() || "";
+        // A trailing CR was already counted as a line ending. An LF at
+        // the beginning of the next chunk completes that same CRLF.
+        let start = section._pendingCR && text[0] === "\n" ? 1 : 0;
+
+        const breaks = /\r\n|\r|\n/g;
+        breaks.lastIndex = start;
+
+        let match;
+
+        while ((match = breaks.exec(text)) !== null) {
+            section.lines++;
+            section._hasPartialLine = false;
+            start = breaks.lastIndex;
+        }
+
+        if (start < text.length) {
+            section._hasPartialLine = true;
+        }
+
+        section._pendingCR = text.endsWith("\r");
     }
 
     function flushSectionStats(section) {
         if (!section) return;
-        if (section._lineBuffer) section.lines++;
-        section._lineBuffer = "";
+
+        if (section._hasPartialLine) section.lines++;
+
+        section._hasPartialLine = false;
+        section._pendingCR = false;
     }
 
     function closeShellSection(entry, nested, status) {
@@ -439,27 +459,108 @@
         addSectionText(target, line + ending);
     }
 
-    function feedLines(entry, property, text, nested) {
-        const combined = (entry[property] || "") + text;
-        const parts = combined.split(/(\r\n|\r|\n)/);
+    const MAX_HEADING_CHARS = 64 * 1024;
 
-        let i = 0;
+    function feedLines(entry, property, text, nested, final = false) {
+        const overflowKey = `${property}Overflow`;
+        const pendingCRKey = `${property}PendingCR`;
 
-        while (i + 1 < parts.length) {
-            processLine(entry, parts[i], parts[i + 1], nested);
-            i += 2;
+        let buffer = entry[property] || "";
+        let overflow = Boolean(entry[overflowKey]);
+        let pendingCR = Boolean(entry[pendingCRKey]);
+
+        function appendLiteral(value) {
+            const target = nested ? entry.activeNestedSection : entry.activeShellChild || entry.activeShellSection;
+            addSectionText(target, value);
         }
 
-        entry[property] = parts[i] || "";
+        function appendPart(part) {
+            if (!part) return;
+
+            if (overflow) {
+                appendLiteral(part);
+                return;
+            }
+
+            if (buffer.length + part.length > MAX_HEADING_CHARS) {
+                // Oversized lines cannot be headings. Count their
+                // original content incrementally without retaining it.
+                overflow = true;
+                appendLiteral(buffer);
+                appendLiteral(part);
+                buffer = "";
+            } else {
+                buffer += part;
+            }
+        }
+
+        function endLine(ending) {
+            if (overflow) {
+                appendLiteral(ending);
+            } else {
+                processLine(entry, buffer, ending, nested);
+            }
+
+            buffer = "";
+            overflow = false;
+        }
+
+        let start = 0;
+
+        if (pendingCR && (text.length || final)) {
+            pendingCR = false;
+
+            if (text[0] === "\n") {
+                endLine("\r\n");
+                start = 1;
+            } else {
+                endLine("\r");
+            }
+        }
+
+        const breaks = /[\r\n]/g;
+        breaks.lastIndex = start;
+
+        let match;
+
+        while ((match = breaks.exec(text)) !== null) {
+            const position = match.index;
+
+            appendPart(text.slice(start, position));
+
+            if (match[0] === "\r") {
+                if (!final && position + 1 === text.length) {
+                    pendingCR = true;
+                    start = text.length;
+                    break;
+                }
+
+                if (text[position + 1] === "\n") {
+                    endLine("\r\n");
+                    breaks.lastIndex = position + 2;
+                } else {
+                    endLine("\r");
+                }
+            } else {
+                endLine("\n");
+            }
+
+            start = breaks.lastIndex;
+        }
+
+        appendPart(text.slice(start));
+
+        if (final && (buffer.length || overflow)) {
+            endLine("");
+        }
+
+        entry[property] = buffer;
+        entry[overflowKey] = overflow;
+        entry[pendingCRKey] = pendingCR;
     }
 
     function flushLineBuffer(entry, property, nested) {
-        const remaining = entry[property] || "";
-        entry[property] = "";
-
-        if (remaining) {
-            processLine(entry, remaining, "", nested);
-        }
+        feedLines(entry, property, "", nested, true);
     }
 
     function closeAgentTool(entry, status) {
@@ -545,11 +646,8 @@
         }
     }
 
-    function countLines(text) {
-        if (!text) return 0;
-
-        const newlines = (text.match(/\r\n|\r|\n/g) || []).length;
-        return newlines + (/(?:\r\n|\r|\n)$/.test(text) ? 0 : 1);
+    function getLineCount(stats) {
+        return stats.lines + Number(Boolean(stats._hasPartialLine));
     }
 
     function hasFailed(sections) {
@@ -666,9 +764,9 @@
 
                 const summary = document.createElement("div");
                 summary.className = "history-summary";
-                summary.textContent = `${countLines(entry.processedOutput).toLocaleString()} total lines · ${entry.processedOutput.length.toLocaleString()} total chars`;
+                summary.textContent = `${getLineCount(entry.rawTotals).toLocaleString()} raw lines · ${entry.rawTotals.chars.toLocaleString()} raw chars`;
 
-                summary.title = summary.textContent;
+                summary.title = `${summary.textContent} (before output transformations)`;
                 details.append(summary);
                 item.append(details);
             }
@@ -687,6 +785,7 @@
             inputSource: clone(inputSource),
             rawOutput: "",
             processedOutput: "",
+            rawTotals: { lines: 0, chars: 0, _hasPartialLine: false, _pendingCR: false },
             outputView: outputView || "processed",
             startedAt: Date.now(),
             status: "running",
@@ -748,26 +847,35 @@
         render();
     }
 
-    function appendOutput(text, stream = "ui") {
-        if (!current || !text) return;
+    function appendOutput(text, stream = "ui", processedText = text) {
+        if (!current || (!text && !processedText)) return;
 
         if (stream === "diagnostic") {
-            feedRaw(current, text);
+            if (text) feedRaw(current, text);
         } else {
             current.rawOutput += text;
-            current.processedOutput += text;
-            if (stream === "processed") {
-                if (current.mode === "shell") feedLines(current, "shellLineBuffer", text, false);
-                else {
+            current.processedOutput += processedText;
+
+            addSectionText(current.rawTotals, text);
+
+            // Only original human-readable output contributes to history
+            // statistics or nested PowerShell heading detection.
+            if (text) {
+                if (stream === "processed") {
+                    if (current.mode === "shell") {
+                        feedLines(current, "shellLineBuffer", text, false);
+                    } else {
+                        addSectionText(current.activeAgentSection, text);
+                        addSectionText(current.activeAgentTool, text);
+                        feedLines(current, "nestedLineBuffer", text, true);
+                    }
+                } else if (stream === "agent" && current.mode === "agent") {
                     addSectionText(current.activeAgentSection, text);
-                    if (current.activeAgentTool) addSectionText(current.activeAgentTool, text);
-                    feedLines(current, "nestedLineBuffer", text, true);
+                    addSectionText(current.activeAgentTool, text);
                 }
-            } else if (stream === "agent" && current.mode === "agent") {
-                addSectionText(current.activeAgentSection, text);
-                addSectionText(current.activeAgentTool, text);
             }
         }
+
         render();
     }
 

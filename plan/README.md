@@ -32,7 +32,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 
 - [x] 07 - Invocation syntax and parser robustness
 - [x] 08 - Section directives and execution policies
-- [ ] 09 - Streaming output processor
+- [x] 09 - Streaming output processor
 - [ ] 10 - Generic output compression
 - [ ] 11 - Output limits and truncation
 

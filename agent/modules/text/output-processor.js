@@ -1,0 +1,164 @@
+const { createLineSplitter, DEFAULT_MAX_BUFFERED_CHARS } = require("./line-splitter");
+
+const DEFAULT_MAX_BATCH_CHARS = 64 * 1024;
+
+// A group is the indivisible output unit for future compression and
+// section-budget processing. IPC batching must not split a group.
+function createGroupEmitter({ onText, maxBatchChars = DEFAULT_MAX_BATCH_CHARS } = {}) {
+    if (typeof onText !== "function") {
+        throw new Error("An output callback is required.");
+    }
+
+    if (!Number.isSafeInteger(maxBatchChars) || maxBatchChars < 1) {
+        throw new Error("maxBatchChars must be a positive safe integer.");
+    }
+
+    let parts = [];
+    let chars = 0;
+
+    function flush() {
+        if (!chars) return;
+
+        const text = parts.join("");
+
+        parts = [];
+        chars = 0;
+
+        onText(text);
+    }
+
+    function emitGroup(records) {
+        if (!Array.isArray(records) || !records.length) {
+            throw new Error("An output group must contain records.");
+        }
+
+        for (const record of records) {
+            if (!record || !["content", "structural"].includes(record.kind) ||
+                typeof record.text !== "string" || typeof record.ending !== "string") {
+                throw new Error("Invalid output group record.");
+            }
+        }
+
+        const text = records.map(record => record.text + record.ending).join("");
+
+        if (!text.length) return;
+
+        if (chars + text.length > maxBatchChars) flush();
+
+        // A group may exceed the preferred IPC batch size. Preserve its
+        // atomicity rather than dividing it into unrelated emissions.
+        if (text.length >= maxBatchChars) {
+            onText(text);
+            return;
+        }
+
+        parts.push(text);
+        chars += text.length;
+    }
+
+    function getBufferedChars() {
+        return chars;
+    }
+
+    return { emitGroup, flush, getBufferedChars };
+}
+
+// Human-readable output uses the following transport contract:
+//
+// text: original, untransformed content for Raw output.
+// metadata.processedText: content for Processed output.
+// metadata.kind: content or structural.
+//
+// Either text field may be empty. Diagnostics and execution events
+// remain separate and carry no display-output fields.
+function createOutputProcessor({
+    onOutput,
+    maxBufferedChars = DEFAULT_MAX_BUFFERED_CHARS,
+    maxBatchChars = DEFAULT_MAX_BATCH_CHARS
+} = {}) {
+    if (typeof onOutput !== "function") {
+        throw new Error("An output callback is required.");
+    }
+
+    const emitter = createGroupEmitter({
+        maxBatchChars,
+        onText(text) {
+            onOutput("", {
+                stream: "agent",
+                kind: "content",
+                processedText: text
+            });
+        }
+    });
+
+    // Later stages will consume these records before calling emitGroup:
+    // blank-line compression, prefix compression, line limits and budget.
+    function processFragment(fragment) {
+        emitter.emitGroup([{
+            kind: "content",
+            ...fragment
+        }]);
+    }
+
+    const splitter = createLineSplitter({
+        maxBufferedChars,
+        onFragment: processFragment
+    });
+
+    function flush() {
+        splitter.flush();
+        emitter.flush();
+    }
+
+    function write(text, metadata = {}) {
+        if (typeof text !== "string") {
+            throw new Error("Output processor input must be text.");
+        }
+
+        const info = { stream: "agent", ...metadata };
+
+        // Neither diagnostic JSON nor execution events enters the
+        // line-processing pipeline.
+        if (info.event || info.stream === "diagnostic") {
+            if (text || info.event) onOutput(text, info);
+            return;
+        }
+
+        if (info.kind === "structural") {
+            flush();
+
+            if (text) {
+                onOutput(text, { ...info, processedText: text });
+            }
+
+            return;
+        }
+
+        if (!text) return;
+
+        // Raw output is emitted exactly once, without transformation.
+        onOutput(text, {
+            ...info,
+            kind: "content",
+            processedText: ""
+        });
+
+        splitter.write(text);
+
+        // Forward completed lines and fragments promptly. Only the
+        // unfinished logical line remains buffered between writes.
+        emitter.flush();
+    }
+
+    function getBufferedChars() {
+        return splitter.getBufferedChars() + emitter.getBufferedChars();
+    }
+
+    return { write, flush, getBufferedChars };
+}
+
+module.exports = {
+    createOutputProcessor,
+    createGroupEmitter,
+    DEFAULT_MAX_BATCH_CHARS
+};

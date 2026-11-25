@@ -571,6 +571,226 @@ test("history preserves section and tool identities when execution skips operati
     assert.equal(entry.sections[2].children[0].id, "agent-tool-4");
 });
 
+test("history stores raw and transformed output independently", () => {
+    const { context, document, load } = createDom();
+
+    load("ui/history.js");
+
+    let entry;
+
+    context.RunHistory.init(loaded => { entry = loaded; });
+
+    const history = context.RunHistory;
+
+    history.start({
+        mode: "agent",
+        input: [
+            { type: "section", args: { title: "Output test" } },
+            { type: "echo", value: "example" }
+        ],
+        outputView: "processed"
+    });
+
+    history.handleEvent({ event: "section-start", sectionId: "agent-section-1", title: "Output test" });
+    history.handleEvent({ event: "tool-start", sectionId: "agent-section-1", toolId: "agent-tool-1", title: "echo" });
+
+    history.appendOutput("hello\r", "processed", "");
+    history.appendOutput("\nworld", "processed", "");
+    history.appendOutput('{"type":"notice"}\r\n', "diagnostic", "");
+    history.appendOutput("", "agent", "short\n");
+
+    history.handleEvent({ event: "tool-end", toolId: "agent-tool-1", status: "done" });
+    history.handleEvent({ event: "section-end", sectionId: "agent-section-1", status: "done" });
+    history.finish({ code: 0, signal: null });
+
+    const list = document.getElementById("historyList");
+    const button = findElement(list, element => element.dataset.historyLoad);
+
+    list.listeners.click({
+        target: {
+            closest: selector => selector === "[data-history-load]" ? button : null
+        }
+    });
+
+    assert.equal(entry.rawOutput, "hello\r\nworld");
+    assert.equal(entry.processedOutput, "short\n");
+    assert.equal(entry.status, "done");
+
+    const summary = findElement(list, element => element.className === "history-summary");
+
+    assert.equal(summary.textContent, "2 raw lines · 12 raw chars");
+    assert.equal(entry.rawTotals.chars, 12);
+
+    const section = entry.sections[0];
+    const tool = section.children[0];
+
+    assert.equal(tool.chars, 12);
+    assert.equal(tool.lines, 2);
+    assert.equal(tool.status, "done");
+
+    assert.equal(section.chars, 12);
+    assert.equal(section.lines, 2);
+    assert.equal(section.status, "done");
+});
+
+test("Shell history retains untransformed output in both views", () => {
+    const { context, document, load } = createDom();
+
+    load("ui/history.js");
+
+    let entry;
+
+    context.RunHistory.init(loaded => { entry = loaded; });
+
+    const history = context.RunHistory;
+
+    history.start({
+        mode: "shell",
+        input: "Write-Output 'Hello'",
+        outputView: "raw"
+    });
+
+    history.appendOutput("Hello\r", "processed");
+    history.appendOutput("\nWorld", "processed");
+    history.appendOutput('{"type":"notice"}\n', "diagnostic");
+
+    history.finish({ code: 0, signal: null });
+
+    const list = document.getElementById("historyList");
+    const button = findElement(list, element => element.dataset.historyLoad);
+
+    list.listeners.click({
+        target: {
+            closest: selector => selector === "[data-history-load]" ? button : null
+        }
+    });
+
+    assert.equal(entry.rawOutput, "Hello\r\nWorld");
+    assert.equal(entry.processedOutput, entry.rawOutput);
+    assert.equal(entry.outputView, "raw");
+    assert.equal(entry.status, "done");
+});
+
+test("nested PowerShell headings preserve split CRLF and final partial lines", () => {
+    const { context, document, load } = createDom();
+
+    load("ui/history.js");
+
+    let entry;
+
+    context.RunHistory.init(loaded => { entry = loaded; });
+
+    const history = context.RunHistory;
+
+    history.start({
+        mode: "agent",
+        input: [{ type: "pwsh", value: "example" }],
+        outputView: "processed"
+    });
+
+    history.handleEvent({ event: "section-start", sectionId: "agent-section-0", implicit: true });
+    history.handleEvent({ event: "tool-start", sectionId: "agent-section-0", toolId: "agent-tool-1" });
+
+    history.appendOutput("=== Heading ===\r", "processed", "");
+    history.appendOutput("\nfirst\r", "processed", "");
+    history.appendOutput("\nsecond", "processed", "");
+    history.appendOutput("", "agent", "compressed");
+
+    history.handleEvent({ event: "tool-end", toolId: "agent-tool-1", status: "done" });
+    history.handleEvent({ event: "section-end", sectionId: "agent-section-0", status: "done" });
+    history.finish({ code: 0, signal: null });
+
+    const list = document.getElementById("historyList");
+    const button = findElement(list, element => element.dataset.historyLoad);
+
+    list.listeners.click({
+        target: {
+            closest: selector => selector === "[data-history-load]" ? button : null
+        }
+    });
+
+    const tool = entry.sections[0].children[0];
+
+    assert.equal(tool.children.length, 1);
+
+    const nested = tool.children[0];
+
+    assert.equal(nested.title, "Heading");
+    assert.equal(nested.lines, 2);
+    assert.equal(nested.chars, "first\r\nsecond".length);
+    assert.equal(nested.status, "done");
+    assert.equal(entry.processedOutput, "compressed");
+});
+
+test("oversized streamed lines remain ordinary content and do not prevent later headings", () => {
+    const { context, document, load } = createDom();
+
+    load("ui/history.js");
+
+    let entry;
+
+    context.RunHistory.init(loaded => { entry = loaded; });
+
+    const history = context.RunHistory;
+
+    history.start({
+        mode: "agent",
+        input: [{ type: "pwsh", value: "example" }],
+        outputView: "processed"
+    });
+
+    history.handleEvent({ event: "section-start", sectionId: "agent-section-0", implicit: true });
+    history.handleEvent({ event: "tool-start", sectionId: "agent-section-0", toolId: "agent-tool-1" });
+
+    const longLine = "=== " + "x".repeat(70 * 1024) + " ===";
+    const source = "=== First ===\r\n" + longLine + "\r\n=== Second ===\r\nlast";
+
+    history.appendOutput("=== First ===\r\n", "processed", "");
+
+    for (let offset = 0; offset < longLine.length; offset += 8192) {
+        history.appendOutput(longLine.slice(offset, offset + 8192), "processed", "");
+    }
+
+    history.appendOutput("\r", "processed", "");
+    history.appendOutput("\n=== Second ===\r", "processed", "");
+    history.appendOutput("\nlast", "processed", "");
+
+    history.appendOutput("", "agent", "transformed\n");
+
+    history.handleEvent({ event: "tool-end", toolId: "agent-tool-1", status: "done" });
+    history.handleEvent({ event: "section-end", sectionId: "agent-section-0", status: "done" });
+    history.finish({ code: 0, signal: null });
+
+    const list = document.getElementById("historyList");
+    const button = findElement(list, element => element.dataset.historyLoad);
+
+    list.listeners.click({
+        target: {
+            closest: selector => selector === "[data-history-load]" ? button : null
+        }
+    });
+
+    assert.equal(entry.rawOutput, source);
+    assert.equal(entry.processedOutput, "transformed\n");
+
+    const tool = entry.sections[0].children[0];
+
+    assert.equal(tool.children.length, 2);
+    assert.equal(tool.lines, 4);
+    assert.equal(tool.chars, source.length);
+
+    const first = tool.children[0];
+    const second = tool.children[1];
+
+    assert.equal(first.title, "First");
+    assert.equal(first.lines, 1);
+    assert.equal(first.chars, longLine.length + 2);
+
+    assert.equal(second.title, "Second");
+    assert.equal(second.lines, 1);
+    assert.equal(second.chars, 4);
+});
+
 test("history run headers expose the current execution result", () => {
     const { context, document, load } = createDom();
 
