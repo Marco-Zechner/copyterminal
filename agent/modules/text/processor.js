@@ -177,7 +177,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function startSection(section) {
-        outputProcessor.flush();
+        outputProcessor.beginSection(section.settings);
 
         state.activeSection = section;
         section.status = "running";
@@ -198,7 +198,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function endSection(section, status) {
-        if (state.activeSection === section) outputProcessor.flush();
+        if (state.activeSection === section) outputProcessor.endSection();
 
         clearDeadlineTimer(section);
 

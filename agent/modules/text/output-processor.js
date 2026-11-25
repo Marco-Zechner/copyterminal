@@ -1,4 +1,6 @@
 const { createLineSplitter, DEFAULT_MAX_BUFFERED_CHARS } = require("./line-splitter");
+const { createBlankCompressor } = require("./blank-compressor");
+const { createPrefixCompressor } = require("./prefix-compressor");
 
 const DEFAULT_MAX_BATCH_CHARS = 64 * 1024;
 
@@ -91,13 +93,26 @@ function createOutputProcessor({
         }
     });
 
-    // Later stages will consume these records before calling emitGroup:
-    // blank-line compression, prefix compression, line limits and budget.
+    let combineLines = false;
+
+    const prefixCompressor = createPrefixCompressor({
+        onGroup: group => emitter.emitGroup(group)
+    });
+
+    const blankCompressor = createBlankCompressor({
+        onRecord: record => prefixCompressor.write(record)
+    });
+
+    // Compression precedes the future line-length and section-budget
+    // stages. Related compression records remain atomic groups.
     function processFragment(fragment) {
-        emitter.emitGroup([{
-            kind: "content",
-            ...fragment
-        }]);
+        const record = { kind: "content", ...fragment };
+
+        if (combineLines) {
+            blankCompressor.write(record);
+        } else {
+            emitter.emitGroup([record]);
+        }
     }
 
     const splitter = createLineSplitter({
@@ -107,7 +122,21 @@ function createOutputProcessor({
 
     function flush() {
         splitter.flush();
+        blankCompressor.flush();
+        prefixCompressor.flush();
         emitter.flush();
+    }
+
+    function beginSection(settings = {}) {
+        flush();
+
+        combineLines = settings.combineLines === true;
+    }
+
+    function endSection() {
+        flush();
+
+        combineLines = false;
     }
 
     function write(text, metadata = {}) {
@@ -151,10 +180,15 @@ function createOutputProcessor({
     }
 
     function getBufferedChars() {
-        return splitter.getBufferedChars() + emitter.getBufferedChars();
+        // Conservative upper bound: each pending blank-line ending
+        // occupies at most two UTF-16 code units.
+        return splitter.getBufferedChars() +
+            blankCompressor.getBufferedLines() * 2 +
+            prefixCompressor.getBufferedChars() +
+            emitter.getBufferedChars();
     }
 
-    return { write, flush, getBufferedChars };
+    return { write, flush, beginSection, endSection, getBufferedChars };
 }
 
 module.exports = {
