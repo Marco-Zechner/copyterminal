@@ -9,6 +9,7 @@ const { normalizeSectionConfig } = require("../../section-config");
 const { createOutputProcessor } = require("./output-processor");
 const { toolCall, ensureNewline } = require("../../tools/file-utils");
 
+
 let activeRun = null;
 
 function buildExecutionPlan(input, tools) {
@@ -76,7 +77,7 @@ function yieldExecution() {
     return new Promise(resolve => setTimeout(resolve, 1));
 }
 
-function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", onOutput, onExit }) {
+function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", onOutput, onExit, getGitTracking }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
@@ -384,7 +385,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         return "done";
     }
 
-    function finish(code, signal, error = null) {
+    async function finish(code, signal, error = null) {
         if (state.finished) return;
         state.finished = true;
 
@@ -392,6 +393,16 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
         if (error) {
             emitStructural(`\r\n[Agent error] ${error.message ?? String(error)}\r\n`);
+        }
+
+        let gitTracking = null;
+
+        try {
+            gitTracking = await getGitTracking?.();
+        } catch (trackingError) {
+            gitTracking = {
+                summary: `Git tracking unavailable: ${trackingError.message ?? String(trackingError)}`
+            };
         }
 
         const finishedAt = Date.now();
@@ -414,6 +425,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
             `Run output: ${stats.outputChars.toLocaleString()} characters`,
             ...suppressedSummaries.map(({ sectionId, stats: output }) =>
                 `Limited output (${sectionId}): O=${output.omittedChars} L=${output.truncatedLines} C=${output.truncatedChars} M=${output.compactLines}`),
+            ...(gitTracking?.summary ? [gitTracking.summary] : []),
             `Finished: ${new Date(finishedAt).toLocaleString()}`,
             "========== END RUN ==========",
             ""
@@ -515,7 +527,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
             if (state.stopped) {
                 skipPendingSections("Execution stopped.");
-                finish(null, "stopped");
+                await finish(null, "stopped");
             } else {
                 if (stopAfterSection) {
                     skipPendingSections(stoppedByTimeout
@@ -524,9 +536,9 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 }
 
                 if (stoppedByTimeout) {
-                    finish(null, "timeout");
+                    await finish(null, "timeout");
                 } else {
-                    finish(stats.failedToolCalls > 0 || stats.timedOutSections > 0 ? 1 : 0, null);
+                    await finish(stats.failedToolCalls > 0 || stats.timedOutSections > 0 ? 1 : 0, null);
                 }
             }
         } catch (error) {
@@ -545,7 +557,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
             skipPendingSections("Execution aborted.");
 
-            finish(state.stopped ? null : 1, state.stopped ? "stopped" : null, error);
+            await finish(state.stopped ? null : 1, state.stopped ? "stopped" : null, error);
         }
     })();
 

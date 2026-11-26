@@ -9,6 +9,7 @@ const enabledFeatures = app.commandLine.getSwitchValue("enable-features")
 enabledFeatures.push("OverlayScrollbar:mode/overlay");
 app.commandLine.appendSwitch("enable-features", enabledFeatures.join(","));
 const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config");
+const { createRunTracker, isReadOnlyAgentRun } = require("./agent/modules/text/git-tracking");
 const APP_STARTED_AT = new Date().toLocaleString();
 
 const globalIgnoreConfig = createGlobalIgnoreConfig();
@@ -21,15 +22,31 @@ const modules = {
 
 let activeMode = null;
 let activeSender = null;
+let activeRunTracker = null;
 
 function finish(mode, result) {
     if (activeMode !== mode) return;
 
     const sender = activeSender;
+    const runTracker = activeRunTracker;
+
     activeMode = null;
     activeSender = null;
+    activeRunTracker = null;
 
-    if (sender && !sender.isDestroyed()) sender.send("terminal:exit", result);
+    void (async () => {
+        let gitTracking = null;
+
+        try {
+            gitTracking = await runTracker?.get();
+        } catch (error) {
+            gitTracking = { summary: `Git tracking unavailable: ${error.message ?? String(error)}` };
+        }
+
+        if (sender && !sender.isDestroyed()) {
+            sender.send("terminal:exit", { ...result, gitTracking });
+        }
+    })();
 }
 
 function createWindow() {
@@ -117,8 +134,22 @@ ipcMain.handle("terminal:start", (event, request) => {
         }
     }
 
+    let readOnly = false;
+
+    if (mode === "agent") {
+        try {
+            const parsed = modules.agent.parse(request.input);
+            readOnly = parsed.ok && isReadOnlyAgentRun(parsed.modules);
+        } catch {
+            readOnly = false;
+        }
+    }
+
+    const runTracker = createRunTracker(request.cwd, { mode, readOnly });
+
     activeMode = mode;
     activeSender = event.sender;
+    activeRunTracker = runTracker;
 
     try {
         const result = modules[mode].run({
@@ -126,6 +157,7 @@ ipcMain.handle("terminal:start", (event, request) => {
             cwd: request.cwd,
             appVersion: app.getVersion(),
             appStartedAt: APP_STARTED_AT,
+            getGitTracking: () => runTracker.get(),
             onOutput: (value, metadata = {}) => {
                 if (activeMode === mode && activeSender && !activeSender.isDestroyed()) {
                     activeSender.send("terminal:output", { ...metadata, text: String(value ?? ""), stream: metadata?.stream ?? "agent" });
@@ -135,18 +167,27 @@ ipcMain.handle("terminal:start", (event, request) => {
         });
 
         if (result?.ok === false) {
+            runTracker.cancel();
+
             if (activeMode === mode) {
                 activeMode = null;
                 activeSender = null;
+                activeRunTracker = null;
             }
+
             return result;
         }
 
+        runTracker.start();
+
         return { ok: true };
     } catch (error) {
+        runTracker.cancel();
+
         if (activeMode === mode) {
             activeMode = null;
             activeSender = null;
+            activeRunTracker = null;
         }
 
         return { ok: false, error: error.message };

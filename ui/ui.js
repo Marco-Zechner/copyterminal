@@ -589,7 +589,7 @@
         renderOutput();
     }
 
-    function finishShellRun({ code, signal }) {
+    function finishShellRun({ code, signal, gitTracking }) {
         if (!state.shellRun) return;
 
         const run = state.shellRun;
@@ -604,6 +604,7 @@
             `Signal: ${signal ?? "none"}`,
             `Duration: ${duration} seconds`,
             `Run output: ${run.outputChars.toLocaleString()} characters`,
+            ...(gitTracking?.summary ? [gitTracking.summary] : []),
             `Finished: ${new Date(finishedAt).toLocaleString()}`,
             "========== END RUN ==========",
             ""
