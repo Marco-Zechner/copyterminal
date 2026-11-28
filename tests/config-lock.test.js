@@ -39,17 +39,30 @@ test("Configuration locks release after an operation throws", t => {
 });
 
 test("An existing lock cannot be acquired or removed by another writer", t => {
-    const file = fixture(t);
+    const directory = require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "copyterminal-lock-ownership-"));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+    const file = require("node:path").join(directory, "settings.json");
+    const lockPath = file + ".lock";
 
     withConfigLock(file, () => {
-        const original = fs.readFileSync(`${file}.lock`, "utf8");
+        const entries = fs.readdirSync(lockPath);
+        assert.equal(entries.length, 1);
+
+        const ownerPath = require("node:path").join(lockPath, entries[0]);
+        const original = fs.readFileSync(ownerPath, "utf8");
+        let secondEntered = false;
 
         assert.throws(() => withConfigLock(file, () => {
-            assert.fail("Concurrent writer entered the critical section");
-        }), /Configuration is locked/);
+            secondEntered = true;
+        }), { code: "CONFIG_LOCK_BUSY" });
 
-        assert.equal(fs.readFileSync(`${file}.lock`, "utf8"), original);
+        assert.equal(secondEntered, false);
+        assert.deepEqual(fs.readdirSync(lockPath), entries);
+        assert.equal(fs.readFileSync(ownerPath, "utf8"), original);
     });
+
+    assert.equal(fs.existsSync(lockPath), false);
 });
 
 test("Independent configuration files can be locked independently", t => {

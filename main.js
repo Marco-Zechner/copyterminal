@@ -26,7 +26,7 @@ enabledFeatures.push("OverlayScrollbar:mode/overlay");
 app.commandLine.appendSwitch("enable-features", enabledFeatures.join(","));
 
 const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config");
-const { createRunTracker, isReadOnlyAgentRun, configureTrackingStore } = require("./agent/modules/text/git-tracking");
+const { createRunTracker, isReadOnlyAgentRun, configureTrackingStore, getTracking } = require("./agent/modules/text/git-tracking");
 const { createRootConfig } = require("./root-config");
 
 configureTrackingStore(path.join(sharedUserDataDirectory, "git-tracking"));
@@ -96,6 +96,14 @@ ipcMain.handle("select-root-folder", async () => {
     });
 
     return result.canceled ? null : result.filePaths[0];
+});
+
+ipcMain.handle("git-tracking:get", async (_event, cwd) => {
+    try {
+        return { ok: true, tracking: await getTracking(cwd) };
+    } catch (error) {
+        return { ok: false, error: error.message ?? String(error) };
+    }
 });
 
 ipcMain.handle("root:load", () => {

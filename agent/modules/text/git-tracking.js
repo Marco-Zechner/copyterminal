@@ -6,6 +6,7 @@ const path = require("node:path");
 const execute = promisify(execFile);
 const { createTrackingStore } = require("./git-tracking-store");
 const repositoryRuns = new Map();
+const pendingObservations = new Map();
 
 let persistentStore = null;
 
@@ -33,18 +34,19 @@ function formatCommitAge(timestamp) {
     return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-async function readRepository(cwd) {
+async function readRepositoryRoot(cwd) {
     const selected = path.resolve(typeof cwd === "string" && cwd.trim() ? cwd.trim() : os.homedir());
 
-    let root;
-
     try {
-        root = await runGit(selected, ["rev-parse", "--show-toplevel"]);
+        return await runGit(selected, ["rev-parse", "--show-toplevel"]);
     } catch (error) {
+        if (error.code === "ENOENT") return null;
         if (/not a git repository/i.test(String(error.stderr ?? error.message))) return null;
         throw error;
     }
+}
 
+async function readRepository(root) {
     const branch = await runGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"])
         .catch(error => {
             if (error.code === 1) return "detached HEAD";
@@ -60,7 +62,7 @@ async function readRepository(cwd) {
     let committedAt = null;
 
     if (head !== null) {
-        const seconds = Number(await runGit(root, ["show", "-s", "--format=%ct", "HEAD"]));
+        const seconds = Number(await runGit(root, ["show", "-s", "--format=%ct", head]));
 
         if (!Number.isSafeInteger(seconds)) throw new Error("Invalid Git commit timestamp.");
 
@@ -74,21 +76,43 @@ async function readRepository(cwd) {
     return { root, branch: branch || "detached HEAD", head, committedAt };
 }
 
-async function updateRunState(repository, transform = state => state) {
-    if (persistentStore) return persistentStore.update(repository, transform);
+async function updateRunState(cwd, transform = state => state) {
+    const root = await readRepositoryRoot(cwd);
+    if (!root) return null;
 
-    const normalized = path.resolve(repository.root);
+    if (persistentStore) {
+        const { repository, state } = await persistentStore.updateObserved(root, () => readRepository(root), transform);
+
+        return createSnapshot(repository, state);
+    }
+
+    const normalized = path.resolve(root);
     const key = process.platform === "win32" ? normalized.toLowerCase() : normalized;
-    const previous = repositoryRuns.get(key);
+    const previousObservation = pendingObservations.get(key) ?? Promise.resolve();
 
-    const current = previous?.head === repository.head
-        ? { ...previous }
-        : { head: repository.head, cycles: 0, readCycles: 0 };
+    const observation = previousObservation.catch(() => {}).then(async () => {
+        const repository = await readRepository(root);
+        const previous = repositoryRuns.get(key);
 
-    const next = transform(current);
-    repositoryRuns.set(key, next);
+        const current = previous?.head === repository.head
+            ? { ...previous }
+            : { head: repository.head, cycles: 0, readCycles: 0 };
 
-    return next;
+        const next = transform(current);
+        repositoryRuns.set(key, next);
+
+        return createSnapshot(repository, next);
+    });
+
+    pendingObservations.set(key, observation);
+
+    try {
+        return await observation;
+    } finally {
+        if (pendingObservations.get(key) === observation) {
+            pendingObservations.delete(key);
+        }
+    }
 }
 
 function createSnapshot(repository, state) {
@@ -111,10 +135,7 @@ function createSnapshot(repository, state) {
 }
 
 async function recordRunStart(cwd, { mode = "agent", readOnly = false } = {}) {
-    const repository = await readRepository(cwd);
-    if (!repository) return null;
-
-    const state = await updateRunState(repository, current => {
+    return updateRunState(cwd, current => {
         current.cycles++;
 
         if (mode === "agent" && readOnly) {
@@ -125,15 +146,10 @@ async function recordRunStart(cwd, { mode = "agent", readOnly = false } = {}) {
 
         return current;
     });
-
-    return createSnapshot(repository, state);
 }
 
 async function getTracking(cwd) {
-    const repository = await readRepository(cwd);
-    if (!repository) return null;
-
-    return createSnapshot(repository, await updateRunState(repository));
+    return updateRunState(cwd);
 }
 
 function isReadOnlyAgentRun(modules) {
@@ -171,7 +187,10 @@ function createRunTracker(cwd, options = {}) {
             if (started || cancelled) return;
 
             started = true;
-            startPromise = recordRunStart(cwd, options);
+            startPromise = recordRunStart(cwd, options).then(
+                () => null,
+                error => ({ error })
+            );
             resolveReady();
         },
 
@@ -187,7 +206,9 @@ function createRunTracker(cwd, options = {}) {
                 snapshotPromise = ready.then(async () => {
                     if (cancelled) return null;
 
-                    await startPromise;
+                    const failure = await startPromise;
+                    if (failure) throw failure.error;
+
                     return getTracking(cwd);
                 });
             }

@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
-const { withConfigLock } = require("../../../config-lock");
+const { acquireConfigLock } = require("../../../config-lock");
 
 function repositoryKey(root) {
     const normalized = path.resolve(root);
@@ -61,34 +61,16 @@ function createTrackingStore(directory) {
         }
     }
 
-    async function update(repository, transform = state => state) {
+    async function updateObserved(root, observe, transform = state => state) {
         fs.mkdirSync(directory, { recursive: true });
 
-        const file = getFile(repository.root);
-        const deadline = Date.now() + 2000;
+        const file = getFile(root);
+        const deadline = Date.now() + 10000;
+        let release;
 
-        while (true) {
+        while (!release) {
             try {
-                return withConfigLock(file, () => {
-                    const previous = read(file);
-
-                    const current = previous?.head === repository.head
-                        ? { ...previous }
-                        : initialState(repository.head);
-
-                    const next = transform(current);
-
-                    if (!validState(next) || next.head !== repository.head) {
-                        throw new Error("Invalid Git tracking state update.");
-                    }
-
-                    if (!previous || previous.head !== next.head
-                        || previous.cycles !== next.cycles || previous.readCycles !== next.readCycles) {
-                        write(file, next);
-                    }
-
-                    return { ...next };
-                });
+                release = acquireConfigLock(file);
             } catch (error) {
                 if (error.code !== "CONFIG_LOCK_BUSY" || Date.now() >= deadline) {
                     throw error;
@@ -97,9 +79,44 @@ function createTrackingStore(directory) {
                 await delay(25);
             }
         }
+
+        try {
+            const repository = await observe();
+
+            if (!repository || repositoryKey(repository.root) !== repositoryKey(root)) {
+                throw new Error("Invalid repository observation.");
+            }
+
+            const previous = read(file);
+
+            const current = previous?.head === repository.head
+                ? { ...previous }
+                : initialState(repository.head);
+
+            const next = transform(current);
+
+            if (!validState(next) || next.head !== repository.head) {
+                throw new Error("Invalid Git tracking state update.");
+            }
+
+            if (!previous || previous.head !== next.head
+                || previous.cycles !== next.cycles || previous.readCycles !== next.readCycles) {
+                write(file, next);
+            }
+
+            return { repository, state: { ...next } };
+        } finally {
+            release();
+        }
     }
 
-    return Object.freeze({ update });
+    async function update(repository, transform = state => state) {
+        const result = await updateObserved(repository.root, () => repository, transform);
+
+        return result.state;
+    }
+
+    return Object.freeze({ update, updateObserved });
 }
 
 module.exports = { createTrackingStore };

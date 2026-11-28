@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="workspace-layout.css">
 <link rel="stylesheet" href="syntax-highlight.css">
+    <script src="git-status.js"></script>
 </head>
 <body>
     <header class="app-header">
@@ -17,6 +18,7 @@
                 <input id="rootFolder" type="text" placeholder="Default: user's home directory" spellcheck="false">
                 <button id="browseButton">Browse</button>
             </div>
+            <div id="gitStatus" aria-label="Repository commit status" aria-live="polite" hidden></div>
             <div id="status" role="status" aria-live="polite">Ready</div>
         </div>
 

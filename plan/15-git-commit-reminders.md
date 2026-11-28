@@ -1,17 +1,28 @@
 # 15 - Git commit reminders
 
-Status: Implemented; remaining acceptance checks pending.
+Status: Complete
 
 Implemented repository-specific persistent run counters, commit age, branch reporting, HEAD-based counter resets, conservative read-only classification and concurrent counter protection.
 
-Accepted executions count as cycles, regardless of whether the user pasted input before running.
+Accepted executions count as cycles, regardless of whether the user pasted input before running. Rejected executions and status-only refreshes do not increment the counters.
 
-Verification: thirteen targeted Git tracking tests passed, ten repeated concurrent counter stress tests passed, and application restart persistence was manually verified.
+Repository observations are serialized with persistent counter updates, preventing stale concurrent observations from overwriting newer tracking state. Configuration locks support safe recovery of owner markers belonging to confirmed dead processes.
 
-Remaining follow-up:
-- Handle stale configuration locks after unexpected process termination.
-- Prevent stale HEAD observations from resetting newer tracking state during concurrent operations.
-- Verify missing-Git handling and root-change refresh behavior against the original acceptance criteria.
+A compact toolbar indicator displays the selected repository's branch, commit age and execution count. Tracking information refreshes on startup, root changes and execution completion. Both Agent and Shell run suffixes include tracking information.
+
+Verification:
+- Eighteen Git tracking regression tests passed.
+- Sixteen configuration lock and recovery tests passed.
+- Nine Git status controller tests passed.
+- Twenty repeated concurrent acquisition and recovery stress tests passed.
+- Full regression suite passed.
+- Application restart persistence, Shell suffix integration, independent temporary repository counters and external commit detection were manually verified.
+
+Intentional limitations:
+- Commit information refreshes on relevant application events rather than through continuous background polling.
+- Unknown or legacy lock formats require manual inspection.
+- PID reuse and unavailable process-liveness information cause conservative lock retention rather than unsafe removal.
+- External Git operations do not participate in CopyTerminal's configuration locks; subsequent observations refresh the current HEAD.
 
 Source: raw.txt appendix about commit frequency.
 

@@ -357,6 +357,31 @@
         status.dataset.state = kind;
     }
 
+    const gitStatus = $("gitStatus");
+
+    const gitStatusController = gitStatus && window.CopyTerminalGitStatus
+        && typeof window.copyTerminal.getGitTracking === "function"
+        ? window.CopyTerminalGitStatus.createGitStatusController({
+            readRoot: () => rootFolder.value.trim(),
+            getTracking: cwd => window.copyTerminal.getGitTracking(cwd),
+            render: tracking => {
+                gitStatus.hidden = !tracking;
+                gitStatus.textContent = window.CopyTerminalGitStatus.formatGitStatus(tracking);
+                gitStatus.title = tracking?.error ?? tracking?.summary ?? "";
+            }
+        })
+        : null;
+
+    rootFolder.addEventListener("input", () => gitStatusController?.schedule());
+    rootFolder.addEventListener("change", () => gitStatusController?.rootChanged());
+    rootFolder.addEventListener("copyterminal-root-changed", () => gitStatusController?.rootChanged());
+
+    window.addEventListener("beforeunload", () => gitStatusController?.dispose());
+
+    if (rootFolder.value.trim()) {
+        void gitStatusController?.refresh();
+    }
+
 
     function reportAgentParseError(result, source, action) {
         const diagnostic = window.AgentDiagnostics.formatParseError(result, source, action);
@@ -752,8 +777,10 @@
         appendOutput(text, stream, processedText);
     });
 
-    window.copyTerminal.onExit(({ code, signal }) => {
-        finishShellRun({ code, signal });
+    window.copyTerminal.onExit(({ code, signal, gitTracking }) => {
+        finishShellRun({ code, signal, gitTracking });
+
+        void gitStatusController?.refresh();
         finishRunOutput();
         window.RunHistory.finish({ code, signal: state.stopRequested ? "stopped" : signal });
         setRunning(false);
@@ -799,6 +826,7 @@
                 rootFolder.value = result.path;
                 rootFolder.dataset.rootSource = "saved";
                 rootFolder.dataset.rootDirty = "false";
+                void gitStatusController?.rootChanged();
                 setStatus("Root folder saved", "success");
             }
         } catch (error) {
@@ -879,6 +907,8 @@
                 cwd = rootResult.path;
                 rootFolder.dataset.rootSource = "saved";
                 rootFolder.dataset.rootDirty = "false";
+
+                void gitStatusController?.rootChanged();
             }
         } catch (error) {
             setStatus(`Unable to prepare run: ${error.message}`, "error");

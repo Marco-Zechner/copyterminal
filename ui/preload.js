@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     chooseRootFolder: () => ipcRenderer.invoke("select-root-folder"),
     loadRootFolder: () => ipcRenderer.invoke("root:load"),
     saveRootFolder: value => ipcRenderer.invoke("root:save", value),
+    getGitTracking: cwd => ipcRenderer.invoke("git-tracking:get", cwd),
     getAppInfo: () => ipcRenderer.invoke("app:info"),
     loadMenuSettings: () => ipcRenderer.invoke("menu-settings:load"),
     saveMenuSettings: patch => ipcRenderer.invoke("menu-settings:save", patch),
@@ -44,6 +45,8 @@ window.addEventListener("DOMContentLoaded", async () => {
             rootFolder.addEventListener("input", () => {
                 rootFolder.dataset.rootDirty = "true";
             });
+
+            rootFolder.dispatchEvent(new Event("copyterminal-root-changed"));
         }
 
         if (result.warning) {

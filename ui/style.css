@@ -779,3 +779,20 @@ textarea[readonly] { color: #aebbd0; }
         display: none;
     }
 }
+
+
+/* Compact repository commit status. */
+#gitStatus {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 24rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.75rem;
+    opacity: 0.8;
+}
+
+#gitStatus[hidden] {
+    display: none;
+}
