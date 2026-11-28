@@ -1,6 +1,37 @@
 # 15A - Test result detection and history summaries
 
-Status: Pending
+Status: Complete
+
+Implemented:
+- Centralized, bounded streaming test-result detection with a normalized result model and extensible adapter registration.
+- Adapters for Node.js spec, TAP, Jest, Vitest, pytest, Maven Surefire, Gradle and dotnet VSTest console output.
+- Original human-readable output capture before Agent compression, truncation and output budgets.
+- Independent Agent tool and Shell execution result metadata.
+- Multiple test summaries per execution, duplicate summary protection and incomplete result handling.
+- Full-width history summaries with outcome colors, duration, available counts and detailed tooltips.
+- Independent test-result and tool-execution status.
+
+Verification:
+- 41 detector and framework fixture tests passed.
+- 12 execution integration tests passed.
+- 8 history rendering tests passed.
+- 22 existing Agent regression tests passed.
+- Complete regression suite passed.
+- Real Node.js spec and TAP reporter output verified.
+- Manual Agent and Shell execution verified, including intentional test failures, multiple test runs, full-width history summaries and a zero-character output budget.
+
+Limitations:
+- Unsupported or ambiguous reporter output remains undetected.
+- Node.js dot reporter does not expose sufficient reliable summary statistics.
+- Concurrent interleaved runner output and identical summaries without observable run boundaries can be ambiguous.
+- Frameworks other than Node.js were verified using representative fixtures.
+- Abrupt runner failures without recognizable test output remain undetected.
+- Extreme narrow-panel behavior and tooltip presentation were not separately verified manually.
+- Programmatic adapter registration is supported; optional user-configurable declarative patterns and their preview UI are deferred.
+
+Potential visual polish:
+- Consider neutral styling for zero failed tests.
+- Suppress the empty section placeholder in Shell history when test summaries are present.
 
 Dependencies: 09, 10, 11.
 

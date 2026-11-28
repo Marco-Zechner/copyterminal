@@ -1,5 +1,6 @@
 const { spawn } = require("node:child_process");
 const { trackChildProcess } = require("./process-lifecycle");
+const { createTestResultCapture } = require("../test-results/capture");
 const fs = require("node:fs");
 const os = require("node:os");
 const { createPowerShellRun, attachPowerShellStreams } = require("./powershell");
@@ -9,12 +10,14 @@ const DEFAULT_CWD = os.homedir();
 let child = null;
 let exitCallback = null;
 let activeLifecycle = null;
+let stopRequested = false;
 
 function finish(processRef, result) {
     if (child !== processRef) return;
 
     child = null;
     activeLifecycle = null;
+    stopRequested = false;
 
     const callback = exitCallback;
     exitCallback = null;
@@ -52,11 +55,14 @@ function run({ input, cwd, onOutput, onExit }) {
 
     child = childProcess;
     exitCallback = onExit;
+    stopRequested = false;
+
+    const testResultCapture = createTestResultCapture();
     activeLifecycle = trackChildProcess(childProcess, message => {
         onOutput(`\r\n[Process warning] ${message}\r\n`, { stream: "agent" });
     });
 
-    const streams = attachPowerShellStreams(childProcess, onOutput);
+    const streams = attachPowerShellStreams(childProcess, onOutput, testResultCapture.push);
 
     childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent" }));
     childProcess.on("close", (code, signal) => {
@@ -74,7 +80,19 @@ function run({ input, cwd, onOutput, onExit }) {
             diagnosticError ||= error.message;
             onOutput(`\r\n[Cleanup error] ${error.message}\r\n`, { stream: "agent" });
         } finally {
-            finish(childProcess, { code: code === 0 && diagnosticError ? 1 : code, signal });
+            const exitCode = code === 0 && diagnosticError ? 1 : code;
+
+            const testResults = testResultCapture.finish({
+                exitCode,
+                signal,
+                interrupted: stopRequested
+            });
+
+            finish(childProcess, {
+                code: exitCode,
+                signal,
+                ...(testResults ? { testResults } : {})
+            });
         }
     });
 
@@ -90,6 +108,7 @@ function run({ input, cwd, onOutput, onExit }) {
 function stop() {
     if (!child) return { ok: false, error: "No shell process is running." };
 
+    stopRequested = true;
     activeLifecycle.stop();
 
     return { ok: true };

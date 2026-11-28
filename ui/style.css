@@ -796,3 +796,112 @@ textarea[readonly] { color: #aebbd0; }
 #gitStatus[hidden] {
     display: none;
 }
+
+/* Test summaries remain full-width independently of history tree depth. */
+.history-test-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-self: stretch;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    margin: 2px 0;
+    padding: 5px 7px;
+    border: 1px solid rgba(160, 160, 160, 0.25);
+    border-inline-start-width: 3px;
+    border-radius: 4px;
+    background: rgba(160, 160, 160, 0.045);
+    font-size: 0.75rem;
+    cursor: help;
+}
+
+.history-test-summary[data-outcome="passed"] {
+    border-inline-start-color: #81c995;
+}
+
+.history-test-summary[data-outcome="failed"] {
+    border-inline-start-color: #f28b82;
+}
+
+.history-test-summary[data-completion="incomplete"] {
+    border-style: dashed;
+}
+
+.history-test-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+}
+
+.history-test-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.history-test-duration {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    opacity: 0.75;
+    font-variant-numeric: tabular-nums;
+}
+
+.history-test-counts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 9px;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.history-test-count {
+    white-space: nowrap;
+    opacity: 0.85;
+}
+
+.history-test-count[data-kind="passed"] {
+    color: #81c995;
+    font-weight: 600;
+    opacity: 1;
+}
+
+.history-test-count[data-kind="failed"],
+.history-test-count[data-kind="errors"] {
+    color: #f28b82;
+    font-weight: 600;
+    opacity: 1;
+}
+
+.history-test-count[data-kind="skipped"],
+.history-test-count[data-kind="pending"],
+.history-test-count[data-kind="cancelled"] {
+    color: #c4b5fd;
+    opacity: 1;
+}
+
+.history-test-incomplete {
+    color: #fdd663;
+    white-space: nowrap;
+}
+
+.history-test-unknown,
+.history-test-warning {
+    opacity: 0.75;
+}
+
+.history-test-warning {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.75rem;
+    cursor: help;
+}

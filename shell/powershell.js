@@ -69,15 +69,21 @@ function createPowerShellRun(script) {
 }
 
 // stdout contains Out-Default's human-readable text. Only explicitly tagged stderr is diagnostic.
-function attachPowerShellStreams(child, onOutput) {
+function attachPowerShellStreams(child, onOutput, onOriginalOutput) {
     const stdout = new StringDecoder("utf8");
     const stderr = new StringDecoder("utf8");
     const tag = "[CopyTerminal diagnostic] ";
     let buffer = "";
     let error = null;
 
-    function emit(text, stream = "processed") {
-        if (text) onOutput(text, { stream });
+    function emit(text, stream = "processed", source = "stdout") {
+        if (!text) return;
+
+        if (stream === "processed") {
+            onOriginalOutput?.(text, source);
+        }
+
+        onOutput(text, { stream });
     }
 
     function processLine(line, ending) {
@@ -94,7 +100,7 @@ function attachPowerShellStreams(child, onOutput) {
                 return;
             } catch {} // Preserve malformed/non-protocol stderr as visible text.
         }
-        emit(line + ending);
+        emit(line + ending, "processed", "stderr");
     }
 
     function feed(text, final = false) {

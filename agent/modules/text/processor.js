@@ -7,6 +7,7 @@ const MAX_TIMER_DELAY = 2147483647;
 const { validateToolResult } = require("../../tools/tool-result");
 const { normalizeSectionConfig } = require("../../section-config");
 const { createOutputProcessor } = require("./output-processor");
+const { createTestResultCapture } = require("../../../test-results/capture");
 const { toolCall, ensureNewline } = require("../../tools/file-utils");
 
 
@@ -237,12 +238,20 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         if (status === "skipped") stats.skippedToolCalls++;
         if (status === "interrupted") stats.interruptedToolCalls++;
 
+        const testResults = item.testResultCapture?.finish({
+            exitCode,
+            interrupted: status === "interrupted"
+        });
+
+        item.testResultCapture = null;
+
         event("tool-end", {
             sectionId: section.id,
             toolId: item.id,
             status,
             ...(error ? { error } : {}),
-            ...(exitCode !== undefined ? { exitCode } : {})
+            ...(exitCode !== undefined ? { exitCode } : {}),
+            ...(testResults ? { testResults } : {})
         });
     }
 
@@ -283,6 +292,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         let exitCode;
         let streamedOutput = false;
 
+        item.testResultCapture = createTestResultCapture();
+
         function checkpoint() {
             checkDeadline(section);
 
@@ -307,6 +318,9 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     remainingTime: () => remainingTime(section),
                     checkpoint,
                     validCodeBlock: module.validCodeBlock,
+                    onTestOutput: (value, source) => {
+                        item.testResultCapture?.push(value, source);
+                    },
                     onOutput: (value, metadata) => {
                         if (activeRun !== state || state.stopped || item.status !== "running" || checkDeadline(section)) return;
 

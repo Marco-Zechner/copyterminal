@@ -63,7 +63,7 @@ function createProcessTool(name) {
         active = record;
 
         return new Promise(resolve => {
-            const streams = attachPowerShellStreams(current, onOutput);
+            const streams = attachPowerShellStreams(current, onOutput, context.onTestOutput);
             const abort = () => terminate(record);
 
             current.on("error", error => {

@@ -777,12 +777,12 @@
         appendOutput(text, stream, processedText);
     });
 
-    window.copyTerminal.onExit(({ code, signal, gitTracking }) => {
+    window.copyTerminal.onExit(({ code, signal, gitTracking, testResults }) => {
         finishShellRun({ code, signal, gitTracking });
 
         void gitStatusController?.refresh();
         finishRunOutput();
-        window.RunHistory.finish({ code, signal: state.stopRequested ? "stopped" : signal });
+        window.RunHistory.finish({ code, signal: state.stopRequested ? "stopped" : signal, testResults });
         setRunning(false);
 
         if (state.stopRequested) {

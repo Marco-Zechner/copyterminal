@@ -90,6 +90,7 @@ test("rendered edits preserve editor boundaries with automatic separators", () =
 
 function createDom() {
     class Element {
+        style = {};
         constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.dataset = {}; this.listeners = {}; this.value = ""; this.checked = false; }
         append(...children) { this.children.push(...children); }
         replaceChildren(...children) { this.children = children; }

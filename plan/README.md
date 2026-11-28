@@ -48,7 +48,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 ## Phase 5 - Application improvements
 
 - [x] 15 - Git commit reminders
-- [ ] 15A - Test result detection and history summaries
+- [x] 15A - Test result detection and history summaries
 - [ ] 15B - Grid-based tool rendering
 - [ ] 15C - Duplicate execution protection
 - [ ] 15D - Live syntax diagnostics

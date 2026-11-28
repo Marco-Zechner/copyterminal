@@ -667,9 +667,168 @@
         }
     }
 
-    function appendSection(parent, section) {
+    const TEST_FRAMEWORK_NAMES = Object.freeze({
+        node: "Node.js",
+        tap: "TAP",
+        jest: "Jest",
+        vitest: "Vitest",
+        pytest: "pytest",
+        maven: "Maven",
+        gradle: "Gradle",
+        dotnet: ".NET"
+    });
+
+    const TEST_COUNT_FIELDS = Object.freeze([
+        "passed", "failed", "skipped", "cancelled",
+        "pending", "errors", "total", "suites"
+    ]);
+
+    function formatTestDuration(durationMs) {
+        if (!Number.isFinite(durationMs) || durationMs < 0) return null;
+
+        if (durationMs < 1000) {
+            return `${Number(durationMs.toFixed(2))} ms`;
+        }
+
+        return `${Number((durationMs / 1000).toFixed(2))} s`;
+    }
+
+    function knownTestCount(value) {
+        return Number.isSafeInteger(value) && value >= 0;
+    }
+
+    function appendTestResults(parent, capture, originId, originTitle) {
+        if (!capture) return;
+
+        for (const result of capture.results ?? []) {
+            const summary = document.createElement("div");
+            summary.className = "history-test-summary";
+            summary.dataset.outcome = ["passed", "failed"].includes(result.outcome)
+                ? result.outcome : "unknown";
+            summary.dataset.completion = result.completion === "complete"
+                ? "complete" : "incomplete";
+            summary.dataset.testOrigin = String(originId);
+
+            const framework = TEST_FRAMEWORK_NAMES[result.framework] ?? result.framework ?? "Tests";
+            const heading = `${framework}${result.format ? ` · ${result.format}` : ""}`;
+            const duration = formatTestDuration(result.durationMs);
+
+            const header = document.createElement("div");
+            header.className = "history-test-header";
+
+            const title = document.createElement("span");
+            title.className = "history-test-title";
+            title.textContent = heading;
+
+            header.append(title);
+
+            if (duration !== null) {
+                const time = document.createElement("span");
+                time.className = "history-test-duration";
+                time.textContent = duration;
+                header.append(time);
+            }
+
+            const counts = document.createElement("div");
+            counts.className = "history-test-counts";
+
+            const details = [
+                heading,
+                `Execution: ${originTitle}`,
+                `Completion: ${result.completion ?? "unknown"}`,
+                `Outcome: ${result.outcome ?? "unknown"}`
+            ];
+
+            function appendCount(name, value, kind = name) {
+                const metric = document.createElement("span");
+                metric.className = "history-test-count";
+                metric.dataset.kind = kind;
+                metric.textContent = `${value.toLocaleString()} ${name}`;
+                counts.append(metric);
+            }
+
+            for (const field of TEST_COUNT_FIELDS) {
+                const value = result[field];
+
+                details.push(`${field}: ${knownTestCount(value) ? value.toLocaleString() : "unknown"}`);
+
+                if (!knownTestCount(value)) continue;
+
+                // Always show known primary outcomes. Hide less useful zeroes
+                // while retaining every available metric in the tooltip.
+                if (field === "passed" || field === "failed" || field === "skipped"
+                    || field === "total" || value > 0) {
+                    appendCount(field, value);
+                }
+            }
+
+            for (const [name, value] of Object.entries(result.otherCounts ?? {})) {
+                if (!knownTestCount(value)) continue;
+
+                details.push(`${name}: ${value.toLocaleString()}`);
+
+                if (value > 0) appendCount(name, value, "other");
+            }
+
+            if (result.completion !== "complete") {
+                const incomplete = document.createElement("span");
+                incomplete.className = "history-test-incomplete";
+                incomplete.textContent = "Incomplete";
+                counts.append(incomplete);
+            }
+
+            if (!counts.children.length) {
+                const unknown = document.createElement("span");
+                unknown.className = "history-test-unknown";
+                unknown.textContent = "Counts unavailable";
+                counts.append(unknown);
+            }
+
+            details.push(`Duration: ${duration ?? "unknown"}`);
+
+            if (result.termination) {
+                details.push(`Termination: ${result.termination}`);
+            }
+
+            summary.title = details.join("\n");
+            summary.append(header, counts);
+
+            parent.append(summary);
+        }
+
+        if (capture.error || capture.droppedResults > 0) {
+            const warning = document.createElement("div");
+            warning.className = "history-test-warning";
+            warning.dataset.testOrigin = String(originId);
+
+            const messages = [];
+
+            if (capture.error) {
+                messages.push(`Test detection unavailable: ${capture.error}`);
+            }
+
+            if (capture.droppedResults > 0) {
+                messages.push(`${capture.droppedResults} additional test summaries omitted`);
+            }
+
+            warning.textContent = messages.join(" · ");
+            warning.title = warning.textContent;
+
+            parent.append(warning);
+        }
+    }
+
+    function indentHistoryRow(element, depth) {
+        if (depth > 0) {
+            element.style.marginInlineStart = `${depth * 12}px`;
+        }
+    }
+
+    function appendSection(parent, section, depth = 0) {
         const row = document.createElement("div");
         row.className = `history-section-row status-${section.status}`;
+
+        indentHistoryRow(row, depth);
 
         const icon = document.createElement("span");
         icon.className = "history-section-icon";
@@ -687,6 +846,9 @@
 
         row.append(icon, title, stats);
         parent.append(row);
+
+        // Summaries are siblings of section rows, not their indented children.
+        appendTestResults(parent, section.testResults, section.id, section.title);
 
         const outputStats = section.outputStats;
 
@@ -712,6 +874,7 @@
             limits.textContent = `Output limited · ${details.join(" · ")}`;
             limits.title = limits.textContent;
 
+            indentHistoryRow(limits, depth);
             parent.append(limits);
         }
 
@@ -720,18 +883,13 @@
             error.className = "history-section-error";
             error.textContent = section.error;
             error.title = section.error;
+
+            indentHistoryRow(error, depth);
             parent.append(error);
         }
 
-        if (section.children?.length) {
-            const children = document.createElement("div");
-            children.className = "history-section-children";
-
-            for (const child of section.children) {
-                appendSection(children, child);
-            }
-
-            parent.append(children);
+        for (const child of section.children ?? []) {
+            appendSection(parent, child, depth + 1);
         }
     }
 
@@ -787,6 +945,10 @@
                     empty.className = "history-empty";
                     empty.textContent = "No sections detected.";
                     details.append(empty);
+                }
+
+                if (entry.mode === "shell") {
+                    appendTestResults(details, entry.testResults, `shell-${entry.id}`, "Shell execution");
                 }
 
                 const summary = document.createElement("div");
@@ -942,6 +1104,7 @@
             if (tool) {
                 tool.status = status;
                 if (metadata.error) tool.error = metadata.error;
+                if (metadata.testResults) tool.testResults = clone(metadata.testResults);
             }
         } else if (event === "section-failed") {
             const section = findSection(current.sections, metadata.sectionId);
@@ -975,10 +1138,14 @@
         render();
     }
 
-    function finish({ code, signal }) {
+    function finish({ code, signal, testResults }) {
         if (!current) return;
 
         const entry = current;
+
+        if (entry.mode === "shell" && testResults) {
+            entry.testResults = clone(testResults);
+        }
 
         if (entry.rawLineBuffer) {
             inspectRawLine(entry, entry.rawLineBuffer);
