@@ -1,4 +1,5 @@
-const { spawn, execFile } = require("node:child_process");
+const { spawn } = require("node:child_process");
+const { trackChildProcess } = require("../../shell/process-lifecycle");
 const os = require("node:os");
 
 const { createPowerShellRun, attachPowerShellStreams } = require("../../shell/powershell");
@@ -11,30 +12,7 @@ function createProcessTool(name) {
         if (active !== record || record.cancelled) return;
 
         record.cancelled = true;
-
-        const current = record.child;
-
-        function fallback() {
-            if (active !== record || current.exitCode !== null || current.signalCode !== null) return;
-
-            try {
-                current.kill();
-            } catch (error) {
-                record.processError ||= error.message;
-            }
-        }
-
-        if (current.pid && process.platform === "win32") {
-            try {
-                execFile("taskkill.exe", ["/PID", String(current.pid), "/T", "/F"], { windowsHide: true }, error => {
-                    if (error) fallback();
-                });
-            } catch {
-                fallback();
-            }
-        } else {
-            fallback();
-        }
+        record.lifecycle.stop();
     }
 
     function run(script, context, header) {
@@ -76,7 +54,10 @@ function createProcessTool(name) {
         const record = {
             child: current,
             cancelled: false,
-            processError: null
+            processError: null,
+            lifecycle: trackChildProcess(current, message => {
+                onOutput(`[Process warning] ${message}\r\n`, { kind: "structural" });
+            })
         };
 
         active = record;

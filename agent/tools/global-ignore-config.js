@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
+const { withConfigLock } = require("../../config-lock");
 const { GLOBAL_IGNORE_FILE } = require("./directory-utils");
 
 function createGlobalIgnoreConfig(file = GLOBAL_IGNORE_FILE) {
@@ -37,7 +38,7 @@ function createGlobalIgnoreConfig(file = GLOBAL_IGNORE_FILE) {
         return readExisting();
     }
 
-    function save(text, expectedRevision) {
+    function saveUnlocked(text, expectedRevision) {
         if (typeof text !== "string") {
             throw new Error("Global ignore rules must be text.");
         }
@@ -68,6 +69,10 @@ function createGlobalIgnoreConfig(file = GLOBAL_IGNORE_FILE) {
         }
 
         return readExisting();
+    }
+
+    function save(text, expectedRevision) {
+        return withConfigLock(file, () => saveUnlocked(text, expectedRevision));
     }
 
     return { load, save };

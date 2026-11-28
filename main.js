@@ -1,5 +1,21 @@
 const { app, BrowserWindow, dialog, ipcMain, clipboard } = require("electron");
 const path = require("node:path");
+const fs = require("node:fs");
+
+// Persistent preferences are shared; Chromium runtime state is not.
+const sharedUserDataDirectory = app.getPath("userData");
+const instanceProfileDirectory = fs.mkdtempSync(path.join(app.getPath("temp"), "copyterminal-instance-"));
+
+app.setPath("userData", instanceProfileDirectory);
+app.setPath("sessionData", instanceProfileDirectory);
+
+app.once("quit", () => {
+    try {
+        fs.rmSync(instanceProfileDirectory, { recursive: true, force: true });
+    } catch (error) {
+        console.warn(`Unable to remove instance profile: ${error.message}`);
+    }
+});
 
 // Use native overlay scrollbars without reserving editor space.
 const enabledFeatures = app.commandLine.getSwitchValue("enable-features")
@@ -8,11 +24,15 @@ const enabledFeatures = app.commandLine.getSwitchValue("enable-features")
 
 enabledFeatures.push("OverlayScrollbar:mode/overlay");
 app.commandLine.appendSwitch("enable-features", enabledFeatures.join(","));
+
 const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config");
+const { createRootConfig } = require("./root-config");
 const APP_STARTED_AT = new Date().toLocaleString();
 
 const globalIgnoreConfig = createGlobalIgnoreConfig();
 const menuSettingsConfig = require("./settings-config").createSettingsConfig();
+
+let rootConfig = null;
 
 const modules = {
     shell: require("./shell"),
@@ -57,6 +77,29 @@ ipcMain.handle("select-root-folder", async () => {
     });
 
     return result.canceled ? null : result.filePaths[0];
+});
+
+ipcMain.handle("root:load", () => {
+    try {
+        if (!rootConfig) throw new Error("Root settings are not initialized.");
+
+        return {
+            ok: true,
+            ...rootConfig.load(process.env.COPYTERMINAL_START_ROOT)
+        };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
+ipcMain.handle("root:save", (_event, value) => {
+    try {
+        if (!rootConfig) throw new Error("Root settings are not initialized.");
+
+        return { ok: true, path: rootConfig.save(value) };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
 });
 
 ipcMain.handle("copy-text", (_event, value) => {
@@ -164,6 +207,8 @@ app.on("before-quit", () => {
 });
 
 app.whenReady().then(() => {
+    rootConfig = createRootConfig(path.join(sharedUserDataDirectory, "root-settings.json"));
+
     createWindow();
 
     app.on("activate", () => {
@@ -174,5 +219,3 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
 });
-
-

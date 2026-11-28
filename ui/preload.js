@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("copyTerminal", {
     chooseRootFolder: () => ipcRenderer.invoke("select-root-folder"),
+    loadRootFolder: () => ipcRenderer.invoke("root:load"),
+    saveRootFolder: value => ipcRenderer.invoke("root:save", value),
     getAppInfo: () => ipcRenderer.invoke("app:info"),
     loadMenuSettings: () => ipcRenderer.invoke("menu-settings:load"),
     saveMenuSettings: patch => ipcRenderer.invoke("menu-settings:save", patch),
@@ -26,3 +28,30 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     }
 });
 
+window.addEventListener("DOMContentLoaded", async () => {
+    try {
+        const result = await ipcRenderer.invoke("root:load");
+
+        if (!result.ok) throw new Error(result.error);
+
+        const rootFolder = document.getElementById("rootFolder");
+
+        if (rootFolder) {
+            rootFolder.value = result.path;
+            rootFolder.dataset.rootSource = result.source;
+            rootFolder.dataset.rootDirty = "false";
+
+            rootFolder.addEventListener("input", () => {
+                rootFolder.dataset.rootDirty = "true";
+            });
+        }
+
+        if (result.warning) {
+            const status = document.getElementById("status");
+            if (status) status.textContent = result.warning;
+        }
+    } catch (error) {
+        const status = document.getElementById("status");
+        if (status) status.textContent = `Root initialization failed: ${error.message}`;
+    }
+});

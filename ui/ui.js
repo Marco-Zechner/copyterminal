@@ -790,9 +790,18 @@
     browseButton.addEventListener("click", async () => {
         try {
             const folder = await window.copyTerminal.chooseRootFolder();
-            if (folder) rootFolder.value = folder;
-        } catch {
-            setStatus("Folder selection failed", "error");
+
+            if (folder) {
+                const result = await window.copyTerminal.saveRootFolder(folder);
+                if (!result.ok) throw new Error(result.error);
+
+                rootFolder.value = result.path;
+                rootFolder.dataset.rootSource = "saved";
+                rootFolder.dataset.rootDirty = "false";
+                setStatus("Root folder saved", "success");
+            }
+        } catch (error) {
+            setStatus(`Folder selection failed: ${error?.message ?? error}`, "error");
         }
     });
 
@@ -824,7 +833,7 @@
 
     runButton.addEventListener("click", async () => {
         if (state.isRunning || state.preparing || state.viewBusy || state.invalidated) return;
-        const cwd = rootFolder.value.trim();
+        let cwd = rootFolder.value.trim();
         const mode = state.mode;
         let payload, historyInput, inputSource, outputSource;
         state.preparing = true;
@@ -859,6 +868,16 @@
                     window.AgentUI.loadModules(parsed.modules);
                     applySourceParts(inputSource, "agent");
                 }
+            }
+
+            if (cwd && rootFolder.dataset.rootDirty === "true") {
+                const rootResult = await window.copyTerminal.saveRootFolder(cwd);
+                if (!rootResult.ok) throw new Error(rootResult.error);
+
+                rootFolder.value = rootResult.path;
+                cwd = rootResult.path;
+                rootFolder.dataset.rootSource = "saved";
+                rootFolder.dataset.rootDirty = "false";
             }
         } catch (error) {
             setStatus(`Unable to prepare run: ${error.message}`, "error");
@@ -922,19 +941,25 @@
     });
 
     stopButton.addEventListener("click", async () => {
+        if (!state.isRunning || state.stopRequested) return;
+
+        state.stopRequested = true;
+        setStatus("Stopping...", "running");
+
         try {
-            state.stopRequested = true;
             const result = await window.copyTerminal.stop();
 
-            if (result.ok && state.isRunning) {
-                setStatus("Stopping...", "running");
-            } else {
+            if (!state.isRunning) return;
+
+            if (!result.ok) {
                 state.stopRequested = false;
-                setStatus(result.error, "error");
+                setStatus(result.error || "Stop failed", "error");
             }
-        } catch {
+        } catch (error) {
+            if (!state.isRunning) return;
+
             state.stopRequested = false;
-            setStatus("Stop failed", "error");
+            setStatus(`Stop failed: ${error.message}`, "error");
         }
     });
 

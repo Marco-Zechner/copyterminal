@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { withConfigLock } = require("./config-lock");
 const { defaults, validatePatch, normalize } = require("./ui/menu-settings");
 
 const SETTINGS_FILE = path.join(__dirname, "menu-settings.json");
@@ -44,7 +45,7 @@ function createSettingsConfig(file = SETTINGS_FILE) {
         return decode(readExisting());
     }
 
-    function save(patch) {
+    function saveUnlocked(patch) {
         const validated = validatePatch(patch);
         const original = readExisting();
 
@@ -70,6 +71,10 @@ function createSettingsConfig(file = SETTINGS_FILE) {
         }
 
         return settings;
+    }
+
+    function save(patch) {
+        return withConfigLock(file, () => saveUnlocked(patch));
     }
 
     return { load, save };

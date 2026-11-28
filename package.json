@@ -3,8 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "main": "main.js",
+  "bin": {
+    "copycli": "./copycli.js"
+  },
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test"
   },
   "devDependencies": {
     "electron": "^45.4.1"
