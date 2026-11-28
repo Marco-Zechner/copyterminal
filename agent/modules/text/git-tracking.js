@@ -4,7 +4,14 @@ const os = require("node:os");
 const path = require("node:path");
 
 const execute = promisify(execFile);
+const { createTrackingStore } = require("./git-tracking-store");
 const repositoryRuns = new Map();
+
+let persistentStore = null;
+
+function configureTrackingStore(directory) {
+    persistentStore = createTrackingStore(directory);
+}
 const READ_ONLY_TOOLS = new Set(["read", "tree", "search", "help"]);
 
 async function runGit(cwd, args) {
@@ -67,15 +74,21 @@ async function readRepository(cwd) {
     return { root, branch: branch || "detached HEAD", head, committedAt };
 }
 
-function getRunState(repository) {
-    const previous = repositoryRuns.get(repository.root);
+async function updateRunState(repository, transform = state => state) {
+    if (persistentStore) return persistentStore.update(repository, transform);
 
-    if (previous?.head === repository.head) return previous;
+    const normalized = path.resolve(repository.root);
+    const key = process.platform === "win32" ? normalized.toLowerCase() : normalized;
+    const previous = repositoryRuns.get(key);
 
-    const state = { head: repository.head, cycles: 0, readCycles: 0 };
-    repositoryRuns.set(repository.root, state);
+    const current = previous?.head === repository.head
+        ? { ...previous }
+        : { head: repository.head, cycles: 0, readCycles: 0 };
 
-    return state;
+    const next = transform(current);
+    repositoryRuns.set(key, next);
+
+    return next;
 }
 
 function createSnapshot(repository, state) {
@@ -101,17 +114,17 @@ async function recordRunStart(cwd, { mode = "agent", readOnly = false } = {}) {
     const repository = await readRepository(cwd);
     if (!repository) return null;
 
-    const state = getRunState(repository);
+    const state = await updateRunState(repository, current => {
+        current.cycles++;
 
-    state.cycles++;
+        if (mode === "agent" && readOnly) {
+            current.readCycles++;
+        } else {
+            current.readCycles = 0;
+        }
 
-    if (mode === "agent" && readOnly) {
-        state.readCycles++;
-    } else {
-        state.readCycles = 0;
-    }
-
-    repositoryRuns.set(repository.root, state);
+        return current;
+    });
 
     return createSnapshot(repository, state);
 }
@@ -120,7 +133,7 @@ async function getTracking(cwd) {
     const repository = await readRepository(cwd);
     if (!repository) return null;
 
-    return createSnapshot(repository, getRunState(repository));
+    return createSnapshot(repository, await updateRunState(repository));
 }
 
 function isReadOnlyAgentRun(modules) {
@@ -184,4 +197,4 @@ function createRunTracker(cwd, options = {}) {
     };
 }
 
-module.exports = { recordRunStart, getTracking, isReadOnlyAgentRun, createRunTracker };
+module.exports = { recordRunStart, getTracking, isReadOnlyAgentRun, createRunTracker, configureTrackingStore };

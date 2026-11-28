@@ -9,7 +9,9 @@ const enabledFeatures = app.commandLine.getSwitchValue("enable-features")
 enabledFeatures.push("OverlayScrollbar:mode/overlay");
 app.commandLine.appendSwitch("enable-features", enabledFeatures.join(","));
 const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config");
-const { createRunTracker, isReadOnlyAgentRun } = require("./agent/modules/text/git-tracking");
+const { createRunTracker, isReadOnlyAgentRun, configureTrackingStore } = require("./agent/modules/text/git-tracking");
+
+configureTrackingStore(path.join(app.getPath("userData"), "git-tracking"));
 const APP_STARTED_AT = new Date().toLocaleString();
 
 const globalIgnoreConfig = createGlobalIgnoreConfig();
