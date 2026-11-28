@@ -8,8 +8,16 @@ function withConfigLock(file, action) {
     try {
         descriptor = fs.openSync(lockPath, "wx");
     } catch (error) {
-        if (error.code === "EEXIST") {
-            throw new Error(`Configuration is locked: ${file}. Another instance may be saving it. Retry after it finishes.`);
+        const contention = error.code === "EEXIST" ||
+            (process.platform === "win32" && ["EPERM", "EBUSY"].includes(error.code));
+
+        if (contention) {
+            const busy = new Error(
+                `Configuration is locked: ${file}. Another instance may be saving it. Retry after it finishes.`, { cause: error }
+            );
+
+            busy.code = "CONFIG_LOCK_BUSY";
+            throw busy;
         }
 
         throw error;

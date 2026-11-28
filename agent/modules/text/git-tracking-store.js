@@ -90,7 +90,7 @@ function createTrackingStore(directory) {
                     return { ...next };
                 });
             } catch (error) {
-                if (!error.message.startsWith("Configuration is locked:") || Date.now() >= deadline) {
+                if (error.code !== "CONFIG_LOCK_BUSY" || Date.now() >= deadline) {
                     throw error;
                 }
 
