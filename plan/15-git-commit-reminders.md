@@ -1,6 +1,17 @@
 # 15 - Git commit reminders
 
-Status: Pending
+Status: Implemented; remaining acceptance checks pending.
+
+Implemented repository-specific persistent run counters, commit age, branch reporting, HEAD-based counter resets, conservative read-only classification and concurrent counter protection.
+
+Accepted executions count as cycles, regardless of whether the user pasted input before running.
+
+Verification: thirteen targeted Git tracking tests passed, ten repeated concurrent counter stress tests passed, and application restart persistence was manually verified.
+
+Remaining follow-up:
+- Handle stale configuration locks after unexpected process termination.
+- Prevent stale HEAD observations from resetting newer tracking state during concurrent operations.
+- Verify missing-Git handling and root-change refresh behavior against the original acceptance criteria.
 
 Source: raw.txt appendix about commit frequency.
 

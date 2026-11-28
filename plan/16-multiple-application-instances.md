@@ -1,6 +1,17 @@
 # 16 - Multiple application instances
 
-Status: Pending
+Status: Implemented; remaining acceptance checks pending.
+
+Implemented independent Electron processes, isolated Chromium profiles, shared persistent root preferences, concurrent configuration protection, detached CLI launching and improved process cancellation.
+
+Verification: two application instances executed simultaneously with independent roots. Stopping either execution did not interrupt the other instance. Repeated cancellation and subsequent execution succeeded. Combined automated regression tests passed.
+
+Remaining follow-up:
+- Recover stale configuration locks safely after unexpected process termination.
+- Improve temporary Electron profile cleanup.
+- Verify concurrent menu settings changes across actual application instances.
+- Verify closing an instance during an active execution.
+- Improve process-tree containment when Windows refuses to terminate descendants.
 
 Source: raw.txt appendix about multiple instances.
 

@@ -1,6 +1,10 @@
 # 16A - Persistent root folder
 
-Status: Pending
+Status: Complete
+
+Implemented persistent root selection, canonical directory validation, atomic persistence, startup fallback and CLI startup overrides.
+
+Verification: eight automated root configuration tests passed. Selecting a root and reopening the application successfully restored the selected directory.
 
 Dependencies: None. Complete before Task 16.
 
