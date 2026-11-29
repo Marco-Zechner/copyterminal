@@ -342,6 +342,215 @@ test("Shell history never restores an Agent presentation or selection", () => {
     assert.equal(loaded.selectedModule, null);
 });
 
+function recordExecution(history, {
+    mode = "shell", source, cwd = "C:/ProjectA", code = 0,
+    signal = null, inputView = "raw", inputSource
+}) {
+    history.start({
+        mode,
+        input: mode === "shell" ? source : [],
+        effectiveSource: source,
+        inputSource: inputSource ?? { prefix: "", raw: source, suffix: "" },
+        cwd,
+        inputView
+    });
+
+    history.finish({ code, signal });
+}
+
+test("Duplicate detection compares exact execution source and execution mode", () => {
+    const { history } = fixture();
+    const source = "Write-Output hello\r\n";
+
+    recordExecution(history, { source });
+
+    const matches = history.findDuplicates({ mode: "shell", source });
+
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].id, 1);
+    assert.equal(matches[0].mode, "shell");
+    assert.equal(matches[0].cwd, "C:/ProjectA");
+    assert.equal(typeof matches[0].startedAt, "number");
+
+    for (const changed of [
+        "Write-Output hello\n",
+        "Write-Output hello",
+        "Write-Output hello \r\n",
+        " Write-Output hello\r\n",
+        "Write-Output Hello\r\n"
+    ]) {
+        assert.equal(history.findDuplicates({ mode: "shell", source: changed }).length, 0);
+    }
+
+    assert.equal(history.findDuplicates({ mode: "agent", source }).length, 0);
+    assert.equal(history.findDuplicates({ mode: "shell", source: "" }).length, 0);
+    assert.equal(history.findDuplicates({ mode: "unknown", source }).length, 0);
+});
+
+test("Duplicates include every matching retained run regardless of root or outcome", () => {
+    const { history } = fixture();
+    const source = "Write-Output repeated";
+
+    recordExecution(history, { source, cwd: "C:/ProjectA" });
+    recordExecution(history, { source: "Different source" });
+    recordExecution(history, { source, cwd: "D:/ProjectB", code: 1 });
+    recordExecution(history, { source, cwd: "E:/ProjectC", code: null, signal: "stopped" });
+
+    const matches = history.findDuplicates({ mode: "shell", source });
+
+    assert.equal(matches.length, 3);
+
+    // Matches are returned newest first, independently of display order.
+    assert.equal(matches.map(entry => entry.id).join(","), "4,3,1");
+    assert.equal(matches.map(entry => entry.cwd).join(","), "E:/ProjectC,D:/ProjectB,C:/ProjectA");
+
+    assert.notEqual(matches[0].status, matches[2].status);
+    assert.notEqual(matches[1].status, matches[2].status);
+
+    // The returned metadata must not permit mutation of retained history.
+    matches[0].cwd = "Changed";
+
+    assert.equal(history.findDuplicates({ mode: "shell", source })[0].cwd, "E:/ProjectC");
+});
+
+test("Agent duplicate detection is independent of Raw, Tools and Grid presentation", () => {
+    const { history } = fixture();
+
+    const source = "@agent-start\n~~:echo example\n@agent-end";
+
+    recordExecution(history, {
+        mode: "agent", source, inputView: "raw",
+        inputSource: { prefix: "", raw: source, suffix: "" }
+    });
+
+    recordExecution(history, {
+        mode: "agent", source, inputView: "tools",
+        inputSource: {
+            prefix: "@agent-start",
+            raw: "~~:echo example",
+            suffix: "@agent-end"
+        }
+    });
+
+    recordExecution(history, {
+        mode: "agent", source, inputView: "grid",
+        inputSource: {
+            prefix: "@agent-start\n",
+            raw: "~~:echo example\n@agent-end",
+            suffix: ""
+        }
+    });
+
+    const matches = history.findDuplicates({ mode: "agent", source });
+
+    assert.equal(matches.length, 3);
+    assert.equal(matches.map(entry => entry.id).join(","), "3,2,1");
+
+    assert.equal(history.findDuplicates({
+        mode: "agent", source: source.replace("example", "edited example")
+    }).length, 0);
+
+    assert.equal(history.findDuplicates({ mode: "shell", source }).length, 0);
+});
+
+test("History eviction immediately removes old entries from duplicate detection", () => {
+    const { history } = fixture();
+    const source = "Write-Output repeated";
+
+    recordExecution(history, { source });
+
+    for (let index = 0; index < 4; index++) {
+        recordExecution(history, { source: `Write-Output ${index}` });
+    }
+
+    assert.equal(history.findDuplicates({ mode: "shell", source }).length, 1);
+
+    recordExecution(history, { source: "Write-Output evict" });
+
+    assert.equal(history.findDuplicates({ mode: "shell", source }).length, 0);
+
+    recordExecution(history, { source });
+
+    const matches = history.findDuplicates({ mode: "shell", source });
+
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].id, 7);
+});
+
+test("Unfinished executions are not returned as completed duplicate attempts", () => {
+    const { history } = fixture();
+    const source = "Write-Output pending";
+
+    history.start({
+        mode: "shell",
+        input: source,
+        effectiveSource: source,
+        cwd: "C:/ProjectA"
+    });
+
+    assert.equal(history.findDuplicates({ mode: "shell", source }).length, 0);
+
+    history.finish({ code: null, signal: "stopped" });
+
+    assert.equal(history.findDuplicates({ mode: "shell", source }).length, 1);
+});
+
+test("All matching history entries receive temporary highlights without losing execution status", () => {
+    const { history, list } = fixture();
+    const source = "Write-Output repeated";
+
+    recordExecution(history, { source });
+    recordExecution(history, { source: "Different source" });
+    recordExecution(history, { source, code: 1 });
+
+    const matches = history.findDuplicates({ mode: "shell", source });
+
+    function rows() {
+        return Array.from(list.children).filter(row => row.className === "history-entry");
+    }
+
+    const initialStates = rows().map(row => row.children[0].dataset.state).join(",");
+    const initialCount = rows().length;
+
+    history.setDuplicateHighlights(matches.map(match => match.id));
+
+    assert.equal(rows().filter(row => row.dataset.duplicateMatch === "true").length, 2);
+
+    assert.equal(rows()
+        .filter(row => row.dataset.duplicateMatch === "true")
+        .map(row => row.dataset.historyId).join(","), "1,3");
+
+    assert.equal(rows().map(row => row.children[0].dataset.state).join(","), initialStates);
+    assert.equal(rows().length, initialCount);
+
+    history.setDuplicateHighlights([]);
+
+    assert.equal(rows().filter(row => row.dataset.duplicateMatch === "true").length, 0);
+    assert.equal(rows().map(row => row.children[0].dataset.state).join(","), initialStates);
+    assert.equal(history.findDuplicates({ mode: "shell", source }).length, 2);
+});
+
+test("History highlighting ignores IDs that are not retained", () => {
+    const { history, list } = fixture();
+
+    recordExecution(history, { source: "Write-Output example" });
+
+    history.setDuplicateHighlights([1, 1, 99]);
+
+    const entries = Array.from(list.children).filter(row => row.className === "history-entry");
+
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].dataset.historyId, "1");
+    assert.equal(entries[0].dataset.duplicateMatch, "true");
+
+    history.setDuplicateHighlights([99]);
+
+    const highlighted = Array.from(list.children)
+        .filter(row => row.dataset.duplicateMatch === "true");
+
+    assert.equal(highlighted.length, 0);
+});
+
 test("Ordinary executions do not create test summary rows", () => {
     const { history, list } = fixture();
 

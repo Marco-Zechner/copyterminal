@@ -1,6 +1,35 @@
 # 15C - Duplicate execution protection
 
-Status: Pending
+Status: Complete
+
+Implemented:
+- Exact effective-source matching against all five retained history entries.
+- Shared duplicate detection for Shell and Agent Raw, Tools and Grid.
+- Matching independent of root folder, execution outcome and input presentation.
+- Native modal confirmation with Cancel as the default action.
+- Matching execution timestamps, statuses and root folders.
+- Temporary amber history highlighting, automatic History panel expansion and scrolling to the newest match.
+- Per-attempt confirmation without permanent exemptions.
+- Execution preparation guards against repeated Run clicks and overlapping confirmations.
+- Source, mode and root revalidation after asynchronous preparation and confirmation.
+- Preservation of editor contents, unsaved rendered edits, previous output and history on cancellation.
+- Focus restoration after resolving confirmation.
+
+Verification:
+- Seven new history matching and highlighting regression tests passed.
+- All 67 targeted regression tests passed.
+- All 21 Electron workspace checks passed.
+- Exact IPC assertions verified that cancelled, dismissed and stale confirmations did not start executions.
+- Complete regression suite passed with 634 tests.
+- Manual runtime verification confirmed initial execution, cancellation, intentional reruns, edited Agent input and Shell duplicate protection.
+- Git diff validation passed.
+
+Limitations:
+- Protection is limited to the five retained in-memory history entries in the current application instance.
+- History is not shared between instances or persisted across restarts.
+- Exact matching intentionally does not detect semantically equivalent commands or equivalent filesystem effects.
+- History remains expanded after duplicate confirmation.
+- Existing Electron CSP and mock IPC warnings remain outside this task's scope.
 
 Source: User-requested safeguard against accidental repeated execution.
 

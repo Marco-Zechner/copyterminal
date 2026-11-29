@@ -174,7 +174,24 @@
         outputStack.render();
     }
 
-    window.WorkspaceLayout = { refresh };
+    function revealHistory(minimumWidth = 300) {
+        resizeWidths();
+
+        const requested = Math.max(RAIL, minimumWidth);
+        const maximum = Math.max(RAIL, available - RAIL * (panels.length - 1));
+        const target = Math.min(requested, maximum);
+        const missing = Math.max(0, target - widths[3]);
+
+        if (missing > 0) {
+            widths = moveBoundary(widths, 2, -missing);
+        }
+
+        renderWidths();
+
+        return widths[3];
+    }
+
+    window.WorkspaceLayout = { refresh, revealHistory };
     new ResizeObserver(refresh).observe(workspace);
 
     const documentObserver = new ResizeObserver(() => {

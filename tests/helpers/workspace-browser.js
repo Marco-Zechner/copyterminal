@@ -2390,15 +2390,29 @@ async function verifyWorkspace(data) {
                 `Unable to enter ${view} view`);
         }
 
-        async function run() {
+        async function run(expectDuplicate = false) {
             $("runButton").click();
 
             assert($("runButton").disabled,
                 "Execution preparation did not start");
 
-            await until(() => !$("runButton").disabled
-                && $("status").textContent === "Finished · exit 0",
+            const dialog = $("duplicateExecutionDialog");
+
+            if (expectDuplicate) {
+                await until(() => dialog.open,
+                    "Intentional duplicate execution did not request confirmation");
+
+                assert($("runButton").disabled,
+                    "Run became available during duplicate confirmation");
+
+                $("duplicateExecutionConfirm").click();
+            }
+
+            await until(() => dialog.open || (!$("runButton").disabled
+                && $("status").textContent === "Finished · exit 0"),
                 "Execution from the selected input view failed");
+
+            assert(!dialog.open, "Unexpected duplicate execution dialog");
         }
 
         try {
@@ -2430,7 +2444,61 @@ async function verifyWorkspace(data) {
             editor.setSelectionRange(2, 6);
             editor.focus();
 
-            await run();
+            const previousOutput = $("outputText").value;
+            const previousHistory = [...document.querySelectorAll("[data-history-load]")]
+                .map(button => button.dataset.historyLoad).join(",");
+
+            $("runButton").click();
+
+            await until(() => $("duplicateExecutionDialog").open,
+                "Duplicate Tools input did not request confirmation");
+
+            equal(document.activeElement, $("duplicateExecutionCancel"),
+                "Cancel did not receive default focus");
+
+            equal(document.querySelectorAll('.history-entry[data-duplicate-match="true"]').length,
+                1, "Previous matching execution was not highlighted");
+
+            assert($("historyShell").dataset.collapsed !== "true",
+                "Duplicate warning did not reveal History");
+
+            equal($("outputText").value, previousOutput,
+                "Duplicate preparation cleared the previous output");
+
+            // Even explicitly dispatched Run events must be rejected
+            // while the first attempt awaits its confirmation.
+            for (let index = 0; index < 3; index++) {
+                $("runButton").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            }
+
+            $("duplicateExecutionCancel").click();
+
+            await until(() => !$("runButton").disabled && !$("duplicateExecutionDialog").open,
+                "Duplicate cancellation did not release execution preparation");
+
+            equal($("status").textContent, "Duplicate execution cancelled",
+                "Cancellation did not report its outcome");
+
+            equal($("outputText").value, previousOutput,
+                "Cancellation changed the previous output");
+
+            equal([...document.querySelectorAll("[data-history-load]")]
+                .map(button => button.dataset.historyLoad).join(","),
+                previousHistory, "Cancellation created or removed a history entry");
+
+            equal(document.querySelectorAll('.history-entry[data-duplicate-match="true"]').length,
+                0, "Cancellation left transient history highlights");
+
+            equal(document.activeElement, editor,
+                "Cancellation did not restore the previously focused editor");
+
+            equal(editor.selectionStart, 2, "Cancellation changed editor selection start");
+            equal(editor.selectionEnd, 6, "Cancellation changed editor selection end");
+
+            assert($("agentInputArea").contains(echo),
+                "Cancellation recreated the existing editor");
+
+            await run(true);
 
             assert($("agentInputArea").contains(section), "Run recreated the expanded section");
             assert($("agentInputArea").contains(echo), "Run recreated the expanded echo");
@@ -2459,7 +2527,7 @@ async function verifyWorkspace(data) {
                     .map(button => button.dataset.historyLoad)
             );
 
-            await run();
+            await run(true);
 
             equal(AgentUI.getSelection(), selected, "Grid Run lost module selection");
 
@@ -2478,6 +2546,58 @@ async function verifyWorkspace(data) {
             assert(historyId, "Grid history entry has no identity");
 
             await enter("raw");
+
+            const changedRaw = value("agentRawInput")
+                .replace("grid execution", "unsynchronized source");
+
+            setEditor("agentRawInput", changedRaw);
+
+            await enter("grid");
+
+            $("agentInputArea").querySelector(
+                '.agent-grid-block[data-module-type="echo"]'
+            ).click();
+
+            const changedForm = $("agentInputArea").querySelector(".agent-grid-editor-body .agent-module");
+            const changedEditor = changedForm.querySelector("textarea");
+
+            LineEditor.setValue(changedEditor, "grid execution");
+            changedEditor.dispatchEvent(new InputEvent("input", { bubbles: true }));
+
+            const outputBeforeCancellation = $("outputText").value;
+
+            $("runButton").click();
+
+            await until(() => $("duplicateExecutionDialog").open,
+                "Unsynchronized Grid edits did not participate in duplicate detection");
+
+            equal($("duplicateExecutionMatches").children.length, 3,
+                "Duplicate warning did not include all three prior input presentations");
+
+            equal(document.querySelectorAll('.history-entry[data-duplicate-match="true"]').length,
+                3, "Duplicate warning did not highlight every matching execution");
+
+            $("duplicateExecutionCancel").click();
+
+            await until(() => !$("runButton").disabled && !$("duplicateExecutionDialog").open,
+                "Cancelling edited Grid input did not release preparation");
+
+            equal(value("agentRawInput"), changedRaw,
+                "Cancellation unexpectedly synchronized rendered edits into Raw");
+
+            equal(LineEditor.getValue(changedEditor), "grid execution",
+                "Cancellation discarded an unsynchronized Grid edit");
+
+            equal($("agentInputArea").querySelector(".agent-grid-editor-body .agent-module"),
+                changedForm, "Cancellation recreated the edited Grid form");
+
+            equal($("outputText").value, outputBeforeCancellation,
+                "Cancellation of edited Grid input changed output");
+
+            await enter("raw");
+
+            equal(combined("agentRawInput"), exact,
+                "Unsynchronized edit did not survive cancellation and conversion to Raw");
 
             setEditor("agentRawInput", "Replacement live input");
 
@@ -2644,6 +2764,212 @@ async function verifyWorkspace(data) {
         }
     });
 
+    await check("Shell duplicates require per-attempt approval and reject stale confirmations", async () => {
+        $("shellMode").click();
+
+        const source = "Write-Output 'duplicate-shell-verification'";
+        const rootA = "C:/DuplicateA";
+        const rootB = "C:/DuplicateB";
+
+        const root = $("rootFolder");
+        const dialog = $("duplicateExecutionDialog");
+        const runButton = $("runButton");
+        const cancel = $("duplicateExecutionCancel");
+        const confirm = $("duplicateExecutionConfirm");
+
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("inputText"),
+            suffix: value("inputSuffix"),
+            root: root.value,
+            rootDirty: root.dataset.rootDirty
+        };
+
+        function historyIds() {
+            return [...document.querySelectorAll("[data-history-load]")]
+                .map(button => button.dataset.historyLoad).join(",");
+        }
+
+        function highlights() {
+            return document.querySelectorAll('.history-entry[data-duplicate-match="true"]');
+        }
+
+        async function waitForResolution() {
+            await until(() => !dialog.open && !runButton.disabled,
+                "Duplicate attempt did not finish");
+        }
+
+        async function runNewSource() {
+            runButton.click();
+
+            assert(runButton.disabled, "Run did not begin preparation");
+
+            await until(() => dialog.open || (!runButton.disabled
+                && $("status").textContent === "Finished · exit 0"),
+                "New Shell input did not complete");
+
+            assert(!dialog.open, "New Shell input was incorrectly classified as a duplicate");
+        }
+
+        async function openDuplicate(expectedMatches) {
+            runButton.click();
+
+            await until(() => dialog.open, "Shell duplicate warning did not open");
+
+            assert(runButton.disabled, "Run is enabled during duplicate confirmation");
+            equal(document.activeElement, cancel, "Cancel is not the default focus");
+
+            equal($("duplicateExecutionMatches").children.length, expectedMatches,
+                "Incorrect number of matching previous executions");
+
+            equal(highlights().length, expectedMatches,
+                "Not all duplicate history entries were highlighted");
+        }
+
+        try {
+            setEditor("inputPrefix", "");
+            setEditor("inputSuffix", "");
+            setEditor("inputText", source);
+
+            // The execution backend is simulated. These roots need not
+            // exist, and must not be written to the real root config.
+            root.value = rootA;
+            root.dataset.rootDirty = "false";
+
+            await runNewSource();
+
+            const initialHistory = historyIds();
+            const initialOutput = $("outputText").value;
+
+            // Escape generates the native dialog cancel event. Dispatch
+            // the same event here to verify the cancellation handler.
+            await openDuplicate(1);
+
+            dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+
+            await waitForResolution();
+
+            equal($("status").textContent, "Duplicate execution cancelled",
+                "Native dialog cancellation did not abort execution");
+
+            equal(historyIds(), initialHistory, "Cancellation changed history");
+            equal($("outputText").value, initialOutput, "Cancellation changed output");
+            equal(highlights().length, 0, "Cancellation left history highlights");
+
+            // Merely dismissing the modal with a misleading return value
+            // cannot authorize execution.
+            await openDuplicate(1);
+
+            dialog.close("run-again");
+
+            await waitForResolution();
+
+            equal($("status").textContent, "Duplicate execution cancelled",
+                "Programmatic dismissal authorized a rerun");
+
+            equal(historyIds(), initialHistory, "Dismissal created a history entry");
+
+            // Approval must be invalid if input changes while the modal
+            // is open, including changes caused by asynchronous code.
+            await openDuplicate(1);
+
+            setEditor("inputText", source + " ");
+
+            confirm.click();
+
+            await waitForResolution();
+
+            equal($("status").textContent, "Input changed during confirmation; press Run again.",
+                "Changed source was not rejected");
+
+            equal(value("inputText"), source + " ", "Rejected approval discarded the edited input");
+            equal(historyIds(), initialHistory, "Rejected approval created history");
+            equal($("outputText").value, initialOutput, "Rejected approval changed output");
+
+            setEditor("inputText", source);
+
+            // A root change during confirmation also invalidates the
+            // attempt rather than changing the approved destination.
+            await openDuplicate(1);
+
+            root.value = rootB;
+
+            confirm.click();
+
+            await waitForResolution();
+
+            equal($("status").textContent, "Root folder changed during confirmation; press Run again.",
+                "Changed root was not rejected");
+
+            equal(root.value, rootB, "Rejected approval reverted the current root");
+            equal(historyIds(), initialHistory, "Changed root created history");
+            equal($("outputText").value, initialOutput, "Changed root changed output");
+
+            // Starting a fresh attempt in the new root must still warn.
+            await openDuplicate(1);
+
+            equal($("duplicateExecutionRoot").textContent, rootB,
+                "Dialog did not display the current root");
+
+            equal($("duplicateExecutionMatches").querySelector(".duplicate-match-root").textContent,
+                rootA, "Dialog did not display the previous root");
+
+            for (let index = 0; index < 3; index++) {
+                runButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            }
+
+            confirm.click();
+
+            await until(() => !dialog.open && !runButton.disabled
+                && $("status").textContent === "Finished · exit 0",
+                "Confirmed Shell duplicate did not complete");
+
+            assert(historyIds() !== initialHistory, "Approved duplicate did not create history");
+
+            equal(highlights().length, 0, "Confirmed duplicate left transient highlights");
+
+            const confirmedHistory = historyIds();
+            const confirmedOutput = $("outputText").value;
+
+            // Confirmation is consumed by one attempt. Repeating the
+            // same input again must warn about both retained executions.
+            await openDuplicate(2);
+
+            const previousRoots = [...$("duplicateExecutionMatches")
+                .querySelectorAll(".duplicate-match-root")]
+                .map(element => element.textContent);
+
+            equal(previousRoots.join(","), `${rootB},${rootA}`,
+                "Matching runs were not listed newest first");
+
+            cancel.click();
+
+            await waitForResolution();
+
+            equal(historyIds(), confirmedHistory, "Repeated cancellation changed history");
+            equal($("outputText").value, confirmedOutput, "Repeated cancellation changed output");
+
+            // Whitespace differences count as different exact source.
+            setEditor("inputText", source + " ");
+
+            await runNewSource();
+        } finally {
+            if (dialog.open) {
+                cancel.click();
+                await waitForResolution();
+            }
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("inputText", original.raw);
+            setEditor("inputSuffix", original.suffix);
+
+            root.value = original.root;
+
+            if (original.rootDirty === undefined) delete root.dataset.rootDirty;
+            else root.dataset.rootDirty = original.rootDirty;
+        }
+    });
+
     return results;
 }
 
@@ -2675,7 +3001,8 @@ app.whenReady().then(async () => {
 
         // Validate the actual IPC requests, not only the visible UI.
         assert.equal(clipboard.length, 0);
-        assert.equal(runs.length, 5, "Expected two original requests and three input-view requests");
+        assert.equal(runs.length, 8,
+            "Expected five original requests and exactly three additional Shell executions");
 
         assert.equal(runs[0].mode, "shell");
         assert.equal(runs[0].input, shellPrefix + "\n" + shellRaw + shellSuffix);
@@ -2700,6 +3027,20 @@ app.whenReady().then(async () => {
             assert.equal(runs[index].input, gridSource, `Input view ${index - 2} changed execution source`);
             assert.equal(parsedSourceAtRun[index], gridSource, "Execution did not validate the exact source");
         }
+
+        const duplicateShellSource = "Write-Output 'duplicate-shell-verification'";
+
+        assert.equal(runs[5].mode, "shell");
+        assert.equal(runs[5].input, duplicateShellSource);
+        assert.equal(runs[5].cwd, "C:/DuplicateA");
+
+        assert.equal(runs[6].mode, "shell");
+        assert.equal(runs[6].input, duplicateShellSource);
+        assert.equal(runs[6].cwd, "C:/DuplicateB");
+
+        assert.equal(runs[7].mode, "shell");
+        assert.equal(runs[7].input, duplicateShellSource + " ");
+        assert.equal(runs[7].cwd, "C:/DuplicateB");
 
         results.push("IPC payloads match exact source and invalid input never starts a run");
 

@@ -50,7 +50,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 15 - Git commit reminders
 - [x] 15A - Test result detection and history summaries
 - [x] 15B - Grid-based tool rendering
-- [ ] 15C - Duplicate execution protection
+- [x] 15C - Duplicate execution protection
 - [ ] 15D - Live syntax diagnostics
 - [ ] 15E - Output syntax highlighting
 - [ ] 15F - History source navigation

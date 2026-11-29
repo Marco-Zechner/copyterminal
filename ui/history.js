@@ -6,6 +6,7 @@
     let current = null;
     let nextId = 1;
     let onLoad = null;
+    let duplicateHighlights = new Set();
 
     function clone(value) {
         return value == null ? value : JSON.parse(JSON.stringify(value));
@@ -907,6 +908,8 @@
         for (const entry of entries) {
             const item = document.createElement("div");
             item.className = "history-entry";
+            item.dataset.historyId = String(entry.id);
+            item.dataset.duplicateMatch = String(duplicateHighlights.has(entry.id));
 
             const header = document.createElement("div");
             header.className = "history-entry-header";
@@ -966,12 +969,57 @@
         if (current) list.scrollTop = list.scrollHeight;
     }
 
-    function start({ mode, input, outputView, inputSource, outputSource, inputView = "raw", selectedModule = null }) {
+    function setDuplicateHighlights(ids = []) {
+        const retainedIds = new Set(entries.map(entry => entry.id));
+
+        duplicateHighlights = new Set(ids.filter(id => retainedIds.has(id)));
+
+        render();
+    }
+
+    function scrollToDuplicate(id) {
+        if (!duplicateHighlights.has(id)) return false;
+
+        const item = list.querySelector?.(`[data-history-id="${id}"]`);
+
+        if (!item) return false;
+
+        item.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+
+        return true;
+    }
+
+    function findDuplicates({ mode, source }) {
+        if (!["shell", "agent"].includes(mode) || typeof source !== "string" || !source.length) {
+            return [];
+        }
+
+        // Match the exact source sent to the execution backend. Do not
+        // normalize whitespace, line endings, paths or rendering modes.
+        return entries
+            .filter(entry => entry.mode === mode
+                && entry.status !== "running"
+                && entry.effectiveSource === source)
+            .map(entry => ({
+                id: entry.id,
+                mode: entry.mode,
+                startedAt: entry.startedAt,
+                status: entry.status,
+                cwd: entry.cwd,
+                code: entry.code,
+                signal: entry.signal
+            }))
+            .reverse();
+    }
+
+    function start({ mode, input, outputView, inputSource, outputSource, inputView = "raw", selectedModule = null, effectiveSource = null, cwd = null }) {
         const entry = {
             id: nextId++,
             mode,
             input: clone(input),
             inputSource: clone(inputSource),
+            effectiveSource: typeof effectiveSource === "string" ? effectiveSource : null,
+            cwd: typeof cwd === "string" ? cwd : null,
             inputView: mode === "agent" && ["tools", "grid"].includes(inputView) ? inputView : "raw",
             selectedModule: mode === "agent" && Number.isInteger(selectedModule) && selectedModule >= 0
                 ? selectedModule : null,
@@ -1146,6 +1194,9 @@
 
         const entry = current;
 
+        entry.code = code;
+        entry.signal = signal;
+
         if (entry.mode === "shell" && testResults) {
             entry.testResults = clone(testResults);
         }
@@ -1207,6 +1258,9 @@
         appendOutput,
         handleEvent,
         finish,
+        findDuplicates,
+        setDuplicateHighlights,
+        scrollToDuplicate,
         setOutputView(view) {
             if (current) current.outputView = view;
         }

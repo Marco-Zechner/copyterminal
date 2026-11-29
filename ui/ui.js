@@ -877,12 +877,18 @@
     rawOutputModeButton.addEventListener("click", () => setOutputView("raw"));
 
     browseButton.addEventListener("click", async () => {
+        if (state.preparing || state.isRunning || state.viewBusy) return;
+
         try {
             const folder = await window.copyTerminal.chooseRootFolder();
+
+            if (state.preparing || state.isRunning || state.viewBusy) return;
 
             if (folder) {
                 const result = await window.copyTerminal.saveRootFolder(folder);
                 if (!result.ok) throw new Error(result.error);
+
+                if (state.preparing || state.isRunning || state.viewBusy) return;
 
                 rootFolder.value = result.path;
                 rootFolder.dataset.rootSource = "saved";
@@ -899,6 +905,8 @@
         if (state.viewBusy || state.preparing || state.isRunning) return;
         try {
             const text = await window.copyTerminal.readClipboard();
+
+            if (state.preparing || state.isRunning || state.viewBusy) return;
 
             if (!text) {
                 setStatus("Clipboard is empty");
@@ -921,28 +929,72 @@
         }
     });
 
+    function validatePreparedRun({ mode, source, cwd }, phase) {
+        if (state.mode !== mode) {
+            setStatus(`Execution mode changed during ${phase}; press Run again.`, "error");
+            return false;
+        }
+
+        if (rootFolder.value.trim() !== cwd) {
+            setStatus(`Root folder changed during ${phase}; press Run again.`, "error");
+            return false;
+        }
+
+        const currentParts = mode === "agent" ? getEffectiveAgentParts() : getInputSource(mode);
+
+        if (combineParts(currentParts) !== source) {
+            setStatus(`Input changed during ${phase}; press Run again.`, "error");
+            return false;
+        }
+
+        return true;
+    }
+
+    async function confirmDuplicateExecution({ mode, source, cwd }) {
+        const matches = window.RunHistory.findDuplicates({ mode, source });
+
+        if (!matches.length) return true;
+
+        try {
+            window.WorkspaceLayout.revealHistory();
+            window.RunHistory.setDuplicateHighlights(matches.map(match => match.id));
+            window.RunHistory.scrollToDuplicate(matches[0].id);
+
+            return await window.DuplicateExecutionDialog.confirm({ mode, cwd, matches });
+        } finally {
+            window.RunHistory.setDuplicateHighlights([]);
+        }
+    }
+
     runButton.addEventListener("click", async () => {
         if (state.isRunning || state.preparing || state.viewBusy || state.invalidated) return;
+
         let cwd = rootFolder.value.trim();
         const mode = state.mode;
-        let payload, historyInput, inputSource, outputSource;
+        const focusBeforeRun = document.activeElement;
+        let payload, historyInput, inputSource, outputSource, appInfo;
+        let confirmationShown = false;
+
         state.preparing = true;
         runButton.disabled = true;
+
         try {
             inputSource = mode === "agent" ? getEffectiveAgentParts() : getInputSource(mode);
             outputSource = getOutputSource(mode);
             const source = combineParts(inputSource);
-            if (!source.trim()) { setStatus("Input is empty", "error"); return; }
+
+            if (!source.trim()) {
+                setStatus("Input is empty", "error");
+                return;
+            }
+
             payload = source;
             historyInput = source;
 
             if (mode === "agent") {
                 const parsed = await window.copyTerminal.parseAgentInput(source);
 
-                if (source !== combineParts(getEffectiveAgentParts())) {
-                    setStatus("Input changed during parsing; press Run again.", "error");
-                    return;
-                }
+                if (!validatePreparedRun({ mode, source, cwd }, "parsing")) return;
 
                 if (!parsed.ok) {
                     const wasRendered = state.inputView !== "raw";
@@ -956,16 +1008,31 @@
                 }
 
                 historyInput = parsed.modules;
-
-                if (state.inputView !== "raw") {
-                    window.AgentUI.rebaseModules(parsed.modules, state.inputView);
-                    applySourceParts(inputSource, "agent");
-                }
             }
+
+            confirmationShown = window.RunHistory.findDuplicates({ mode, source }).length > 0;
+
+            if (confirmationShown) {
+                if (!await confirmDuplicateExecution({ mode, source, cwd })) {
+                    setStatus("Duplicate execution cancelled");
+                    return;
+                }
+
+                if (!validatePreparedRun({ mode, source, cwd }, "confirmation")) return;
+            }
+
+            // Resolve asynchronous preparation dependencies before making
+            // any execution history or clearing the previous output.
+            appInfo = await appInfoPromise;
+
+            if (!validatePreparedRun({ mode, source, cwd }, "preparation")) return;
 
             if (cwd && rootFolder.dataset.rootDirty === "true") {
                 const rootResult = await window.copyTerminal.saveRootFolder(cwd);
+
                 if (!rootResult.ok) throw new Error(rootResult.error);
+
+                if (!validatePreparedRun({ mode, source, cwd }, "root saving")) return;
 
                 rootFolder.value = rootResult.path;
                 cwd = rootResult.path;
@@ -974,13 +1041,35 @@
 
                 void gitStatusController?.rootChanged();
             }
+
+            // Capture the current fragment arrangement. The combined
+            // execution source must still equal the approved snapshot.
+            inputSource = mode === "agent" ? getEffectiveAgentParts() : getInputSource(mode);
+
+            if (mode === "agent" && state.inputView !== "raw") {
+                window.AgentUI.rebaseModules(historyInput, state.inputView);
+                applySourceParts(inputSource, "agent");
+            }
+
+            if (!validatePreparedRun({ mode, source, cwd }, "preparation")) return;
+
         } catch (error) {
             setStatus(`Unable to prepare run: ${error.message}`, "error");
             return;
         } finally {
             state.preparing = false;
             refreshInvalidation();
+
+            if (confirmationShown) {
+                const target = focusBeforeRun?.isConnected
+                    && focusBeforeRun !== document.body
+                    && !focusBeforeRun.disabled
+                    ? focusBeforeRun : runButton;
+
+                if (!target.disabled) target.focus({ preventScroll: true });
+            }
         }
+
         setRunning(true);
 
         state.rawOutput = "";
@@ -988,13 +1077,13 @@
         renderOutput();
         window.RunHistory.start({
             mode, input: historyInput, inputSource, outputSource,
+            effectiveSource: payload, cwd,
             outputView: state.outputView,
             inputView: state.inputView,
             selectedModule: mode === "agent" && state.inputView !== "raw"
                 ? window.AgentUI.getSelection() : null
         });
 
-        const appInfo = await appInfoPromise;
         state.runOutputSuffix = outputSource.suffix;
         appendOutput(outputSource.prefix);
         state.shellRun = null;

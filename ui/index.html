@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="workspace-layout.css">
 <link rel="stylesheet" href="syntax-highlight.css">
 <link rel="stylesheet" href="agent-grid.css">
+<link rel="stylesheet" href="duplicate-dialog.css">
     <script src="git-status.js"></script>
 </head>
 <body>
@@ -264,6 +265,32 @@
         </aside>
     </main>
 
+    <dialog id="duplicateExecutionDialog"
+            aria-labelledby="duplicateExecutionTitle"
+            aria-describedby="duplicateExecutionMessage">
+        <div class="duplicate-dialog-content">
+            <h2 id="duplicateExecutionTitle">Duplicate execution</h2>
+            <p id="duplicateExecutionMessage"></p>
+
+            <div class="duplicate-current-root">
+                <span>Current root folder</span>
+                <div id="duplicateExecutionRoot"></div>
+            </div>
+
+            <div class="duplicate-history-label">Matching previous executions</div>
+            <div id="duplicateExecutionMatches" class="duplicate-matches"></div>
+
+            <p class="duplicate-dialog-note">
+                Running again may repeat file changes or other side effects.
+            </p>
+
+            <div class="duplicate-dialog-actions">
+                <button id="duplicateExecutionCancel" type="button" autofocus>Cancel</button>
+                <button id="duplicateExecutionConfirm" type="button">Run again</button>
+            </div>
+        </div>
+    </dialog>
+
     <script src="../agent/protocol.js"></script>
     <script src="../agent/tools/registry.js"></script>
     <script src="../node_modules/prismjs/components/prism-core.min.js" data-manual></script>
@@ -313,6 +340,7 @@
     <script src="agent-source.js"></script>
     <script src="agent-diagnostics.js"></script>
     <script src="menu-settings.js"></script>
+    <script src="duplicate-dialog.js"></script>
     <script src="ui.js"></script>
     <script src="global-ignore.js"></script>
 </body>
