@@ -519,9 +519,27 @@
         renderDiagnosticDecorations(liveDiagnostics.getState());
     }
 
+    const originalAgentModeTitle = agentModeButton.title;
+
+    const wrongMode = window.WrongMode.create({
+        getSnapshot: () => ({
+            mode: state.mode,
+            source: state.mode === "shell"
+                ? combineParts(getInputSource("shell")) : ""
+        }),
+        render(result) {
+            agentModeButton.classList.toggle("wrong-mode-warning", Boolean(result));
+
+            agentModeButton.title = result
+                ? `${result.message} Current input is in Shell mode. Check whether Agent mode is intended.`
+                : originalAgentModeTitle;
+        }
+    });
+
     function refreshInputState() {
         refreshInvalidation();
         documentHighlight.refresh();
+        wrongMode.refresh();
     }
 
     function setStatus(message, kind = "") {
@@ -552,6 +570,7 @@
         gitStatusController?.dispose();
         liveDiagnostics.dispose();
         documentHighlight.dispose();
+        wrongMode.dispose();
         outputRenderer.dispose();
     });
 

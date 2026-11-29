@@ -38,6 +38,7 @@ const agentBody = [
 const agentSuffix = "@agent-end";
 
 const clipboard = [
+    [agentPrefix, agentBody, agentSuffix].join("\n"),
     shellRaw,
     agentBody + "\n" + agentSuffix
 ];
@@ -355,6 +356,121 @@ async function verifyWorkspace(data) {
 
     showRegion("inputPrefixBlock");
     showRegion("inputSuffixBlock");
+
+    await check("Wrong-mode detection warns without modifying or executing input", async () => {
+        const button = $("agentMode");
+        const shell = $("shellMode");
+        const originalTitle = button.title;
+
+        const batch = [data.agentPrefix, data.agentBody, data.agentSuffix].join("\n");
+
+        function warned() {
+            return button.classList.contains("wrong-mode-warning");
+        }
+
+        async function expectWarning() {
+            await until(warned, "Likely Agent input did not highlight Agent mode");
+
+            equal(shell.getAttribute("aria-pressed"), "true",
+                "Detection automatically switched execution mode");
+
+            equal(button.getAttribute("aria-pressed"), "false",
+                "Warning was confused with selected mode");
+
+            assert(button.title.includes("Shell mode"),
+                "Wrong-mode warning did not explain its purpose");
+
+            assert(!$("runButton").disabled,
+                "Advisory warning unexpectedly disabled Shell execution");
+        }
+
+        async function expectNoWarning() {
+            await sleep(WrongMode.DEBOUNCE_MS + 100);
+
+            assert(!warned(), "Unexpected or stale wrong-mode warning");
+
+            equal(button.title, originalTitle,
+                "Cleared warning did not restore the original tooltip");
+        }
+
+        setEditor("inputPrefix", "");
+        setEditor("inputSuffix", "");
+
+        $("pasteButton").click();
+
+        await until(() => value("inputText") === batch,
+            "Agent content was not pasted into Shell");
+
+        await expectWarning();
+
+        equal(value("inputText"), batch,
+            "Warning modified the pasted source");
+
+        // Explicit mode switching is allowed, but must not transfer
+        // or modify either mode's independently retained input.
+        const agentBefore = value("agentRawInput");
+
+        button.click();
+
+        equal(button.getAttribute("aria-pressed"), "true",
+            "Could not manually select Agent mode");
+
+        assert(!warned(), "Warning remained active in Agent mode");
+
+        equal(value("agentRawInput"), agentBefore,
+            "Wrong-mode detection transferred Shell input into Agent");
+
+        shell.click();
+
+        equal(value("inputText"), batch,
+            "Switching modes discarded Shell input");
+
+        await expectWarning();
+
+        // Detect an incomplete batch.
+        setEditor("inputText", data.agentPrefix + "\n" + data.agentBody);
+
+        await expectWarning();
+
+        // Detect across all three independent regions.
+        setEditor("inputPrefix", data.agentPrefix);
+        setEditor("inputText", data.agentBody);
+        setEditor("inputSuffix", data.agentSuffix);
+
+        await expectWarning();
+
+        equal(combined("inputText"), batch,
+            "Fragment-based detection changed the effective source");
+
+        // Invalidated batches remain recognizable.
+        setEditor("inputText", AgentProtocol.INVALID_MARKER + "\n" + data.agentBody);
+
+        await expectWarning();
+
+        // The same text is not protocol structure when it appears
+        // inside a PowerShell here-string spanning the regions.
+        setEditor("inputPrefix", "$example = @'");
+        setEditor("inputText", batch);
+        setEditor("inputSuffix", "'@");
+
+        await expectNoWarning();
+
+        setEditor("inputPrefix", "");
+        setEditor("inputSuffix", "");
+        setEditor("inputText", "Get-Location");
+
+        await expectNoWarning();
+
+        setEditor("inputText", batch);
+
+        await expectWarning();
+
+        setEditor("inputText", "");
+
+        assert(!warned(), "Deleting the source retained a stale warning");
+
+        await expectNoWarning();
+    });
 
     await check("Shell paste and execution preserve the complete exact source", async () => {
         setEditor("inputPrefix", data.shellPrefix);

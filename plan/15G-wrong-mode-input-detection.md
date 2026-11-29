@@ -1,6 +1,6 @@
 # 15G - Wrong-mode input detection
 
-Status: Pending
+Status: Complete
 
 Dependencies: 07, 12.6, 12.7, 15D.
 
@@ -38,3 +38,32 @@ Warn the user when Agent input appears to have been pasted into Shell mode.
 - Add automated detection and Electron integration tests.
 
 Suggested commit: Detect Agent input pasted into Shell mode
+
+## Completed implementation
+
+- Lightweight structural detection of likely Agent input in Shell mode.
+- Complete effective source analysis across prefix, raw and suffix.
+- Recognition of complete, incomplete, escaped and invalidated Agent batches.
+- Conservative exclusion of PowerShell comments, quoted strings and here-strings.
+- Debounced detection with a 180 ms interval.
+- Cancellation of stale detection requests and immediate removal of obsolete warnings.
+- Orange Agent mode button highlighting with an explanatory tooltip.
+- Independent selected-mode and warning states.
+- Integration with existing input refresh and source restoration behavior.
+- No automatic execution, mode switching, source modification or source transfer.
+
+## Intentional limitations
+
+- Detection is advisory and does not disable Shell execution.
+- PowerShell lexical context detection is not a complete PowerShell parser.
+- Isolated Agent markers and single invocations without additional structural evidence do not trigger a warning.
+- Explicit mode switching retains each mode's independently stored input.
+
+## Verification
+
+- 33 detector and controller tests passed.
+- 61 parser, invalidation, Agent regression and fragment-state tests passed.
+- 28 actual Electron workspace checks passed.
+- Manual verification accepted by the user.
+- Complete regression suite passed before committing.
+- Existing Electron test-harness and Git line-ending warnings remain unchanged.
