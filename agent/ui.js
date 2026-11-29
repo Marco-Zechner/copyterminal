@@ -5,6 +5,78 @@
     let selectedIndex = 0;
     let gridView = null;
     let gridShare = 43;
+    const diagnosticAppearance = new WeakMap();
+
+    function applyDiagnosticAppearance(element, diagnostics = []) {
+        if (!element) return;
+
+        const previous = diagnosticAppearance.get(element);
+
+        if (!diagnostics.length) {
+            if (!previous) return;
+
+            delete element.dataset.diagnosticSeverity;
+            delete element.dataset.diagnosticMessage;
+
+            element.title = previous.title;
+
+            if (previous.description === null) element.removeAttribute("aria-description");
+            else element.setAttribute("aria-description", previous.description);
+
+            diagnosticAppearance.delete(element);
+            return;
+        }
+
+        const severity = diagnostics.some(item => item.severity === "error")
+            ? "error" : "warning";
+
+        const details = diagnostics.map(item =>
+            `${item.severity === "error" ? "Error" : "Warning"}: ${item.message}`
+        ).join("\n");
+
+        if (previous?.details === details && previous?.severity === severity) return;
+
+        const baseline = previous ?? {
+            title: element.title,
+            description: element.getAttribute("aria-description")
+        };
+
+        diagnosticAppearance.set(element, { ...baseline, details, severity });
+
+        element.dataset.diagnosticSeverity = severity;
+        element.dataset.diagnosticMessage = details;
+        element.title = [baseline.title, details].filter(Boolean).join("\n");
+        element.setAttribute("aria-description", details);
+    }
+
+    function applyFormDiagnostics(record) {
+        if (!record.element) return;
+
+        const diagnostics = record.diagnostics ?? [];
+
+        applyDiagnosticAppearance(record.element, diagnostics);
+        applyDiagnosticAppearance(
+            record.element.querySelector(".agent-module-header"), diagnostics
+        );
+    }
+
+    function setModuleDiagnostics(projected = new Map()) {
+        for (let index = 0; index < modules.length; index++) {
+            const record = modules[index];
+
+            record.diagnostics = projected.get(index) ?? [];
+
+            applyFormDiagnostics(record);
+        }
+
+        if (gridView) {
+            for (const block of container.querySelectorAll(".agent-grid-block")) {
+                const index = Number(block.dataset.moduleIndex);
+
+                applyDiagnosticAppearance(block, projected.get(index) ?? []);
+            }
+        }
+    }
 
     function destroyGrid() {
         gridView?.destroy();
@@ -89,6 +161,8 @@
 
             if (index >= 0) selectedIndex = index;
         });
+
+        if (record.diagnostics?.length) applyFormDiagnostics(record);
 
         return record.element;
     }
@@ -287,7 +361,8 @@
     showEmpty();
     window.AgentUI = {
         paste, getInput, getChanges, clear, loadModules, rebaseModules,
-        setPresentation, selectModule,
+        setPresentation, selectModule, setModuleDiagnostics,
+        getOriginalModules: () => modules.map(record => record.original),
         getSelection: () => modules.length ? selectedIndex : -1,
         getPresentation: () => presentation
     };

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="syntax-highlight.css">
 <link rel="stylesheet" href="agent-grid.css">
 <link rel="stylesheet" href="duplicate-dialog.css">
+<link rel="stylesheet" href="live-diagnostics.css">
     <script src="git-status.js"></script>
 </head>
 <body>
@@ -170,7 +171,7 @@
                     <div id="inputPrefixSplitter" class="splitter splitter-horizontal" title="Resize prefix input"></div>
 
                     <div id="inputCenterBlock" class="stack-block stack-fill">
-                        <div id="inputCenterTitle" class="stack-block-title"><span id="inputCenterLabel">Raw input</span><span id="inputInvalidation" role="status" aria-live="polite"></span></div>
+                        <div id="inputCenterTitle" class="stack-block-title"><span id="inputCenterLabel">Raw input</span><span id="inputInvalidation" role="status" aria-live="polite"></span><span id="inputDiagnostics" role="status" aria-live="polite" data-state="idle"></span></div>
 
                         <div id="shellInputArea" class="editor-host">
                             <textarea wrap="off" id="inputText" spellcheck="false" placeholder="Enter PowerShell commands..."></textarea>
@@ -339,6 +340,9 @@
     <script src="workspace-layout.js"></script>
     <script src="agent-source.js"></script>
     <script src="agent-diagnostics.js"></script>
+    <script src="live-diagnostics.js"></script>
+    <script src="diagnostic-projection.js"></script>
+    <script src="diagnostic-decoration.js"></script>
     <script src="menu-settings.js"></script>
     <script src="duplicate-dialog.js"></script>
     <script src="ui.js"></script>

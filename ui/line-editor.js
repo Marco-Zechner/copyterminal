@@ -87,6 +87,10 @@
             wrapper.style.height = `${rows * 21 + 26}px`;
         }
 
+        const diagnosticDecoration = options.diagnostics === true
+            ? window.DiagnosticDecoration?.create({ wrapper, textarea, gutter, numbers })
+            : null;
+
         function ensureHighlightLayer() {
             if (layer) return;
 
@@ -104,6 +108,7 @@
 
         function syncScroll() {
             numbers.style.transform = `translateY(${-textarea.scrollTop}px)`;
+            diagnosticDecoration?.syncScroll();
 
             if (highlighted) {
                 highlighted.style.transform =
@@ -276,7 +281,7 @@
                 previousFirstLine = firstLine;
                 previousDigits = digits;
 
-                gutterWidth = `${digits * 9 + 18}px`;
+                gutterWidth = `${digits * 9 + 18 + (diagnosticDecoration ? 14 : 0)}px`;
 
                 numbers.textContent = Array.from({
                     length: lineCount
@@ -289,6 +294,7 @@
             }
 
             syncScroll();
+            diagnosticDecoration?.update();
             updateHighlight();
         }
 
@@ -423,6 +429,7 @@
             cancelHighlight();
             hideHighlight();
             clearCachedTokens();
+            diagnosticDecoration?.clear();
             projection = null;
 
             textarea.removeEventListener("input", onInput);
@@ -466,7 +473,8 @@
 
         const editor = {
             wrapper, update, setLanguage, setProjection, setLineNumbers,
-            getValue, setValue, dispose
+            getValue, setValue, dispose,
+            setDiagnostics: (text, diagnostics) => diagnosticDecoration?.setDiagnostics(text, diagnostics)
         };
 
         editors.set(textarea, editor);
@@ -641,8 +649,12 @@
         editors.get(textarea)?.setLineNumbers(firstLine, digits, suppressedRows);
     }
 
+    function setDiagnostics(textarea, text, diagnostics = []) {
+        editors.get(textarea)?.setDiagnostics(text, diagnostics);
+    }
+
     window.LineEditor = {
         attach, attachComparison, getContainer, refresh, setLanguage, setProjection, setLineNumbers,
-        detach, getValue, setValue
+        detach, getValue, setValue, setDiagnostics
     };
 })();

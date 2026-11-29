@@ -138,6 +138,23 @@ ipcMain.handle("read-text", () => clipboard.readText());
 ipcMain.handle("app:info", () => ({ version: app.getVersion(), startedAt: APP_STARTED_AT }));
 ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
 
+const { diagnoseAgent } = require("./agent/diagnostics");
+const { createShellDiagnosticService } = require("./shell/diagnostics");
+
+const shellDiagnostics = createShellDiagnosticService();
+
+ipcMain.handle("diagnostics:shell", (_event, source) => shellDiagnostics.diagnose(source));
+
+app.on("before-quit", () => shellDiagnostics.dispose());
+
+ipcMain.handle("diagnostics:agent", (_event, source) => {
+    try {
+        return diagnoseAgent(source);
+    } catch (error) {
+        return { ok: false, error: error.message ?? String(error) };
+    }
+});
+
 ipcMain.handle("menu-settings:load", () => {
     try {
         return { ok: true, settings: menuSettingsConfig.load() };

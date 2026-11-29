@@ -1,6 +1,42 @@
 # 15D - Live syntax diagnostics
 
-Status: Pending
+Status: Complete
+
+Implemented:
+- Authoritative Agent parser diagnostics with exact UTF-16 source ranges.
+- Parse-only Windows PowerShell validation through a separate bounded asynchronous process.
+- Independent diagnostic IPC endpoints without execution side effects.
+- Shared 400 ms debounce, single-flight request scheduling and stale-response rejection.
+- Exact effective-source validation across prefix, raw and suffix, including unsynchronized rendered edits.
+- Independent diagnostic summary with pending, valid, error, warning and unavailable states.
+- Red error markers, amber warning markers, wavy underlines and zero-length insertion markers.
+- Diagnostic details through gutter marker tooltips, accessible descriptions and source selection.
+- Exact range projection across mixed line endings, Unicode and virtual region separators.
+- Diagnostic decoration independent of syntax tokenization.
+- Tools and Grid module-level diagnostic indicators without rebuilding forms or synchronizing unsaved edits.
+- Preservation of existing execution status, output, history and parser behavior.
+
+Verification:
+- All 62 new diagnostic tests passed.
+- Actual Windows PowerShell parser tests verified incomplete input, precise Unicode offsets and non-execution.
+- All 24 Electron workspace checks passed.
+- All 10 standalone Electron editor checks passed.
+- Browser tests verified diagnostic geometry, scrolling, rendered edits and stale asynchronous responses.
+- Execution IPC assertions confirmed that validation did not trigger additional executions.
+- Complete regression suite passed with 696 tests.
+- Manual runtime appearance and behavior accepted by the user.
+- Git diff validation passed.
+
+Limitations:
+- Agent validation reports the first fatal parser error; unknown-content warnings are reported after fatal errors are corrected.
+- Agent validation is limited to 1048576 UTF-16 code units and 100 reported warnings.
+- Shell validation is limited to 262144 UTF-16 code units, 100 diagnostics and an eight-second process timeout.
+- Potential external PowerShell parse-time dependencies are conservatively excluded from live validation. This can produce false positives inside strings and comments.
+- PowerShell parse-time dependency filtering is a precaution, not a complete security sandbox.
+- Embedded payloads are not independently validated.
+- Rendered Tools and Grid use module-level rather than individual field diagnostics.
+- Unavailable validation is retried after source changes.
+- Existing Electron CSP and mock IPC warnings remain outside this task's scope.
 
 Source: User-requested editor validation feedback.
 

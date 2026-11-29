@@ -4,8 +4,8 @@ const { normalizeSectionConfig } = require("./section-config");
 const RAW_COMMANDS = new Set(["echo", "git", "exec"]);
 const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "patch", "pwsh"]);
 
-function syntaxError(message, index, code) {
-    throw { agentParseError: true, message, index, code };
+function syntaxError(message, index, code, endIndex = index) {
+    throw { agentParseError: true, message, index, code, endIndex };
 }
 
 function splitLines(source) {
@@ -147,7 +147,7 @@ function parseArguments(raw, offset) {
         }
 
         if (Object.hasOwn(result, key)) {
-            syntaxError(`Duplicate argument '${key}'.`, offset + keyStart);
+            syntaxError(`Duplicate argument '${key}'.`, offset + keyStart, undefined, offset + keyStart + key.length);
         }
 
         i++;
@@ -180,14 +180,14 @@ function parseArguments(raw, offset) {
             }
 
             if (!closed) {
-                syntaxError(`Unterminated quoted value for '${key}'.`, offset + valueStart);
+                syntaxError(`Unterminated quoted value for '${key}'.`, offset + valueStart, undefined, offset + raw.length);
             }
         } else {
             const valueStart = i;
 
             while (i < raw.length && !/[ \t]/.test(raw[i])) {
                 if (/["'`]/.test(raw[i])) {
-                    syntaxError(`Unexpected quotation mark in argument '${key}'.`, offset + i);
+                    syntaxError(`Unexpected quotation mark in argument '${key}'.`, offset + i, undefined, offset + i + 1);
                 }
 
                 i++;
@@ -249,7 +249,8 @@ function parseHeader(line, transportEscaped, toolNames) {
     }
 
     if (type !== "section" && !toolNames.has(type)) {
-        syntaxError(`Unknown Agent invocation: ${INVOCATION_PREFIX}${name}.`, line.start + invocationStart);
+        syntaxError(`Unknown Agent invocation: ${INVOCATION_PREFIX}${name}.`,
+            line.start + invocationStart, undefined, line.start + cursor);
     }
 
     while (/[ \t]/.test(text[cursor] || "") && cursor < text.length) cursor++;
@@ -281,7 +282,7 @@ function parseHeader(line, transportEscaped, toolNames) {
 
     if (raw.startsWith("`")) {
         if (raw.length < 2 || !raw.endsWith("`")) {
-            syntaxError("Missing closing inline-code backtick.", offset);
+            syntaxError("Missing closing inline-code backtick.", offset, undefined, offset + raw.length);
         }
 
         raw = raw.slice(1, -1);
@@ -294,12 +295,12 @@ function parseHeader(line, transportEscaped, toolNames) {
         try {
             normalizeSectionConfig(args);
         } catch (error) {
-            syntaxError(error.message, offset);
+            syntaxError(error.message, offset, undefined, offset + raw.length);
         }
     }
 
     if (type === "pwsh" && Object.keys(args).length) {
-        syntaxError("pwsh accepts a fenced script, not header arguments.", offset);
+        syntaxError("pwsh accepts a fenced script, not header arguments.", offset, undefined, offset + raw.length);
     }
 
     return { type, args, value: raw };
@@ -332,7 +333,8 @@ function parseFence(lines, index, end, transportEscaped, endOffset) {
         index++;
     }
 
-    syntaxError(`Missing closing code fence of at least ${opening} backticks.`, lines[openingIndex].start);
+    syntaxError(`Missing closing code fence of at least ${opening} backticks.`,
+        lines[openingIndex].start, undefined, lines[openingIndex].end);
 }
 
 function parseBody(source, lines, first, end, transportEscaped, toolNames) {
@@ -378,7 +380,7 @@ function parseBody(source, lines, first, end, transportEscaped, toolNames) {
         }
 
         if (fenceText(text).startsWith("```")) {
-            syntaxError("Malformed code fence.", line.start);
+            syntaxError("Malformed code fence.", line.start, undefined, line.end);
         }
 
         const header = parseHeader(line, transportEscaped, toolNames);
@@ -447,7 +449,7 @@ function parse(source, toolNames) {
 
         if (invalidation !== null) {
             syntaxError(`Agent batch explicitly invalidated by ${INVALID_MARKER}. No tools executed.`,
-                invalidation, "AGENT_INVALIDATED");
+                invalidation, "AGENT_INVALIDATED", invalidation + INVALID_MARKER.length);
         }
 
         const lines = splitLines(source);
@@ -508,7 +510,9 @@ function parse(source, toolNames) {
     } catch (error) {
         if (!error.agentParseError) throw error;
 
-        const prefix = source.slice(0, error.index).split(/\r\n|\r|\n/);
+        const startOffset = Math.max(0, Math.min(source.length, error.index));
+        const endOffset = Math.max(startOffset, Math.min(source.length, error.endIndex ?? startOffset));
+        const prefix = source.slice(0, startOffset).split(/\r\n|\r|\n/);
 
         return {
             ok: false,
@@ -516,6 +520,8 @@ function parse(source, toolNames) {
             ...(error.code ? { code: error.code } : {}),
             line: prefix.length,
             column: Array.from(prefix.at(-1)).length + 1,
+            startOffset,
+            endOffset,
             cleanedInput: source
         };
     }

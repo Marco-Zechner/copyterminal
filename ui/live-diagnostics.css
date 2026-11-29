@@ -1,0 +1,227 @@
+#inputDiagnostics {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 45%;
+    margin-inline-start: 8px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    font-weight: 500;
+    color: #a7afbc;
+}
+
+#inputDiagnostics:empty {
+    display: none;
+}
+
+#inputDiagnostics[data-state="pending"] {
+    color: #9299a6;
+}
+
+#inputDiagnostics[data-state="valid"] {
+    color: #79c99b;
+}
+
+#inputDiagnostics[data-state="error"] {
+    color: #ff7777;
+}
+
+#inputDiagnostics[data-state="warning"] {
+    color: #e5bd69;
+}
+
+#inputDiagnostics[data-state="unavailable"] {
+    color: #a7afbc;
+}
+
+/* Source editor diagnostics occupy a separate rail next to the numbers. */
+.line-editor.diagnostics-enabled .line-editor-gutter {
+    padding-right: 21px;
+}
+
+.line-editor-diagnostic-rail {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 14px;
+    pointer-events: none;
+    will-change: transform;
+}
+
+button.diagnostic-gutter-marker {
+    position: absolute;
+    left: 0;
+    width: 14px;
+    height: 21px;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+button.diagnostic-gutter-marker:hover {
+    background: #ffffff12;
+}
+
+button.diagnostic-gutter-marker::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--diagnostic-color);
+}
+
+button.diagnostic-gutter-marker[data-severity="warning"]::before {
+    border-radius: 1px;
+    transform: rotate(45deg);
+}
+
+button.diagnostic-gutter-marker:focus-visible {
+    outline: 1px solid var(--diagnostic-color);
+    outline-offset: -1px;
+}
+
+.diagnostic-gutter-marker[data-severity="error"],
+.diagnostic-range[data-severity="error"],
+.diagnostic-point[data-severity="error"] {
+    --diagnostic-color: #ff6868;
+}
+
+.diagnostic-gutter-marker[data-severity="warning"],
+.diagnostic-range[data-severity="warning"],
+.diagnostic-point[data-severity="warning"] {
+    --diagnostic-color: #e5bd69;
+}
+
+/* This layer remains independent of tokenization and syntax readiness.
+   The native textarea continues to own all editing and selection. */
+.line-editor-diagnostic-layer {
+    position: absolute;
+    inset: 0 0 0 var(--line-editor-gutter-width, 52px);
+    z-index: 3;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+}
+
+.line-editor-diagnostic-layer[hidden] {
+    display: none;
+}
+
+.line-editor-diagnostic-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    padding: 12px 32px 12px 12px;
+    border: 0;
+    box-sizing: border-box;
+    background: transparent;
+    color: transparent;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 14px;
+    font-weight: 400;
+    font-style: normal;
+    line-height: 21px;
+    font-kerning: none;
+    font-variant-ligatures: none;
+    letter-spacing: normal;
+    word-spacing: normal;
+    tab-size: 4;
+    text-indent: 0;
+    text-transform: none;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    will-change: transform;
+}
+
+.line-editor.diagnostics-enabled > textarea {
+    font-kerning: none;
+    font-variant-ligatures: none;
+    tab-size: 4;
+}
+
+.diagnostic-range {
+    text-decoration-line: underline;
+    text-decoration-style: wavy;
+    text-decoration-color: var(--diagnostic-color);
+    text-decoration-thickness: 1.5px;
+    text-decoration-skip-ink: none;
+    text-underline-offset: 3px;
+}
+
+/* Missing characters and EOF diagnostics do not insert visible text
+   into the mirror or displace following source characters. */
+.diagnostic-point {
+    display: inline-block;
+    position: relative;
+    width: 0;
+    height: 1em;
+    vertical-align: baseline;
+}
+
+.diagnostic-point::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -3px;
+    height: 7px;
+    border-left: 2px solid var(--diagnostic-color);
+}
+
+.agent-module[data-diagnostic-severity="error"],
+.agent-grid-block[data-diagnostic-severity="error"] {
+    --module-diagnostic-color: #ff6868;
+}
+
+.agent-module[data-diagnostic-severity="warning"],
+.agent-grid-block[data-diagnostic-severity="warning"] {
+    --module-diagnostic-color: #e5bd69;
+}
+
+.agent-module[data-diagnostic-severity] > .agent-module-header {
+    box-shadow: inset 3px 0 0 var(--module-diagnostic-color);
+}
+
+.agent-module[data-diagnostic-severity] > .agent-module-header::after {
+    content: "!";
+    margin-inline-start: 6px;
+    color: var(--module-diagnostic-color);
+    font-weight: 700;
+}
+
+.agent-grid-block[data-diagnostic-severity] {
+    box-shadow: inset 0 -3px 0 var(--module-diagnostic-color);
+}
+
+.agent-grid-block[data-diagnostic-severity] .agent-grid-position {
+    color: var(--module-diagnostic-color);
+}
+
+.agent-grid-editor-body .agent-module[data-diagnostic-severity]::before {
+    content: attr(data-diagnostic-message);
+    display: block;
+    margin: 4px 8px;
+    padding: 6px 8px;
+    max-height: 100px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-inline-start: 3px solid var(--module-diagnostic-color);
+    background: #ffffff08;
+    color: var(--module-diagnostic-color);
+    font-size: 12px;
+    line-height: 1.4;
+}

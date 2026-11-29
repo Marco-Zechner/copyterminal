@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     copy: text => ipcRenderer.invoke("copy-text", text),
     readClipboard: () => ipcRenderer.invoke("read-text"),
     parseAgentInput: input => ipcRenderer.invoke("agent:parse", input),
+    diagnoseAgent: source => ipcRenderer.invoke("diagnostics:agent", source),
+    diagnoseShell: source => ipcRenderer.invoke("diagnostics:shell", source),
     loadGlobalIgnore: () => ipcRenderer.invoke("global-ignore:load"),
     saveGlobalIgnore: (text, revision) => ipcRenderer.invoke("global-ignore:save", { text, revision }),
 

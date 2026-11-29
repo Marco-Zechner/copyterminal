@@ -62,6 +62,45 @@ ipcMain.handle("read-text", () => {
     return clipboard.shift();
 });
 
+const { diagnoseAgent } = require("../../agent/diagnostics");
+
+const diagnosticRequests = [];
+
+ipcMain.handle("diagnostics:agent", (_event, source) => {
+    diagnosticRequests.push({ mode: "agent", source });
+
+    return diagnoseAgent(source);
+});
+
+ipcMain.handle("diagnostics:shell", (_event, source) => {
+    diagnosticRequests.push({ mode: "shell", source });
+
+    if (source.includes("DIAGNOSTIC_TEST_UNAVAILABLE")) {
+        return { ok: false, error: "Simulated validator unavailable." };
+    }
+    // Shell process behavior is covered by the actual PowerShell tests.
+    // Keep repeated workspace edits fast and deterministic here.
+    const marker = "DIAGNOSTIC_TEST_INVALID";
+    const start = source.indexOf(marker);
+
+    const result = {
+        ok: true,
+        diagnostics: start < 0 ? [] : [{
+            severity: "error",
+            code: "TEST_SHELL_SYNTAX",
+            message: "Simulated Shell syntax error.",
+            start, end: start + marker.length
+        }],
+        omitted: 0
+    };
+
+    if (source.includes("DIAGNOSTIC_TEST_INVALID_SLOW")) {
+        return new Promise(resolve => setTimeout(() => resolve(result), 1600));
+    }
+
+    return result;
+});
+
 ipcMain.handle("agent:parse", (_event, source) => {
     parsedSources.push(source);
 
@@ -2970,6 +3009,454 @@ async function verifyWorkspace(data) {
         }
     });
 
+    await check("Live diagnostics decorate exact source ranges without executing input", async () => {
+        $("shellMode").click();
+
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("inputText"),
+            suffix: value("inputSuffix")
+        };
+
+        const previousOutput = $("outputText").value;
+        const previousHistory = [...document.querySelectorAll("[data-history-load]")]
+            .map(button => button.dataset.historyLoad).join(",");
+
+        const indicator = $("inputDiagnostics");
+
+        async function expectState(state) {
+            await until(() => indicator.dataset.state === state,
+                `Expected diagnostic state '${state}', received '${indicator.dataset.state}'`);
+        }
+
+        function editorContainer(id) {
+            return LineEditor.getContainer($(id));
+        }
+
+        try {
+            setEditor("inputPrefix", "");
+            setEditor("inputSuffix", "");
+
+            const invalid = "# Unicode example 😀\r\n\tDIAGNOSTIC_TEST_INVALID\r\n"
+                + "# " + "Long horizontal scrolling fixture ".repeat(30) + "\r\n"
+                + Array.from({ length: 30 }, (_, index) => `# Line ${index}`).join("\r\n");
+
+            setEditor("inputText", invalid);
+
+            await expectState("error");
+
+            const wrapper = editorContainer("inputText");
+            const marker = wrapper.querySelector(".diagnostic-gutter-marker");
+            const underline = wrapper.querySelector(".diagnostic-range");
+            const mirror = wrapper.querySelector(".line-editor-diagnostic-content");
+
+            assert(marker, "Shell diagnostic gutter marker missing");
+            assert(underline, "Shell diagnostic underline missing");
+
+            equal(marker.dataset.row, "1", "Incorrect diagnostic gutter row");
+            equal(marker.dataset.severity, "error", "Incorrect marker severity");
+            equal(underline.textContent, "DIAGNOSTIC_TEST_INVALID", "Incorrect underline range");
+            equal(mirror.textContent, $("inputText").value, "Decoration changed mirrored text");
+            equal(value("inputText"), invalid, "Decoration changed physical source");
+
+            assert(marker.title.includes("Simulated Shell syntax error"),
+                "Diagnostic details unavailable");
+
+            await until(() => ready("inputText"),
+                "Syntax highlighting was unavailable for geometry comparison");
+
+            const syntaxMirror = wrapper.querySelector(".line-editor-highlight-content");
+            const diagnosticStart = $("inputText").value.indexOf("DIAGNOSTIC_TEST_INVALID");
+            const diagnosticEnd = diagnosticStart + "DIAGNOSTIC_TEST_INVALID".length;
+
+            function textRange(element, start, end) {
+                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                const range = document.createRange();
+
+                let position = 0;
+                let foundStart = false;
+                let node;
+
+                while ((node = walker.nextNode())) {
+                    const next = position + node.length;
+
+                    if (!foundStart && start >= position && start < next) {
+                        range.setStart(node, start - position);
+                        foundStart = true;
+                    }
+
+                    if (foundStart && end > position && end <= next) {
+                        range.setEnd(node, end - position);
+                        return range;
+                    }
+
+                    position = next;
+                }
+
+                throw new Error("Unable to locate mirror text range.");
+            }
+
+            function assertDecorationAlignment() {
+                const syntaxRange = textRange(syntaxMirror, diagnosticStart, diagnosticEnd);
+                const decorationRange = document.createRange();
+
+                decorationRange.selectNodeContents(underline);
+
+                const expected = syntaxRange.getBoundingClientRect();
+                const actual = decorationRange.getBoundingClientRect();
+
+                assert(expected.width > 0 && actual.width > 0,
+                    "Diagnostic geometry was not measurable");
+
+                for (const coordinate of ["left", "right", "top", "bottom"]) {
+                    assert(Math.abs(actual[coordinate] - expected[coordinate]) < 1.5,
+                        `Diagnostic ${coordinate} differs from syntax text: ${actual[coordinate]} vs ${expected[coordinate]}`);
+                }
+            }
+
+            assertDecorationAlignment();
+
+            marker.click();
+
+            equal($("inputText").selectionStart,
+                $("inputText").value.indexOf("DIAGNOSTIC_TEST_INVALID"),
+                "Gutter selection start was incorrect");
+
+            equal($("inputText").selectionEnd,
+                $("inputText").value.indexOf("DIAGNOSTIC_TEST_INVALID") + "DIAGNOSTIC_TEST_INVALID".length,
+                "Gutter selection end was incorrect");
+
+            $("inputText").scrollTop = 42;
+            $("inputText").scrollLeft = 28;
+            $("inputText").dispatchEvent(new Event("scroll"));
+
+            const scrollTop = $("inputText").scrollTop;
+            const scrollLeft = $("inputText").scrollLeft;
+            const rail = wrapper.querySelector(".line-editor-diagnostic-rail");
+
+            assert(scrollTop > 0, "Test fixture did not produce vertical scrolling");
+            assert(scrollLeft > 0, "Test fixture did not produce horizontal scrolling");
+
+            function assertCoordinate(actual, expected, message) {
+                assert(Number.isFinite(actual) && Math.abs(actual - expected) < 0.01,
+                    `${message}: expected ${expected}px, received ${actual}px`);
+            }
+
+            const railTransform = new DOMMatrixReadOnly(getComputedStyle(rail).transform);
+            const mirrorTransform = new DOMMatrixReadOnly(getComputedStyle(mirror).transform);
+
+            assertCoordinate(railTransform.m41, 0,
+                "Diagnostic rail moved horizontally");
+
+            assertCoordinate(railTransform.m42, -scrollTop,
+                "Diagnostic rail did not follow vertical scrolling");
+
+            assertCoordinate(mirrorTransform.m41, -scrollLeft,
+                "Diagnostic underline did not follow horizontal scrolling");
+
+            assertCoordinate(mirrorTransform.m42, -scrollTop,
+                "Diagnostic underline did not follow vertical scrolling");
+
+            assertDecorationAlignment();
+
+            setEditor("inputText", invalid.replace("DIAGNOSTIC_TEST_INVALID", "# Corrected"));
+
+            assert(!wrapper.querySelector(".diagnostic-gutter-marker"),
+                "Old marker remained after a source edit");
+
+            await expectState("valid");
+
+            assert(!wrapper.querySelector(".diagnostic-range"),
+                "Corrected source retained an underline");
+
+            $("agentMode").click();
+
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", '~~:read path="unfinished');
+            setEditor("inputSuffix", "@agent-end");
+
+            await expectState("error");
+
+            const agentWrapper = editorContainer("agentRawInput");
+            const agentUnderline = agentWrapper.querySelector(".diagnostic-range");
+
+            assert(agentUnderline, "Agent syntax underline missing");
+            equal(agentUnderline.textContent, '"unfinished', "Agent parser range was not preserved");
+
+            setEditor("agentRawInput", "~~:read path=");
+
+            await expectState("error");
+
+            assert(agentWrapper.querySelector(".diagnostic-point"),
+                "Zero-length missing argument diagnostic was not visible");
+
+            setEditor("agentRawInput", "~~:echo example");
+            setEditor("inputSuffix", "");
+
+            await expectState("error");
+
+            assert(agentWrapper.querySelector(".diagnostic-point"),
+                "End-of-document error did not produce an insertion marker");
+
+            setEditor("inputSuffix", "@agent-end\n@agent-end");
+
+            await expectState("error");
+
+            assert(editorContainer("inputSuffix").querySelector(".diagnostic-gutter-marker"),
+                "Diagnostic in the suffix editor was not projected correctly");
+
+            setEditor("inputSuffix", "@agent-end");
+            setEditor("agentRawInput", "Unknown content.\n~~:echo example");
+
+            await expectState("warning");
+
+            const warning = agentWrapper.querySelector(".diagnostic-gutter-marker");
+
+            equal(warning?.dataset.severity, "warning", "Unknown content was not a warning");
+            assert(!$("runButton").disabled, "Unknown content unexpectedly blocked Run");
+
+            equal($("outputText").value, previousOutput, "Live validation changed previous output");
+
+            equal([...document.querySelectorAll("[data-history-load]")]
+                .map(button => button.dataset.historyLoad).join(","),
+                previousHistory, "Live validation created an execution history entry");
+        } finally {
+            $("shellMode").click();
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("inputText", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
+    await check("Tools and Grid diagnostics follow unsynchronized rendered edits", async () => {
+        $("agentMode").click();
+
+        const area = $("agentInputArea");
+        const indicator = $("inputDiagnostics");
+        const rawSource = "~~:echo first\nUnknown content.\n~~:exec Write-Output last";
+
+        async function enter(view) {
+            $(`${view}InputMode`).click();
+
+            await until(() => $(`${view}InputMode`).getAttribute("aria-pressed") === "true",
+                `Could not enter ${view} mode`);
+        }
+
+        async function expectState(state) {
+            await until(() => indicator.dataset.state === state,
+                `Expected rendered diagnostic state '${state}'`);
+        }
+
+        function form(type) {
+            return area.querySelector(`.agent-module[data-module-type="${type}"]`);
+        }
+
+        function block(type) {
+            return area.querySelector(`.agent-grid-block[data-module-type="${type}"]`);
+        }
+
+        function edit(editor, source) {
+            LineEditor.setValue(editor, source);
+            editor.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", rawSource);
+            setEditor("inputSuffix", "@agent-end");
+
+            await expectState("warning");
+
+            await enter("tools");
+
+            await until(() => form("unknown")?.dataset.diagnosticSeverity === "warning",
+                "Tools view did not identify unknown content");
+
+            const echoForm = form("echo");
+
+            echoForm.querySelector(".agent-module-header").click();
+
+            const echoEditor = echoForm.querySelector("textarea");
+
+            edit(echoEditor, "A substantially longer first message");
+
+            await expectState("warning");
+
+            equal(form("unknown").dataset.diagnosticSeverity, "warning",
+                "An earlier edit displaced the unknown-content diagnostic");
+
+            equal(value("agentRawInput"), rawSource,
+                "Live validation unexpectedly synchronized unsaved Tools edits");
+
+            await enter("grid");
+
+            await until(() => block("unknown")?.dataset.diagnosticSeverity === "warning",
+                "Grid did not highlight the matching unknown module");
+
+            assert(block("unknown").title.includes("Unknown content"),
+                "Grid diagnostic details were missing");
+
+            block("exec").click();
+
+            const execForm = form("exec");
+            const execEditor = execForm.querySelector("textarea");
+
+            assert(execEditor, "Exec editor unavailable");
+
+            edit(execEditor, "");
+
+            await expectState("error");
+
+            equal(block("exec").dataset.diagnosticSeverity, "error",
+                "Grid did not highlight the invalid invocation");
+
+            equal(execForm.dataset.diagnosticSeverity, "error",
+                "Selected Grid editor did not display its error");
+
+            assert(execForm.dataset.diagnosticMessage.includes("Exec requires"),
+                "Selected Grid diagnostic message was incorrect");
+
+            assert(!block("unknown").dataset.diagnosticSeverity,
+                "Previous warning remained after a fatal parse error");
+
+            block("echo").click();
+            block("exec").click();
+
+            equal(form("exec"), execForm, "Selecting another block recreated the invalid form");
+            equal(LineEditor.getValue(execEditor), "", "Selecting another block discarded invalid input");
+
+            edit(execEditor, "Write-Output corrected");
+
+            await expectState("warning");
+
+            assert(!block("exec").dataset.diagnosticSeverity,
+                "Corrected Grid module retained its error");
+
+            equal(block("unknown").dataset.diagnosticSeverity, "warning",
+                "Unknown-content warning was not restored");
+
+            await enter("tools");
+
+            equal(form("echo"), echoForm, "Live diagnostics recreated the Tools editor");
+            equal(form("unknown").dataset.diagnosticSeverity, "warning",
+                "Tools diagnostic disappeared after switching from Grid");
+
+            await enter("raw");
+
+            equal(value("agentRawInput"),
+                "~~:echo A substantially longer first message\nUnknown content.\n~~:exec Write-Output corrected",
+                "Live diagnostics modified serialized rendered input");
+
+            await until(() => LineEditor.getContainer($("agentRawInput"))
+                .querySelector('.diagnostic-gutter-marker[data-severity="warning"]'),
+                "Raw diagnostic was not restored after leaving rendered input");
+        } finally {
+            if ($("rawInputMode").getAttribute("aria-pressed") !== "true") {
+                await enter("raw");
+            }
+
+            $("shellMode").click();
+        }
+    });
+
+    await check("Delayed diagnostics cannot overwrite a newer execution mode", async () => {
+        $("shellMode").click();
+
+        const indicator = $("inputDiagnostics");
+
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("inputText"),
+            suffix: value("inputSuffix")
+        };
+
+        const previousOutput = $("outputText").value;
+        const previousStatus = $("status").textContent;
+
+        const previousHistory = [...document.querySelectorAll("[data-history-load]")]
+            .map(button => button.dataset.historyLoad).join(",");
+
+        const observedStates = [];
+
+        const observer = new MutationObserver(records => {
+            observedStates.push(...records.map(record => record.oldValue));
+            observedStates.push(indicator.dataset.state);
+        });
+
+        try {
+            setEditor("inputPrefix", "");
+            setEditor("inputSuffix", "");
+            setEditor("inputText", "DIAGNOSTIC_TEST_UNAVAILABLE");
+
+            await until(() => indicator.dataset.state === "unavailable",
+                "Unavailable validator response was not displayed");
+
+            assert(indicator.title.includes("Simulated validator unavailable"),
+                "Unavailable validation did not provide its reason");
+
+            assert(!LineEditor.getContainer($("inputText"))
+                .querySelector(".diagnostic-gutter-marker"),
+                "Unavailable validation produced a false syntax error");
+
+            setEditor("inputText", "DIAGNOSTIC_TEST_INVALID_SLOW");
+
+            await until(() => indicator.dataset.state === "pending",
+                "Delayed validation did not enter pending state");
+
+            // The main-process test handler delays this result by 1600 ms.
+            // Allow the 400 ms debounce to dispatch the request first.
+            await sleep(800);
+
+            assert(indicator.dataset.state === "pending",
+                "Delayed diagnostic fixture completed unexpectedly early");
+
+            observer.observe(indicator, {
+                attributes: true,
+                attributeFilter: ["data-state"],
+                attributeOldValue: true
+            });
+
+            $("agentMode").click();
+
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", "~~:echo latest diagnostic snapshot");
+            setEditor("inputSuffix", "@agent-end");
+
+            await until(() => indicator.dataset.state === "valid",
+                "Latest Agent source did not receive its validation result");
+
+            assert(!observedStates.includes("error"),
+                "An outdated Shell diagnostic was published after the mode switch");
+
+            assert(!LineEditor.getContainer($("agentRawInput"))
+                .querySelector(".diagnostic-gutter-marker"),
+                "Old Shell diagnostic appeared in the Agent editor");
+
+            assert(!LineEditor.getContainer($("inputText"))
+                .querySelector(".diagnostic-gutter-marker"),
+                "Old Shell diagnostic remained in the hidden editor");
+
+            equal($("outputText").value, previousOutput,
+                "Live validation changed previous execution output");
+
+            equal($("status").textContent, previousStatus,
+                "Live validation changed execution status");
+
+            equal([...document.querySelectorAll("[data-history-load]")]
+                .map(button => button.dataset.historyLoad).join(","),
+                previousHistory, "Live validation created a history entry");
+        } finally {
+            observer.disconnect();
+
+            $("shellMode").click();
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("inputText", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
     return results;
 }
 
@@ -3027,6 +3514,20 @@ app.whenReady().then(async () => {
             assert.equal(runs[index].input, gridSource, `Input view ${index - 2} changed execution source`);
             assert.equal(parsedSourceAtRun[index], gridSource, "Execution did not validate the exact source");
         }
+
+        const delayedDiagnosticIndex = diagnosticRequests.findIndex(request =>
+            request.mode === "shell" && request.source === "DIAGNOSTIC_TEST_INVALID_SLOW");
+
+        assert.ok(delayedDiagnosticIndex >= 0,
+            "The stale-response test never dispatched its delayed Shell validation");
+
+        assert.ok(diagnosticRequests.slice(delayedDiagnosticIndex + 1).some(request =>
+            request.mode === "agent" && request.source === [
+                "@agent-start",
+                "~~:echo latest diagnostic snapshot",
+                "@agent-end"
+            ].join("\n")),
+            "The newest Agent source was not validated after the delayed Shell request");
 
         const duplicateShellSource = "Write-Output 'duplicate-shell-verification'";
 

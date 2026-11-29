@@ -184,7 +184,59 @@
         return parts;
     }
 
-    const api = { applyChanges };
+    function projectModuleRanges(originalParts, modules, changes, effectiveSource) {
+        const { source } = projectSources(originalParts);
+        const replacements = new Map(changes.map(change => [change.original, change.updated]));
+
+        const ranges = [];
+        const chunks = [];
+        let originalCursor = 0;
+        let effectiveCursor = 0;
+
+        for (let index = 0; index < modules.length; index++) {
+            const original = modules[index];
+
+            if (!original || !Number.isSafeInteger(original.sourceStart)
+                || !Number.isSafeInteger(original.sourceEnd)
+                || original.sourceStart < originalCursor
+                || original.sourceEnd < original.sourceStart
+                || original.sourceEnd > source.length) {
+                return null;
+            }
+
+            // Preserve gaps between parsed modules exactly, including
+            // physical line endings and virtual region separators.
+            const gap = source.slice(originalCursor, original.sourceStart);
+
+            chunks.push(gap);
+            effectiveCursor += gap.length;
+
+            const value = replacements.has(original)
+                ? serializeToolModule(replacements.get(original), original, source)
+                : source.slice(original.sourceStart, original.sourceEnd);
+
+            ranges.push({
+                index,
+                type: original.type,
+                start: effectiveCursor,
+                end: effectiveCursor + value.length
+            });
+
+            chunks.push(value);
+            effectiveCursor += value.length;
+            originalCursor = original.sourceEnd;
+        }
+
+        chunks.push(source.slice(originalCursor));
+
+        // Never attach diagnostic information to a guessed source map.
+        // The reconstructed document must match the validated source.
+        if (chunks.join("") !== effectiveSource) return null;
+
+        return ranges;
+    }
+
+    const api = { applyChanges, projectModuleRanges };
 
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     else window.AgentSource = api;

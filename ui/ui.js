@@ -266,7 +266,8 @@
         window.LineEditor.attach(textarea, {
             preserveSource: sourceEditors.has(textarea) ||
                 textarea === beforeOutput || textarea === afterOutput,
-            managedHighlight: sourceEditors.has(textarea)
+            managedHighlight: sourceEditors.has(textarea),
+            diagnostics: sourceEditors.has(textarea)
         });
     });
 
@@ -297,6 +298,150 @@
         getMode: () => state.mode,
         getParts: getInputSource,
         getEditors: getInputEditors
+    });
+
+    function getDiagnosticSnapshot() {
+        const mode = state.mode;
+
+        try {
+            const parts = mode === "agent" ? getEffectiveAgentParts() : getInputSource(mode);
+
+            return { mode, source: combineParts(parts) };
+        } catch (error) {
+            return {
+                mode,
+                source: null,
+                error: `Unable to validate edited input: ${error.message}`
+            };
+        }
+    }
+
+    function renderModuleDiagnosticDecorations(validation) {
+        let projected = new Map();
+
+        if (validation?.phase === "complete"
+            && validation.snapshot.mode === "agent"
+            && state.mode === "agent"
+            && state.inputView !== "raw"
+            && validation.result.diagnostics.length) {
+            try {
+                const originalParts = getInputSource("agent");
+                const changes = window.AgentUI.getChanges();
+                const effectiveParts = changes.length
+                    ? window.AgentSource.applyChanges(originalParts, changes)
+                    : originalParts;
+
+                const effectiveSource = combineParts(effectiveParts);
+
+                if (effectiveSource === validation.snapshot.source) {
+                    const ranges = window.AgentSource.projectModuleRanges(
+                        originalParts,
+                        window.AgentUI.getOriginalModules(),
+                        changes,
+                        effectiveSource
+                    );
+
+                    projected = window.DiagnosticProjection.projectModuleDiagnostics(
+                        ranges, validation.result.diagnostics
+                    );
+                }
+            } catch {
+                // Keep the summary available even when a rendered
+                // source range cannot be mapped safely.
+                projected = new Map();
+            }
+        }
+
+        window.AgentUI.setModuleDiagnostics(projected);
+    }
+
+    function renderDiagnosticDecorations(validation) {
+        renderModuleDiagnosticDecorations(validation);
+
+        let projected = null;
+        let activeEditors = null;
+
+        if (validation?.phase === "complete"
+            && validation.snapshot.mode === state.mode
+            && state.inputView === "raw") {
+            try {
+                const document = window.HighlightProjection.projectSources(getInputSource(state.mode));
+
+                if (document.source === validation.snapshot.source) {
+                    projected = window.DiagnosticProjection.projectDiagnostics(
+                        document, validation.result.diagnostics
+                    );
+
+                    activeEditors = getInputEditors(state.mode);
+                }
+            } catch {
+                // A failed decoration must not interrupt editing or execution.
+                projected = null;
+                activeEditors = null;
+            }
+        }
+
+        for (const editor of sourceEditors) {
+            const key = activeEditors && Object.keys(activeEditors)
+                .find(key => activeEditors[key] === editor);
+
+            const region = key ? projected[key] : null;
+
+            window.LineEditor.setDiagnostics(
+                editor, region?.text ?? null, region?.diagnostics ?? []
+            );
+        }
+    }
+
+    function renderDiagnosticSummary(validation) {
+        const indicator = $("inputDiagnostics");
+
+        let kind = validation.phase;
+        let message = "";
+        let details = "";
+
+        if (validation.phase === "pending") {
+            message = "Checking syntax...";
+        } else if (validation.phase === "unavailable") {
+            message = "Validation unavailable";
+            details = validation.result?.error ?? "";
+        } else if (validation.phase === "complete") {
+            const { diagnostics, omitted } = validation.result;
+
+            const errors = diagnostics.filter(item => item.severity === "error").length;
+            const warnings = diagnostics.length - errors;
+
+            const counts = [];
+
+            if (errors) counts.push(`${errors} ${errors === 1 ? "error" : "errors"}`);
+            if (warnings) counts.push(`${warnings} ${warnings === 1 ? "warning" : "warnings"}`);
+            if (omitted) counts.push(`${omitted} more`);
+
+            kind = errors ? "error" : warnings ? "warning" : omitted ? "warning" : "valid";
+            message = counts.length ? counts.join(" · ") : "Syntax OK";
+
+            details = diagnostics.slice(0, 5).map(item =>
+                `${item.severity === "error" ? "Error" : "Warning"}: ${item.message.slice(0, 400)}`
+            ).join("\n");
+
+            const remaining = diagnostics.length - Math.min(5, diagnostics.length) + omitted;
+
+            if (remaining) details += `\n${remaining} additional diagnostics.`;
+        }
+
+        indicator.dataset.state = kind;
+        indicator.textContent = message;
+        indicator.title = details;
+
+        renderDiagnosticDecorations(validation);
+    }
+
+    const liveDiagnostics = window.LiveDiagnostics.create({
+        getSnapshot: getDiagnosticSnapshot,
+        validate: (mode, source) => mode === "agent"
+            ? window.copyTerminal.diagnoseAgent(source)
+            : window.copyTerminal.diagnoseShell(source),
+        render: renderDiagnosticSummary
     });
 
     for (const editor of sourceEditors) {
@@ -347,6 +492,11 @@
             : "";
 
         refreshRunControls();
+        liveDiagnostics.refresh();
+
+        // Identical combined source can have a different arrangement
+        // across regions or become visible after switching input views.
+        renderDiagnosticDecorations(liveDiagnostics.getState());
     }
 
     function refreshInputState() {
@@ -378,7 +528,11 @@
     rootFolder.addEventListener("change", () => gitStatusController?.rootChanged());
     rootFolder.addEventListener("copyterminal-root-changed", () => gitStatusController?.rootChanged());
 
-    window.addEventListener("beforeunload", () => gitStatusController?.dispose());
+    window.addEventListener("beforeunload", () => {
+        gitStatusController?.dispose();
+        liveDiagnostics.dispose();
+        documentHighlight.dispose();
+    });
 
     if (rootFolder.value.trim()) {
         void gitStatusController?.refresh();
