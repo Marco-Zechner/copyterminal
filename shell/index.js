@@ -65,7 +65,11 @@ function run({ input, cwd, onOutput, onExit }) {
     const streams = attachPowerShellStreams(childProcess, onOutput, testResultCapture.push);
 
     childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent", kind: "error" }));
-    childProcess.on("close", (code, signal) => {
+    childProcess.on("close", async (code, signal) => {
+        // The parent can close before taskkill reports whether
+        // termination of its descendants was successful.
+        await activeLifecycle.waitForTermination();
+
         let diagnosticError = null;
 
         try {

@@ -1,9 +1,12 @@
 const { execFile } = require("node:child_process");
 
-function trackChildProcess(child, onWarning = () => {}, { drainTimeoutMs = 2000 } = {}) {
+function trackChildProcess(child, onWarning = () => {}, {
+    drainTimeoutMs = 2000, execute = execFile, platform = process.platform
+} = {}) {
     let closed = false;
     let stopping = false;
     let drainTimer = null;
+    let termination = null;
 
     function hasExited() {
         return closed || child.exitCode !== null || child.signalCode !== null;
@@ -28,10 +31,19 @@ function trackChildProcess(child, onWarning = () => {}, { drainTimeoutMs = 2000 
     });
 
     function fallback(reason) {
+        if (reason) {
+            onWarning(
+                `Process-tree termination failed: ${reason}. ` +
+                "Some descendant processes may still be running."
+            );
+        }
+
+        // Never attempt another PID-based tree termination after
+        // the tracked parent has exited.
         if (hasExited()) return;
 
         if (reason) {
-            onWarning(`Process-tree termination failed: ${reason}. Trying direct process termination.`);
+            onWarning("Trying direct termination of the tracked parent process.");
         }
 
         try {
@@ -39,7 +51,7 @@ function trackChildProcess(child, onWarning = () => {}, { drainTimeoutMs = 2000 
                 onWarning("Direct process termination failed. Execution remains locked until the process exits.");
             }
         } catch (error) {
-            onWarning(`Direct process termination failed: ${error.message}`);
+            onWarning(`Direct process termination failed: ${error.message}. Execution remains locked until the process exits.`);
         }
     }
 
@@ -48,25 +60,49 @@ function trackChildProcess(child, onWarning = () => {}, { drainTimeoutMs = 2000 
 
         stopping = true;
 
-        if (hasExited()) return;
+        if (hasExited()) {
+            onWarning("The parent process has already exited. Remaining descendants cannot be safely targeted through it.");
+            return;
+        }
 
-        if (process.platform !== "win32" || !child.pid) {
+        if (platform !== "win32" || !child.pid) {
             fallback();
             return;
         }
 
-        try {
-            execFile("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
-                windowsHide: true, timeout: 3000, maxBuffer: 64 * 1024
-            }, error => {
+        let resolveTermination;
+
+        termination = new Promise(resolve => {
+            resolveTermination = resolve;
+        });
+
+        let completed = false;
+
+        function complete(error) {
+            if (completed) return;
+            completed = true;
+
+            try {
                 if (error) fallback(error.message);
-            });
+            } finally {
+                resolveTermination();
+            }
+        }
+
+        try {
+            execute("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
+                windowsHide: true, timeout: 3000, maxBuffer: 64 * 1024
+            }, complete);
         } catch (error) {
-            fallback(error.message);
+            complete(error);
         }
     }
 
-    return { stop };
+    function waitForTermination() {
+        return termination ?? Promise.resolve();
+    }
+
+    return { stop, waitForTermination };
 }
 
 module.exports = { trackChildProcess };

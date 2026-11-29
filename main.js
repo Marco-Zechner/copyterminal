@@ -1,19 +1,25 @@
 const { app, BrowserWindow, dialog, ipcMain, clipboard } = require("electron");
 const path = require("node:path");
-const fs = require("node:fs");
+const {
+    createInstanceProfile, sweepAbandonedProfiles, launchProfileCleanup
+} = require("./instance-profile");
 
 // Persistent preferences are shared; Chromium runtime state is not.
 const sharedUserDataDirectory = app.getPath("userData");
-const instanceProfileDirectory = fs.mkdtempSync(path.join(app.getPath("temp"), "copyterminal-instance-"));
+const instanceProfile = createInstanceProfile(app.getPath("temp"));
 
-app.setPath("userData", instanceProfileDirectory);
-app.setPath("sessionData", instanceProfileDirectory);
+app.setPath("userData", instanceProfile.directory);
+app.setPath("sessionData", instanceProfile.directory);
 
 app.once("quit", () => {
     try {
-        fs.rmSync(instanceProfileDirectory, { recursive: true, force: true });
+        // Remove Chromium files only after the owning main process exits.
+        // If the helper fails, a subsequent startup can recover the profile.
+        launchProfileCleanup(instanceProfile, {
+            onError: error => console.warn(`Unable to launch instance profile cleanup: ${error.message}`)
+        });
     } catch (error) {
-        console.warn(`Unable to remove instance profile: ${error.message}`);
+        console.warn(`Unable to launch instance profile cleanup: ${error.message}`);
     }
 });
 
@@ -45,16 +51,43 @@ const modules = {
 let activeMode = null;
 let activeSender = null;
 let activeRunTracker = null;
+let finishingRun = false;
+
+const { createApplicationShutdown } = require("./application-shutdown");
+
+const shutdown = createApplicationShutdown({
+    isActive: () => activeMode !== null,
+    stop: () => finishingRun ? { ok: true } : modules[activeMode].stop(),
+    quit: () => app.quit(),
+    onWarning(message) {
+        console.warn(`[Shutdown warning] ${message}`);
+
+        const options = {
+            type: "warning",
+            title: "CopyTerminal is still stopping",
+            message,
+            buttons: ["OK"]
+        };
+
+        const win = BrowserWindow.getAllWindows()[0];
+
+        const shown = win && !win.isDestroyed()
+            ? dialog.showMessageBox(win, options)
+            : dialog.showMessageBox(options);
+
+        void shown.catch(error => {
+            console.warn(`Unable to display shutdown warning: ${error.message}`);
+        });
+    }
+});
 
 function finish(mode, result) {
-    if (activeMode !== mode) return;
+    if (activeMode !== mode || finishingRun) return;
 
     const sender = activeSender;
     const runTracker = activeRunTracker;
 
-    activeMode = null;
-    activeSender = null;
-    activeRunTracker = null;
+    finishingRun = true;
 
     void (async () => {
         let gitTracking = null;
@@ -65,8 +98,19 @@ function finish(mode, result) {
             gitTracking = { summary: `Git tracking unavailable: ${error.message ?? String(error)}` };
         }
 
-        if (sender && !sender.isDestroyed()) {
-            sender.send("terminal:exit", { ...result, gitTracking });
+        try {
+            if (sender && !sender.isDestroyed()) {
+                sender.send("terminal:exit", { ...result, gitTracking });
+            }
+        } catch (error) {
+            console.warn(`Unable to deliver execution result: ${error.message}`);
+        } finally {
+            activeMode = null;
+            activeSender = null;
+            activeRunTracker = null;
+            finishingRun = false;
+
+            shutdown.settled();
         }
     })();
 }
@@ -83,6 +127,15 @@ function createWindow() {
             preload: path.join(__dirname, "ui", "preload.js"),
             contextIsolation: true,
             nodeIntegration: false
+        }
+    });
+
+    win.on("close", event => {
+        // Keep the window available while cancelling an active run.
+        // If cancellation cannot complete, the user must retain a
+        // visible application rather than an inaccessible background run.
+        if (activeMode || shutdown.isClosing()) {
+            shutdown.request(event);
         }
     });
 
@@ -145,7 +198,6 @@ const shellDiagnostics = createShellDiagnosticService();
 
 ipcMain.handle("diagnostics:shell", (_event, source) => shellDiagnostics.diagnose(source));
 
-app.on("before-quit", () => shellDiagnostics.dispose());
 
 ipcMain.handle("diagnostics:agent", (_event, source) => {
     try {
@@ -188,6 +240,10 @@ ipcMain.handle("global-ignore:save", (_event, request) => {
 });
 
 ipcMain.handle("terminal:start", (event, request) => {
+    if (shutdown.isClosing()) {
+        return { ok: false, error: "CopyTerminal is closing." };
+    }
+
     if (activeMode) return { ok: false, error: "A process is already running." };
 
     const mode = request?.mode;
@@ -264,18 +320,37 @@ ipcMain.handle("terminal:start", (event, request) => {
     }
 });
 
-ipcMain.handle("terminal:stop", () => {
+ipcMain.handle("terminal:stop", event => {
     if (!activeMode) return { ok: false, error: "No process is running." };
+
+    if (event.sender !== activeSender) {
+        return { ok: false, error: "This window does not own the active execution." };
+    }
+
+    if (finishingRun) return { ok: true };
 
     return modules[activeMode].stop();
 });
 
-app.on("before-quit", () => {
-    if (activeMode) modules[activeMode].stop();
+app.on("before-quit", event => {
+    if (shutdown.request(event)) {
+        shellDiagnostics.dispose();
+    }
 });
 
 app.whenReady().then(() => {
     rootConfig = createRootConfig(path.join(sharedUserDataDirectory, "root-settings.json"));
+
+    // Profile recovery is independent of window creation and startup.
+    void sweepAbandonedProfiles(instanceProfile.root).then(results => {
+        for (const result of results) {
+            if (result.status === "deferred") {
+                console.warn(`Deferred instance profile cleanup (${result.name}): ${result.error}`);
+            }
+        }
+    }).catch(error => {
+        console.warn(`Unable to inspect abandoned instance profiles: ${error.message}`);
+    });
 
     createWindow();
 

@@ -56,7 +56,9 @@ function createProcessTool(name) {
             cancelled: false,
             processError: null,
             lifecycle: trackChildProcess(current, message => {
-                onOutput(`[Process warning] ${message}\r\n`, { kind: "structural" });
+                onOutput(`[Process warning] ${message}\r\n`, {
+                    kind: "structural", processLifecycleWarning: true
+                });
             })
         };
 
@@ -70,7 +72,9 @@ function createProcessTool(name) {
                 record.processError ||= error.message;
             });
 
-            current.once("close", (code, processSignal) => {
+            current.once("close", async (code, processSignal) => {
+                await record.lifecycle.waitForTermination();
+
                 signal?.removeEventListener("abort", abort);
 
                 let diagnosticError = null;

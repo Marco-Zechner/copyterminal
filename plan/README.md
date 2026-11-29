@@ -56,7 +56,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 15F - History source navigation
 - [x] 15G - Wrong-mode input detection
 - [x] 16A - Persistent root folder
-- [ ] 16 - Multiple application instances
+- [x] 16 - Multiple application instances
 - [ ] 16B - Controlled root management
 - [ ] 17 - Interactive shell investigation
 

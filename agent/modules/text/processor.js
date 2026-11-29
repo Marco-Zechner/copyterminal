@@ -326,7 +326,17 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                         item.testResultCapture?.push(value, source);
                     },
                     onOutput: (value, metadata) => {
-                        if (activeRun !== state || state.stopped || item.status !== "running" || checkDeadline(section)) return;
+                        if (activeRun !== state || item.status !== "running") return;
+
+                        if (state.stopped || checkDeadline(section)) {
+                            // Continue suppressing ordinary cancelled tool
+                            // output, but retain cancellation failure warnings.
+                            if (metadata?.processLifecycleWarning === true) {
+                                emit(value, true, metadata);
+                            }
+
+                            return;
+                        }
 
                         if (String(value ?? "").length && !metadata?.event && metadata?.stream !== "diagnostic") {
                             streamedOutput = true;
