@@ -1,6 +1,6 @@
 # 17 - Interactive shell feasibility investigation
 
-Status: Pending
+Status: Complete
 
 Type: Research and design.
 
@@ -65,5 +65,26 @@ Include:
 Review the design recommendation.
 
 Commit the design document separately.
+
+## Investigation outcome
+
+The user clarified that interaction must attach to an already running Shell or Agent operation, rather than launching a separate persistent terminal.
+
+The accepted recommendation is to:
+
+- Modernize the PowerShell runtime first.
+- Prototype bidirectional communication through existing process streams.
+- Introduce an optional popup attached to the original execution.
+- Provide explicit, manual and conservative automatic interaction triggers.
+- Preserve execution identity, continuation policies and process lifecycle.
+- Investigate ConPTY only if ordinary redirected streams prove insufficient.
+
+See interactive-shell-design.md for the complete recommendation, alternatives, risks and prototype acceptance criteria.
+
+The environment investigation confirmed Windows PowerShell 5.1 and did not detect PowerShell 7.
+
+No production dependencies or runtime changes were introduced.
+
+Follow-up tasks 17A through 17F precede final integration task 18.
 
 Suggested commit: Document interactive shell architecture options

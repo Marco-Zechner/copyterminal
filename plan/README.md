@@ -58,7 +58,13 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 16A - Persistent root folder
 - [x] 16 - Multiple application instances
 - [x] 16B - Controlled root management
-- [ ] 17 - Interactive shell investigation
+- [x] 17 - Interactive shell investigation
+- [ ] 17A - Modern PowerShell runtime
+- [ ] 17B - Bidirectional process communication
+- [ ] 17C - Interactive process popup
+- [ ] 17D - Interaction activation and prompt detection
+- [ ] 17E - Interactive execution lifecycle and regression testing
+- [ ] 17F - Conditional ConPTY feasibility investigation
 
 ## Phase 6 - Integration
 
@@ -83,7 +89,10 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - Cancellation strategy for synchronous filesystem operations.
 - Encoding support beyond UTF-8 and BOM-detected encodings.
 - Whether regex replacement should become a supported feature.
-- Architecture for genuinely interactive PowerShell sessions.
+- Runtime-specific behavior differences during PowerShell 7 migration.
+- Default stdin behavior for interaction-capable executions.
+- Interactive timeout suspension and individual tool cancellation policies.
+- Whether practical interactive execution requires ConPTY.
 
 Resolve these decisions in their corresponding tasks.
 
