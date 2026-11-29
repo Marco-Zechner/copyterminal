@@ -230,6 +230,54 @@
         return true;
     }
 
+    function clearHistoryTarget() {
+        for (const record of modules) {
+            if (record.element) delete record.element.dataset.historyTarget;
+        }
+
+        for (const block of container.querySelectorAll(".agent-grid-block")) {
+            delete block.dataset.historyTarget;
+        }
+    }
+
+    function revealModule(index, { fallback = false } = {}) {
+        if (!selectModule(index)) return false;
+
+        clearHistoryTarget();
+
+        const form = ensureRendered(modules[index]);
+        const mapping = fallback ? "fallback" : "true";
+
+        form.dataset.historyTarget = mapping;
+
+        if (gridView) {
+            gridView.resize();
+
+            const block = Array.from(container.querySelectorAll(".agent-grid-block"))
+                .find(item => Number(item.dataset.moduleIndex) === index);
+
+            if (!block) return false;
+
+            block.dataset.historyTarget = mapping;
+            block.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+            return true;
+        }
+
+        const content = form.querySelector(".agent-module-content");
+        const header = form.querySelector(".agent-module-header");
+
+        // Reuse the form's normal expansion action so that aria-expanded,
+        // visibility and any existing editor refresh behavior stay consistent.
+        if (content?.hidden && header) header.click();
+
+        (header ?? form).scrollIntoView({
+            block: "start", inline: "nearest"
+        });
+
+        return true;
+    }
+
     function comparableArgs(args) {
         if (!args) return null;
 
@@ -362,6 +410,7 @@
     window.AgentUI = {
         paste, getInput, getChanges, clear, loadModules, rebaseModules,
         setPresentation, selectModule, setModuleDiagnostics,
+        revealModule, clearHistoryTarget,
         getOriginalModules: () => modules.map(record => record.original),
         getSelection: () => modules.length ? selectedIndex : -1,
         getPresentation: () => presentation

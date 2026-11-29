@@ -682,6 +682,39 @@ textarea[readonly] { color: #aebbd0; }
     font-size: 11px;
 }
 
+.history-section-row[data-history-navigate] {
+    appearance: none;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: inherit;
+    cursor: pointer;
+    padding: 3px 4px;
+    text-align: left;
+    font-weight: normal;
+    min-height: 0;
+}
+
+.history-section-row[data-history-navigate]:hover {
+    background: #283344;
+}
+
+.history-test-summary[data-history-navigate] {
+    cursor: pointer;
+    text-align: left;
+    font-weight: normal;
+}
+
+[data-history-navigate][data-navigation-selected="true"] {
+    outline: 1px solid #76a9ed;
+    outline-offset: -1px;
+}
+
+[data-history-navigate]:focus-visible {
+    outline: 2px solid #91c1f2;
+    outline-offset: -2px;
+}
+
 .history-section-icon {
     flex: 0 0 14px;
     font-weight: 700;

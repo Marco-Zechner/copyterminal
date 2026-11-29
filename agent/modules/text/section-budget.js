@@ -74,7 +74,7 @@ function createSectionBudget({ onGroup, maxOutputChars = null } = {}) {
     // one incoming atomic group that crosses that boundary.
     const held = [];
 
-    function forward(records, chars) {
+    function forward(records, chars, owner = null) {
         if (!chars) return;
 
         if (limited && emittedChars + chars > maxOutputChars) {
@@ -83,10 +83,10 @@ function createSectionBudget({ onGroup, maxOutputChars = null } = {}) {
 
         emittedChars += chars;
 
-        onGroup(records);
+        onGroup(records, owner);
     }
 
-    function writeGroup(records) {
+    function writeGroup(records, owner = null) {
         if (finished) {
             throw new Error("Section output budget is already finished.");
         }
@@ -101,7 +101,7 @@ function createSectionBudget({ onGroup, maxOutputChars = null } = {}) {
         }
 
         if (!limited) {
-            forward(records, chars);
+            forward(records, chars, owner);
             return;
         }
 
@@ -114,11 +114,11 @@ function createSectionBudget({ onGroup, maxOutputChars = null } = {}) {
         }
 
         if (!held.length && emittedChars + chars <= streamingLimit) {
-            forward(records, chars);
+            forward(records, chars, owner);
             return;
         }
 
-        held.push({ records, chars });
+        held.push({ records, chars, owner });
         heldChars += chars;
     }
 
@@ -131,7 +131,7 @@ function createSectionBudget({ onGroup, maxOutputChars = null } = {}) {
 
     function releaseHeldGroups() {
         for (const group of held) {
-            forward(group.records, group.chars);
+            forward(group.records, group.chars, group.owner);
         }
 
         held.length = 0;

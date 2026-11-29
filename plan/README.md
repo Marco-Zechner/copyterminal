@@ -53,7 +53,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 15C - Duplicate execution protection
 - [x] 15D - Live syntax diagnostics
 - [x] 15E - Output syntax highlighting
-- [ ] 15F - History source navigation
+- [x] 15F - History source navigation
 - [ ] 15G - Wrong-mode input detection
 - [x] 16A - Persistent root folder
 - [ ] 16 - Multiple application instances

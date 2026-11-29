@@ -336,7 +336,7 @@ test("file operations execute with four lines; errors propagate; history groups 
         const parsed = agent.parse(source);
         assert.equal(parsed.ok, true);
         const { context, document, load } = createDom();
-        load("ui/history.js");
+        load("agent/execution-identity.js"); load("ui/history.js");
         let entry;
         context.RunHistory.init(loaded => { entry = loaded; });
         context.RunHistory.start({ mode: "agent", input: parsed.modules, inputSource: { prefix: "", raw: source, suffix: "" }, outputView: "processed" });
@@ -816,7 +816,7 @@ test("section settings round-trip through the rendered directive", () => {
 test("history preserves section and tool identities when execution skips operations", async () => {
     const { context, document, load } = createDom();
 
-    load("ui/history.js");
+    load("agent/execution-identity.js"); load("ui/history.js");
 
     let entry;
 
@@ -895,7 +895,7 @@ test("history preserves section and tool identities when execution skips operati
 test("history stores raw and transformed output independently", () => {
     const { context, document, load } = createDom();
 
-    load("ui/history.js");
+    load("agent/execution-identity.js"); load("ui/history.js");
 
     let entry;
 
@@ -957,7 +957,7 @@ test("history stores raw and transformed output independently", () => {
 test("history reports exact omission statistics even with a zero-character section budget", () => {
     const { context, document, load } = createDom();
 
-    load("ui/history.js");
+    load("agent/execution-identity.js"); load("ui/history.js");
 
     let entry;
 
@@ -1046,7 +1046,7 @@ test("history reports exact omission statistics even with a zero-character secti
 test("history does not report output limiting when all output fits", () => {
     const { context, document, load } = createDom();
 
-    load("ui/history.js");
+    load("agent/execution-identity.js"); load("ui/history.js");
 
     const history = context.RunHistory;
 
@@ -1095,7 +1095,7 @@ test("history does not report output limiting when all output fits", () => {
 test("Shell history retains untransformed output in both views", () => {
     const { context, document, load } = createDom();
 
-    load("ui/history.js");
+    load("agent/execution-identity.js"); load("ui/history.js");
 
     let entry;
 
@@ -1133,7 +1133,7 @@ test("Shell history retains untransformed output in both views", () => {
 test("nested PowerShell headings preserve split CRLF and final partial lines", () => {
     const { context, document, load } = createDom();
 
-    load("ui/history.js");
+    load("agent/execution-identity.js"); load("ui/history.js");
 
     let entry;
 
@@ -1184,7 +1184,7 @@ test("nested PowerShell headings preserve split CRLF and final partial lines", (
 test("oversized streamed lines remain ordinary content and do not prevent later headings", () => {
     const { context, document, load } = createDom();
 
-    load("ui/history.js");
+    load("agent/execution-identity.js"); load("ui/history.js");
 
     let entry;
 
@@ -1253,7 +1253,7 @@ test("oversized streamed lines remain ordinary content and do not prevent later 
 test("history run headers expose the current execution result", () => {
     const { context, document, load } = createDom();
 
-    load("ui/history.js");
+    load("agent/execution-identity.js"); load("ui/history.js");
     context.RunHistory.init(() => {});
 
     const examples = [

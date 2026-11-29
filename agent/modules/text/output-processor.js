@@ -43,21 +43,24 @@ function createGroupEmitter({ onText, maxBatchChars = DEFAULT_MAX_BATCH_CHARS } 
     let parts = [];
     let chars = 0;
     let spans = [];
+    let batchOwner = null;
 
     function flush() {
         if (!chars) return;
 
         const text = parts.join("");
         const emittedSpans = spans;
+        const emittedOwner = batchOwner;
 
         parts = [];
         chars = 0;
         spans = [];
+        batchOwner = null;
 
-        onText(text, emittedSpans);
+        onText(text, emittedSpans, emittedOwner);
     }
 
-    function emitGroup(records) {
+    function emitGroup(records, owner = null) {
         if (!Array.isArray(records) || !records.length) {
             throw new Error("An output group must contain records.");
         }
@@ -73,7 +76,11 @@ function createGroupEmitter({ onText, maxBatchChars = DEFAULT_MAX_BATCH_CHARS } 
 
         if (!text.length) return;
 
-        if (chars + text.length > maxBatchChars) flush();
+        // Every emitted frame belongs to at most one invocation.
+        // Ownership is independent of syntax decoration and its limits.
+        if (chars && (batchOwner !== owner || chars + text.length > maxBatchChars)) {
+            flush();
+        }
 
         function appendGroupSpans(target, offset) {
             for (const record of records) {
@@ -120,10 +127,11 @@ function createGroupEmitter({ onText, maxBatchChars = DEFAULT_MAX_BATCH_CHARS } 
         // A group may exceed the preferred IPC batch size. Preserve its
         // atomicity rather than dividing it into unrelated emissions.
         if (text.length >= maxBatchChars) {
-            onText(text, appendGroupSpans([], 0));
+            onText(text, appendGroupSpans([], 0), owner);
             return;
         }
 
+        batchOwner = owner;
         spans = appendGroupSpans(spans, chars);
         parts.push(text);
         chars += text.length;
@@ -141,6 +149,9 @@ function createGroupEmitter({ onText, maxBatchChars = DEFAULT_MAX_BATCH_CHARS } 
 // text: original, untransformed content for Raw output.
 // metadata.processedText: content for Processed output.
 // metadata.kind: content or structural.
+// metadata.outputOwner: optional immutable sectionId/toolId pair.
+// Ownership applies to the complete human-readable frame and is
+// independent of processedSpans and all syntax highlighting limits.
 // metadata.processedSpans: optional structural, compression and truncation
 // ranges in processedText. Unclassified characters are ordinary content.
 // A null span list indicates that the metadata limit was exceeded.
@@ -158,12 +169,13 @@ function createOutputProcessor({
 
     const emitter = createGroupEmitter({
         maxBatchChars,
-        onText(text, processedSpans) {
+        onText(text, processedSpans, owner) {
             onOutput("", {
                 stream: "agent",
                 kind: "content",
                 processedText: text,
-                processedSpans
+                processedSpans,
+                ...(owner ? { outputOwner: owner } : {})
             });
         }
     });
@@ -172,12 +184,14 @@ function createOutputProcessor({
     let lineLimiter = null;
     let sectionBudget = null;
     let contentLanguage = null;
+    let sectionOwner = null;
+    let outputOwner = null;
 
-    function forwardGroup(group) {
+    function forwardGroup(group, owner = outputOwner) {
         if (sectionBudget) {
-            sectionBudget.writeGroup(group);
+            sectionBudget.writeGroup(group, owner);
         } else {
-            emitter.emitGroup(group);
+            emitter.emitGroup(group, owner);
         }
     }
 
@@ -240,8 +254,33 @@ function createOutputProcessor({
         contentLanguage = next;
     }
 
-    function beginSection(settings = {}) {
+    function setToolOwner(toolId = null) {
+        if (toolId !== null && typeof toolId !== "string") {
+            throw new Error("Invalid output tool identity.");
+        }
+
+        if (!sectionOwner || outputOwner.toolId === toolId) return;
+
+        // Flush partial lines, compression groups and the emitter
+        // while their original owner is still active. The budget
+        // retains the owner of any groups it continues to hold.
+        flush();
+
+        outputOwner = toolId === null ? sectionOwner
+            : Object.freeze({ sectionId: sectionOwner.sectionId, toolId });
+    }
+
+    function beginSection(settings = {}, sectionId = null) {
         endSection();
+
+        if (sectionId !== null && typeof sectionId !== "string") {
+            throw new Error("Invalid output section identity.");
+        }
+
+        sectionOwner = sectionId === null ? null
+            : Object.freeze({ sectionId, toolId: null });
+
+        outputOwner = sectionOwner;
 
         combineLines = settings.combineLines === true;
 
@@ -251,7 +290,9 @@ function createOutputProcessor({
         if (maxLineLength !== null || maxOutputChars !== null) {
             sectionBudget = createSectionBudget({
                 maxOutputChars,
-                onGroup: group => emitter.emitGroup(group)
+                // Generated section summaries have no individual
+                // tool owner. Attribute them to the containing section.
+                onGroup: (group, owner) => emitter.emitGroup(group, owner ?? sectionOwner)
             });
         }
 
@@ -277,6 +318,8 @@ function createOutputProcessor({
         lineLimiter = null;
         sectionBudget = null;
         contentLanguage = null;
+        sectionOwner = null;
+        outputOwner = null;
 
         return stats;
     }
@@ -295,6 +338,17 @@ function createOutputProcessor({
             return;
         }
 
+        // Events and diagnostics have already bypassed this path.
+        // Do not infer ownership from their timing or text.
+        if (outputOwner) {
+            info.outputOwner = info.kind === "structural"
+                && info.navigationRole === "skip-policy"
+                && outputOwner.toolId === null
+                ? Object.freeze({ ...outputOwner, navigationRole: "skip-policy" })
+                : outputOwner;
+        }
+        else delete info.outputOwner;
+
         if (info.kind === "structural") {
             flush();
 
@@ -311,7 +365,7 @@ function createOutputProcessor({
                     ending: "",
                     continued: false,
                     final: true
-                }]);
+                }], info.outputOwner ?? outputOwner);
 
                 emitter.flush();
             } else {
@@ -349,7 +403,10 @@ function createOutputProcessor({
             emitter.getBufferedChars();
     }
 
-    return { write, flush, beginSection, endSection, getBufferedChars, setContentLanguage };
+    return {
+        write, flush, beginSection, endSection, getBufferedChars,
+        setContentLanguage, setToolOwner
+    };
 }
 
 module.exports = {

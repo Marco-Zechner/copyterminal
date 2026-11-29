@@ -282,6 +282,8 @@
         processedOutput: "",
         rawOutputSpans: [],
         processedOutputSpans: [],
+        displayedHistoryId: null,
+        historyNavigationTarget: null,
         shellRun: null,
         viewBusy: false,
         preparing: false,
@@ -455,11 +457,19 @@
     });
 
     for (const editor of sourceEditors) {
-        editor.addEventListener("input", refreshInputState);
+        editor.addEventListener("input", () => {
+            clearHistoryNavigation();
+            refreshInputState();
+        });
     }
 
-    $("agentInputArea").addEventListener("input", refreshInvalidation);
-    $("agentInputArea").addEventListener("change", refreshInvalidation);
+    function refreshEditedAgentInput() {
+        clearHistoryNavigation();
+        refreshInvalidation();
+    }
+
+    $("agentInputArea").addEventListener("input", refreshEditedAgentInput);
+    $("agentInputArea").addEventListener("change", refreshEditedAgentInput);
 
     function refreshRunControls() {
         runButton.disabled = state.isRunning || state.preparing || state.invalidated;
@@ -552,6 +562,9 @@
 
     function reportAgentParseError(result, source, action) {
         const diagnostic = window.AgentDiagnostics.formatParseError(result, source, action);
+
+        state.displayedHistoryId = null;
+        clearHistoryNavigation();
 
         state.rawOutput = diagnostic;
         state.processedOutput = diagnostic;
@@ -747,6 +760,75 @@
         outputCount.textContent = `${value.length.toLocaleString()} chars · ${lines.toLocaleString()} lines`;
     }
 
+    function revealHistoryOutput(preserveViewport = false) {
+        const target = state.historyNavigationTarget;
+
+        if (!target || target.entryId !== state.displayedHistoryId) return false;
+
+        const result = window.RunHistory.getOutputTarget(
+            target.entryId, target.nodeId, state.outputView, paintedOutputSource.length
+        );
+
+        if (!result) {
+            window.HistoryRange.clear(output);
+            return false;
+        }
+
+        const ranges = window.HistoryNavigation.projectOutputRanges(
+            paintedOutputSource, result.ranges, paintedOutputRanges
+        );
+
+        const previousKind = target.outputKind;
+
+        const reveal = !preserveViewport
+            || target.outputView !== state.outputView
+            || previousKind !== result.kind;
+
+        target.outputKind = result.kind;
+        target.outputView = state.outputView;
+
+        const title = state.outputView === "raw" ? "Raw output" : "Processed output";
+
+        let message = result.message;
+
+        if (result.ranges.length && !ranges.length) {
+            message = "Selected output has no visible characters";
+        }
+
+        outputCenterTitle.textContent = message ? `${title} · ${message}` : title;
+        outputCenterTitle.title = message;
+
+        if (!ranges.length) {
+            window.HistoryRange.clear(output);
+
+            if (reveal) output.setSelectionRange(0, 0);
+
+            return false;
+        }
+
+        if (reveal) {
+            window.WorkspaceLayout.revealPanel("outputPanel");
+        }
+
+        if (result.kind === "boundary") {
+            // Highlight only the first available line of the actual
+            // fallback range, not the entire neighbouring invocation.
+            const first = ranges[0];
+            const newline = output.value.indexOf("\n", first.start);
+
+            ranges.splice(0, ranges.length, {
+                start: first.start,
+                end: newline < 0 ? first.end : Math.min(first.end, newline + 1)
+            });
+        }
+
+        return window.HistoryRange.reveal(output, ranges, {
+            scroll: reveal,
+            select: reveal,
+            fallback: result.kind !== "exact"
+        });
+    }
+
     function paintOutput(preserveViewport = false) {
         const raw = state.outputView === "raw";
         const source = raw ? state.rawOutput : state.processedOutput;
@@ -775,7 +857,8 @@
             && paintedOutputView === state.outputView
             && source.startsWith(paintedOutputSource);
 
-        const followTail = !extendsPrevious || (atBottom && !hadSelection);
+        const followTail = !extendsPrevious
+            || (atBottom && !hadSelection && !state.historyNavigationTarget);
 
         let nextStart = selectionStart;
         let nextEnd = selectionEnd;
@@ -823,6 +906,9 @@
         ensureLineEditorRefresh(output);
 
         outputCenterTitle.textContent = raw ? "Raw output" : "Processed output";
+        outputCenterTitle.title = "";
+
+        revealHistoryOutput(preserveViewport);
     }
 
     function renderOutput() {
@@ -895,6 +981,8 @@
     }
 
     function showInputView(view) {
+        if (state.inputView !== view) clearHistoryNavigation();
+
         state.inputView = view;
 
         const buttons = {
@@ -1011,6 +1099,7 @@
             try { syncRenderedInput(); } catch (error) { setStatus(error.message, "error"); return false; }
         }
         if (state.mode !== newMode) {
+            clearHistoryNavigation();
             saveActiveFragments();
             state.mode = newMode;
             loadActiveFragments();
@@ -1026,6 +1115,127 @@
         }
 
         showInputView(state.inputView);
+        return true;
+    }
+
+    function clearHistoryNavigation() {
+        state.historyNavigationTarget = null;
+
+        outputCenterTitle.textContent = state.outputView === "raw"
+            ? "Raw output" : "Processed output";
+
+        outputCenterTitle.title = "";
+
+        window.HistoryRange.clearAll();
+        window.AgentUI.clearHistoryTarget();
+        window.RunHistory.clearNavigation();
+    }
+
+    function navigateHistoryEntry(entry, node) {
+        const navigation = window.HistoryNavigation;
+
+        let parts = null;
+        let source = null;
+
+        try {
+            parts = state.mode === "agent"
+                ? getEffectiveAgentParts() : getInputSource();
+
+            source = combineParts(parts);
+        } catch {
+            // Invalid unsynchronized rendered edits must never be
+            // discarded simply because history navigation was requested.
+        }
+
+        const error = navigation.validateSnapshot(entry, {
+            busy: state.preparing || state.viewBusy,
+            historyId: state.displayedHistoryId,
+            mode: state.mode,
+            source,
+            rawOutput: state.rawOutput,
+            processedOutput: state.processedOutput
+        });
+
+        if (error) {
+            setStatus(error, "error");
+            return false;
+        }
+
+        const target = navigation.resolveNavigationInput(entry, node, source.length);
+
+        window.HistoryRange.clearAll();
+        window.AgentUI.clearHistoryTarget();
+
+        let inputSelected = false;
+
+        if (target && state.inputView === "raw") {
+            const selections = navigation.projectInputRange(parts, source, target.range);
+
+            if (selections?.length) {
+                const editors = getInputEditors();
+
+                // Reveal all participating fragments before calculating
+                // scroll positions, because opening one changes the
+                // available height of the other editors.
+                for (const selection of selections) {
+                    window.WorkspaceLayout.revealInputRegion(selection.key);
+                }
+
+                for (const selection of selections) {
+                    const editor = editors[selection.key];
+
+                    inputSelected = window.HistoryRange.reveal(editor, [
+                        { start: selection.start, end: selection.end }
+                    ], { fallback: target.fallback }) || inputSelected;
+                }
+            }
+        } else if (target && state.mode === "agent") {
+            // Only reuse an existing rendered module when its original
+            // parser coordinates agree with the historical invocation.
+            const original = window.AgentUI.getOriginalModules()[target.moduleIndex];
+
+            if (original?.sourceStart === target.range.start
+                && original?.sourceEnd === target.range.end
+                && combineParts(getInputSource("agent")) === source) {
+                if (window.WorkspaceLayout.revealPanel("inputPanel")) {
+                    inputSelected = window.AgentUI.revealModule(target.moduleIndex, {
+                        fallback: target.fallback
+                    });
+                }
+            }
+        }
+
+        state.historyNavigationTarget = {
+            entryId: entry.id,
+            nodeId: node.id,
+            outputKind: null,
+            outputView: null
+        };
+
+        // Flush the latest buffered display before using its exact
+        // physical-to-visible coordinate mapping.
+        renderOutput();
+
+        if (!state.isRunning) {
+            const outputSelected = [
+                "exact", "section-summary", "boundary", "whole-shell", "parent-tool",
+                "omission-footer", "skip-policy"
+            ].includes(state.historyNavigationTarget.outputKind);
+
+            const locations = [
+                inputSelected ? entry.mode === "shell" ? "whole script"
+                    : target?.fallback && node.kind !== "tool" && node.id !== "agent-section-0"
+                        ? "containing invocation" : "input"
+                    : null,
+                outputSelected ? "output" : null
+            ].filter(Boolean);
+
+            setStatus(locations.length
+                ? `Selected history ${locations.join(" and ")} · ${node.title}`
+                : `Selected history entry · ${node.title}`,
+                "success");
+        }
+
         return true;
     }
 
@@ -1054,16 +1264,24 @@
             writePair(entry.outputSource, beforeOutput, afterOutput);
         }
 
+        state.displayedHistoryId = entry.id;
+        clearHistoryNavigation();
+
         state.rawOutput = entry.rawOutput ?? "";
         state.processedOutput = entry.processedOutput ?? "";
         window.OutputModel.restoreMetadata(state, entry);
         setOutputView(entry.outputView ?? "processed");
         setStatus(`Loaded ${entry.mode} history`, "success");
-    });
+    }, navigateHistoryEntry);
 
     window.copyTerminal.onOutput(value => {
         if (value?.event) {
             window.RunHistory.handleEvent(value);
+
+            // A section can finish without producing additional visible
+            // output, especially when its processed budget is zero.
+            if (state.historyNavigationTarget) outputRenderer.request();
+
             return;
         }
 
@@ -1087,6 +1305,11 @@
         void gitStatusController?.refresh();
         finishRunOutput();
         window.RunHistory.finish({ code, signal: state.stopRequested ? "stopped" : signal, testResults });
+
+        // History finalizes partial Shell lines and execution states
+        // after finishRunOutput has flushed the visible text.
+        if (state.historyNavigationTarget) revealHistoryOutput(true);
+
         setRunning(false);
 
         if (state.stopRequested) {
@@ -1320,7 +1543,9 @@
         state.processedOutput = "";
         window.OutputModel.resetMetadata(state);
         renderOutput();
-        window.RunHistory.start({
+        clearHistoryNavigation();
+
+        state.displayedHistoryId = window.RunHistory.start({
             mode, input: historyInput, inputSource, outputSource,
             effectiveSource: payload, cwd,
             outputView: state.outputView,
@@ -1422,6 +1647,9 @@
 
         outputFragments.set(state.mode, emptyPair);
         writePair(emptyPair, beforeOutput, afterOutput);
+        state.displayedHistoryId = null;
+        clearHistoryNavigation();
+
         state.rawOutput = "";
         state.processedOutput = "";
         window.OutputModel.resetMetadata(state);

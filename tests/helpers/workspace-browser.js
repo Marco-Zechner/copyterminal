@@ -150,24 +150,36 @@ ipcMain.handle("terminal:start", (event, request) => {
         const status = " M example.js\r\nA  added.js\r\n D removed.js\r\n";
         const marker = "[BLANK_LINES count=8]\r\n";
 
+        const outputOwner = {
+            sectionId: "agent-section-0", toolId: "agent-tool-1"
+        };
+
         setTimeout(() => {
+            sendOutput("", {
+                event: "section-start", sectionId: outputOwner.sectionId
+            });
+
+            sendOutput("", {
+                event: "tool-start", ...outputOwner
+            });
             sendOutput(heading + invocation, { kind: "structural" });
 
             sendOutput(code, { outputLanguage: "file:js" });
 
             sendOutput(ordinary + body);
 
-            sendOutput("\x1b[3");
+            sendOutput("\x1b[3", { outputOwner });
         }, 30);
 
         setTimeout(() => {
-            sendOutput("2mGreen output\x1b[0m\r\n");
+            sendOutput("2mGreen output\x1b[0m\r\n", { outputOwner });
 
             sendOutput(status, { outputLanguage: "git-status" });
 
-            sendOutput("\r\n".repeat(8), { processedText: "" });
+            sendOutput("\r\n".repeat(8), { processedText: "", outputOwner });
 
             sendOutput("", {
+                outputOwner,
                 processedText: marker,
                 processedSpans: [{
                     start: 0, end: marker.length, kind: "compression"
@@ -177,6 +189,15 @@ ipcMain.handle("terminal:start", (event, request) => {
             sendOutput("[exec exit 0]\r\n", { kind: "structural" });
             sendOutput("[Tool error] Simulated failure detail\r\n", { kind: "structural" });
 
+            sendOutput("", {
+                event: "tool-end", ...outputOwner, status: "done"
+            });
+
+            sendOutput("", {
+                event: "section-end", sectionId: outputOwner.sectionId,
+                status: "done"
+            });
+
             finishOutput();
         }, 1800);
 
@@ -184,28 +205,53 @@ ipcMain.handle("terminal:start", (event, request) => {
     }
 
     if (request.mode === "agent" && request.input.includes("~~:echo output-large-verification")) {
+        const outputOwner = {
+            sectionId: "agent-section-0", toolId: "agent-tool-1"
+        };
+
         setTimeout(() => {
+            sendOutput("", {
+                event: "section-start", sectionId: outputOwner.sectionId
+            });
+
+            sendOutput("", {
+                event: "tool-start", ...outputOwner
+            });
+
             sendOutput("========== RUN OUTPUT ==========\r\n", {
                 kind: "structural"
             });
+        }, 30);
 
+        setTimeout(() => {
             // Use normal-length lines to isolate the total document
             // size limit rather than triggering the single-line limit.
             const large = "x".repeat(100) + "\r\n";
 
             for (let index = 0; index < 25; index++) {
-                sendOutput(large.repeat(100), { processedText: "" });
+                sendOutput(large.repeat(100), { processedText: "", outputOwner });
             }
 
             sendOutput("", {
+                event: "tool-end", ...outputOwner, status: "done"
+            });
+
+            // Processed output arrives after the originating tool ends.
+            sendOutput("", {
+                outputOwner,
                 processedText: "…\r\n",
                 processedSpans: [{ start: 0, end: 1, kind: "truncation" }]
             });
 
             sendOutput("[exec exit 0]\r\n", { kind: "structural" });
 
+            sendOutput("", {
+                event: "section-end", sectionId: outputOwner.sectionId,
+                status: "done"
+            });
+
             finishOutput();
-        }, 30);
+        }, 2000);
 
         return { ok: true };
     }
@@ -3775,6 +3821,225 @@ async function verifyWorkspace(data) {
             assertMirror();
             assert(hasToken("outputText", "keyword"),
                 "History lost raw source language metadata");
+
+            const navigationEntry = findNewHistory();
+
+            assert(navigationEntry, "Navigation history entry missing");
+
+            const historyId = navigationEntry.dataset.historyLoad;
+
+            function navigationRow() {
+                return document.querySelector(
+                    `[data-history-navigate="${historyId}"][data-history-node="agent-tool-1"]`
+                );
+            }
+
+            function navigate() {
+                const row = navigationRow();
+
+                assert(row, "History tool navigation button missing");
+
+                row.click();
+
+                equal(row.dataset.navigationSelected, "true",
+                    "History tool was not selected");
+            }
+
+            async function enterInputView(id) {
+                $(id).click();
+
+                await until(() => $(id).getAttribute("aria-pressed") === "true",
+                    `Could not enter ${id} for history navigation`);
+            }
+
+            await enterInputView("rawInputMode");
+
+            const input = $("agentRawInput");
+            const command = "~~:echo output-highlight-verification";
+            const initialSource = combined("agentRawInput");
+
+            // Collapse Input using its right splitter.
+            $("mainSplitter").dispatchEvent(new KeyboardEvent("keydown", {
+                key: "Home", bubbles: true, cancelable: true
+            }));
+
+            equal($("inputPanel").dataset.collapsed, "true",
+                "Could not collapse Input for navigation fixture");
+
+            const button = navigationRow();
+
+            button.focus({ preventScroll: true });
+            navigate();
+
+            equal($("inputPanel").dataset.collapsed, "false",
+                "History navigation did not reveal Input");
+
+            equal(input.value.slice(input.selectionStart, input.selectionEnd).trim(),
+                command, "History navigation selected the wrong source");
+
+            equal(document.activeElement, button,
+                "Input navigation unnecessarily moved keyboard focus");
+
+            assert(LineEditor.getContainer(input).querySelector(".history-range-band"),
+                "Raw history selection did not have a persistent highlight");
+
+            equal(combined("agentRawInput"), initialSource,
+                "History navigation changed the input source");
+
+            // Redistribute the same combined source into a folded prefix.
+            setEditor("inputPrefix", "@agent-start\n" + command);
+            setEditor("agentRawInput", "");
+            setEditor("inputSuffix", "@agent-end");
+
+            equal(combined("agentRawInput"), initialSource,
+                "Redistribution changed the combined source");
+
+            const prefixBlock = $("inputPrefixBlock");
+
+            if (prefixBlock.dataset.collapsed !== "true") {
+                prefixBlock.querySelector(".stack-block-title").click();
+            }
+
+            equal(prefixBlock.dataset.collapsed, "true",
+                "Prefix was not folded before navigation");
+
+            navigate();
+
+            equal(prefixBlock.dataset.collapsed, "false",
+                "History navigation did not reveal the prefix editor");
+
+            const prefixEditor = $("inputPrefix");
+
+            equal(prefixEditor.value.slice(prefixEditor.selectionStart, prefixEditor.selectionEnd).trim(),
+                command, "Prefix navigation selected the wrong invocation");
+
+            assert(LineEditor.getContainer(prefixEditor).querySelector(".history-range-band"),
+                "Prefix navigation highlight was missing");
+
+            // Restore the original fragment arrangement.
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", command);
+            setEditor("inputSuffix", "@agent-end");
+
+            await enterInputView("toolsInputMode");
+
+            const index = AgentUI.getOriginalModules()
+                .findIndex(module => module.type === "echo");
+
+            assert(index >= 0, "Historical tool module missing");
+
+            const form = $("agentInputArea").querySelectorAll(".agent-module")[index];
+            const content = form.querySelector(".agent-module-content");
+            const header = form.querySelector(".agent-module-header");
+
+            if (!content.hidden) header.click();
+
+            navigate();
+
+            equal(AgentUI.getSelection(), index,
+                "Tools navigation selected the wrong module");
+
+            equal(content.hidden, false,
+                "Tools navigation did not expand the corresponding form");
+
+            equal(form.dataset.historyTarget, "true",
+                "Tools navigation did not mark the selected form");
+
+            await enterInputView("gridInputMode");
+
+            navigate();
+
+            equal(AgentUI.getSelection(), index,
+                "Grid navigation selected the wrong module");
+
+            const block = $("agentInputArea").querySelector(
+                `.agent-grid-block[data-module-index="${index}"]`
+            );
+
+            assert(block, "Corresponding Grid block missing");
+
+            equal(block.dataset.historyTarget, "true",
+                "Grid navigation did not mark its corresponding block");
+
+            assert($("agentInputArea").contains(form),
+                "Grid navigation rebuilt the existing tool form");
+
+            await enterInputView("rawInputMode");
+
+            navigate();
+
+            setEditor("agentRawInput", command + " edited");
+
+            assert(!LineEditor.getContainer(input).querySelector(".history-range-band"),
+                "Editing the source retained a stale history highlight");
+
+            const edited = input.value;
+
+            navigationRow().click();
+
+            equal(input.value, edited,
+                "History navigation overwrote unsaved source");
+
+            assert($("status").textContent.includes("Current input differs"),
+                "Modified source did not receive a navigation guard");
+
+            equal(navigationRow().dataset.navigationSelected, "false",
+                "Rejected navigation selected a stale history target");
+
+            setEditor("agentRawInput", command);
+
+            navigate();
+
+            equal(combined("agentRawInput"), initialSource,
+                "Input navigation changed the execution snapshot");
+
+            equal($("rawOutputMode").getAttribute("aria-pressed"), "true",
+                "Input navigation changed the chosen output representation");
+
+            // The first owned interval contains physical ANSI controls,
+            // but its native selection must contain only visible text.
+            equal(editor.value.slice(editor.selectionStart, editor.selectionEnd),
+                "Green output\n", "Raw navigation selected incorrect visible coordinates");
+
+            equal(editor.selectionStart, editor.value.indexOf("Green output"),
+                "Raw navigation did not account for CRLF and ANSI offsets");
+
+            equal(wrapper.querySelectorAll(".history-range-band").length, 2,
+                "Disjoint Raw ownership intervals were not independently highlighted");
+
+            assert(editor.scrollTop > 0,
+                "Raw output navigation did not scroll toward the selected invocation");
+
+            assertMirror();
+
+            const rawTarget = RunHistory.getOutputTarget(Number(historyId),
+                "agent-tool-1", "raw", 0);
+
+            equal(rawTarget, null, "History accepted mismatched output source length");
+
+            $("processedOutputMode").click();
+
+            equal(editor.value.slice(editor.selectionStart, editor.selectionEnd),
+                "Green output\n", "Processed navigation selected incorrect visible coordinates");
+
+            equal(wrapper.querySelectorAll(".history-range-band").length, 2,
+                "Processed compression interval lost its navigation highlight");
+
+            assert(editor.value.includes("[BLANK_LINES count=8]"),
+                "Processed navigation changed compressed output");
+
+            equal(navigationRow().dataset.navigationSelected, "true",
+                "Switching output representations lost the selected History entry");
+
+            assertMirror();
+
+            $("rawOutputMode").click();
+
+            equal(editor.value.slice(editor.selectionStart, editor.selectionEnd),
+                "Green output\n", "Returning to Raw lost the navigation target");
+
+            equal(combined("agentRawInput"), initialSource,
+                "Output navigation modified the input snapshot");
         } finally {
             setEditor("inputPrefix", original.prefix);
             setEditor("agentRawInput", original.raw);
@@ -3806,11 +4071,61 @@ async function verifyWorkspace(data) {
             setEditor("beforeOutput", "");
             setEditor("afterOutput", "");
 
-            $("rawOutputMode").click();
+            const previousRuns = new Set(
+                Array.from(document.querySelectorAll("[data-history-navigate]"),
+                    element => element.dataset.historyNavigate)
+            );
+
+            function currentToolRow() {
+                return Array.from(document.querySelectorAll(
+                    '[data-history-navigate][data-history-node="agent-tool-1"]'
+                )).find(element => !previousRuns.has(element.dataset.historyNavigate));
+            }
+
+            $("processedOutputMode").click();
             $("runButton").click();
+
+            await until(() => editor.value.includes("RUN OUTPUT") && currentToolRow(),
+                "Initial delayed-output navigation fixture was not ready");
+
+            currentToolRow().click();
+
+            assert($("outputCenterTitle").textContent.includes("not available yet"),
+                "Unemitted processed output did not report its pending state");
+
+            equal(currentToolRow().dataset.navigationSelected, "true",
+                "Pending invocation was not retained as the navigation target");
+
+            equal(LineEditor.getContainer(editor).querySelectorAll(".history-range-band").length, 0,
+                "Pending output acquired an invented highlight");
 
             await until(() => $("status").textContent === "Finished · exit 0",
                 "Large-output fixture did not finish");
+
+            equal(editor.value.slice(editor.selectionStart, editor.selectionEnd),
+                "…\n", "Delayed processed output was not automatically selected");
+
+            assert(!$("outputCenterTitle").textContent.includes("not available yet"),
+                "Completed execution retained a stale pending message");
+
+            assert(LineEditor.getContainer(editor).querySelector(".history-range-band"),
+                "Delayed processed output did not acquire a navigation highlight");
+
+            equal(currentToolRow().dataset.navigationSelected, "true",
+                "Execution completion lost the selected invocation");
+
+            $("rawOutputMode").click();
+
+            const expectedSelection = ("x".repeat(100) + "\n").repeat(2500);
+
+            assert(editor.value.slice(editor.selectionStart, editor.selectionEnd) === expectedSelection,
+                "Oversized Raw navigation selected an incorrect range");
+
+            assert(LineEditor.getContainer(editor).querySelector(".history-range-band"),
+                "Oversized output did not retain an independent navigation highlight");
+
+            equal(editor.selectionStart, "========== RUN OUTPUT ==========\n".length,
+                "Oversized output navigation included the unowned run heading");
 
             const expected = "========== RUN OUTPUT ==========\n"
                 + ("x".repeat(100) + "\n").repeat(2500)

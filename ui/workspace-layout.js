@@ -161,7 +161,16 @@
                 adjust(block.getBoundingClientRect().height, (event.key === "ArrowUp" ? -1 : 1) * (event.shiftKey ? 40 : 10));
             });
         });
-        return { render };
+        function reveal(index) {
+            if (!visible(index)) return false;
+
+            folded[index] = false;
+            render();
+
+            return true;
+        }
+
+        return { render, reveal };
     }
 
     const inputStack = createStack("inputDocument", "inputPrefixBlock", "inputPrefixSplitter", "inputSuffixBlock", "inputSuffixSplitter", 120);
@@ -191,7 +200,58 @@
         return widths[3];
     }
 
-    window.WorkspaceLayout = { refresh, revealHistory };
+    function revealPanel(panelId, minimumWidth = 240) {
+        const index = panels.findIndex(panel => panel.id === panelId);
+
+        if (index < 0) return false;
+
+        resizeWidths();
+
+        const requested = Math.max(RAIL, minimumWidth);
+        const maximum = Math.max(RAIL, available - RAIL * (panels.length - 1));
+        const target = Math.min(requested, maximum);
+
+        // Only enlarge the requested panel. Prefer the side with
+        // more available space, rather than collapsing its neighbour.
+        const donors = widths.map((width, i) => ({
+            index: i,
+            distance: Math.abs(i - index),
+            spare: Math.max(0, width - RAIL)
+        })).filter(item => item.index !== index);
+
+        donors.sort((a, b) => b.spare - a.spare || a.distance - b.distance);
+
+        let missing = Math.max(0, target - widths[index]);
+
+        for (const donor of donors) {
+            if (!missing) break;
+
+            const amount = Math.min(missing, donor.spare);
+
+            widths[donor.index] -= amount;
+            widths[index] += amount;
+            missing -= amount;
+        }
+
+        renderWidths();
+        inputStack.render();
+        outputStack.render();
+
+        return widths[index] > RAIL;
+    }
+
+    function revealInputRegion(key) {
+        if (!revealPanel("inputPanel")) return false;
+
+        if (key === "prefix") return inputStack.reveal(0);
+        if (key === "suffix") return inputStack.reveal(1);
+
+        return key === "raw";
+    }
+
+    window.WorkspaceLayout = {
+        refresh, revealHistory, revealPanel, revealInputRegion
+    };
     new ResizeObserver(refresh).observe(workspace);
 
     const documentObserver = new ResizeObserver(() => {

@@ -6,7 +6,219 @@
     let current = null;
     let nextId = 1;
     let onLoad = null;
+    let onNavigate = null;
+    let selectedNavigation = null;
     let duplicateHighlights = new Set();
+
+    function configureNavigation(element, entry, nodeId, title) {
+        element.type = "button";
+        element.dataset.historyNavigate = String(entry.id);
+        element.dataset.historyNode = String(nodeId);
+        element.dataset.navigationSelected = String(
+            selectedNavigation?.entryId === entry.id
+            && selectedNavigation?.nodeId === String(nodeId)
+        );
+
+        element.setAttribute?.("aria-label", `Navigate to ${title}`);
+    }
+
+    function updateNavigationSelection() {
+        for (const element of list.querySelectorAll?.("[data-history-navigate]") ?? []) {
+            element.dataset.navigationSelected = String(
+                selectedNavigation?.entryId === Number(element.dataset.historyNavigate)
+                && selectedNavigation?.nodeId === element.dataset.historyNode
+            );
+        }
+    }
+
+    function clearNavigation() {
+        selectedNavigation = null;
+        updateNavigationSelection();
+    }
+
+    // Only the active execution needs a mutable lookup index.
+    // The ranges themselves belong to retained history nodes.
+    const outputOwners = new Map();
+
+    function registerOutputOwner(section, tool = null) {
+        const node = tool ?? section;
+
+        node.rawOutputRanges = [];
+        node.processedOutputRanges = [];
+
+        if (!tool) {
+            node.rawSectionOutputRanges = [];
+            node.processedSectionOutputRanges = [];
+        }
+
+        outputOwners.set(node.id, { section, tool });
+    }
+
+    function appendOutputRange(ranges, start, length) {
+        if (!length) return;
+
+        const end = start + length;
+        const previous = ranges.at(-1);
+
+        if (previous?.end === start) {
+            previous.end = end;
+        } else {
+            ranges.push({ start, end });
+        }
+    }
+
+    function appendNodeOutput(node, rawStart, rawLength, processedStart, processedLength) {
+        if (!node) return;
+
+        node.rawOutputRanges ??= [];
+        node.processedOutputRanges ??= [];
+
+        appendOutputRange(node.rawOutputRanges, rawStart, rawLength);
+        appendOutputRange(node.processedOutputRanges, processedStart, processedLength);
+    }
+
+    function recordShellPart(entry, value) {
+        const cursor = entry.shellNavigationCursor;
+
+        if (!cursor || !value.length) return;
+
+        const rawStart = cursor.raw;
+        const processedStart = cursor.processed;
+
+        // Verify the exact physical source at the recorded offsets.
+        // This is a validation, not a search for matching text.
+        if (entry.rawOutput.slice(rawStart, rawStart + value.length) !== value
+            || entry.processedOutput.slice(processedStart, processedStart + value.length) !== value) {
+            entry.shellNavigationCursor = null;
+            return;
+        }
+
+        appendNodeOutput(entry.activeShellSection, rawStart, value.length,
+            processedStart, value.length);
+
+        appendNodeOutput(entry.activeShellChild, rawStart, value.length,
+            processedStart, value.length);
+
+        cursor.raw += value.length;
+        cursor.processed += value.length;
+    }
+
+    function prepareShellOutput(entry, text, processedText, stream) {
+        const human = stream === "processed";
+
+        if (!human || text !== processedText) {
+            // Generated UI headers, footers and any independently
+            // transformed frames must not be joined to partial lines.
+            flushLineBuffer(entry, "shellLineBuffer", false);
+            entry.shellNavigationCursor = null;
+            entry.shellNavigationEnd = null;
+        }
+
+        if (!human) return;
+
+        const rawStart = entry.rawOutput.length;
+        const processedStart = entry.processedOutput.length;
+
+        appendNodeOutput(entry.shellNavigation, rawStart, text.length,
+            processedStart, processedText.length);
+
+        if (text !== processedText) return;
+
+        const previous = entry.shellNavigationEnd;
+
+        if (!previous || previous.raw !== rawStart
+            || previous.processed !== processedStart) {
+            flushLineBuffer(entry, "shellLineBuffer", false);
+
+            entry.shellNavigationCursor = {
+                raw: rawStart, processed: processedStart
+            };
+        }
+
+        entry.shellNavigationEnd = {
+            raw: rawStart + text.length,
+            processed: processedStart + processedText.length
+        };
+    }
+
+    function recordFooterNavigation(entry, text, processedText, metadata) {
+        if (entry.mode !== "agent" || metadata.kind !== "structural"
+            || text !== processedText || !Array.isArray(metadata.navigationMarkers)) {
+            return;
+        }
+
+        for (const marker of metadata.navigationMarkers) {
+            if (marker?.kind !== "omission-footer"
+                || !Number.isSafeInteger(marker.start)
+                || !Number.isSafeInteger(marker.end)
+                || marker.start < 0 || marker.end <= marker.start
+                || marker.end > text.length) {
+                continue;
+            }
+
+            const record = outputOwners.get(marker.sectionId);
+
+            if (!record || record.tool !== null) continue;
+
+            const section = record.section;
+            const length = marker.end - marker.start;
+
+            section.rawOmissionFooterRanges ??= [];
+            section.processedOmissionFooterRanges ??= [];
+
+            appendOutputRange(section.rawOmissionFooterRanges,
+                entry.rawOutput.length + marker.start, length);
+
+            appendOutputRange(section.processedOmissionFooterRanges,
+                entry.processedOutput.length + marker.start, length);
+        }
+    }
+
+    function recordOwnedOutput(entry, text, processedText, owner) {
+        if (entry.mode !== "agent" || !owner
+            || typeof owner.sectionId !== "string"
+            || (owner.toolId !== null && typeof owner.toolId !== "string")) {
+            return;
+        }
+
+        const sectionRecord = outputOwners.get(owner.sectionId);
+
+        if (!sectionRecord || sectionRecord.tool !== null) return;
+
+        const section = sectionRecord.section;
+        let tool = null;
+
+        if (owner.toolId !== null) {
+            const toolRecord = outputOwners.get(owner.toolId);
+
+            // Never attribute output to an unrelated tool or section.
+            if (!toolRecord?.tool || toolRecord.section !== section) return;
+
+            tool = toolRecord.tool;
+        }
+
+        const rawStart = entry.rawOutput.length;
+        const processedStart = entry.processedOutput.length;
+
+        appendOutputRange(section.rawOutputRanges, rawStart, text.length);
+        appendOutputRange(section.processedOutputRanges, processedStart, processedText.length);
+
+        if (tool) {
+            appendOutputRange(tool.rawOutputRanges, rawStart, text.length);
+            appendOutputRange(tool.processedOutputRanges, processedStart, processedText.length);
+        } else {
+            appendOutputRange(section.rawSectionOutputRanges, rawStart, text.length);
+            appendOutputRange(section.processedSectionOutputRanges, processedStart, processedText.length);
+
+            if (owner.navigationRole === "skip-policy") {
+                section.rawSkipPolicyRanges ??= [];
+                section.processedSkipPolicyRanges ??= [];
+
+                appendOutputRange(section.rawSkipPolicyRanges, rawStart, text.length);
+                appendOutputRange(section.processedSkipPolicyRanges, processedStart, processedText.length);
+            }
+        }
+    }
 
     function clone(value) {
         return value == null ? value : JSON.parse(JSON.stringify(value));
@@ -473,6 +685,8 @@
         function appendLiteral(value) {
             const target = nested ? entry.activeNestedSection : entry.activeShellChild || entry.activeShellSection;
             addSectionText(target, value);
+
+            if (!nested) recordShellPart(entry, value);
         }
 
         function appendPart(part) {
@@ -500,6 +714,10 @@
                 appendLiteral(ending);
             } else {
                 processLine(entry, buffer, ending, nested);
+
+                // processLine has already activated any newly detected
+                // heading, so its physical text belongs to that section.
+                if (!nested) recordShellPart(entry, buffer + ending);
             }
 
             buffer = "";
@@ -698,12 +916,16 @@
         return Number.isSafeInteger(value) && value >= 0;
     }
 
-    function appendTestResults(parent, capture, originId, originTitle) {
+    function appendTestResults(parent, capture, originId, originTitle, entry = null) {
         if (!capture) return;
 
         for (const result of capture.results ?? []) {
-            const summary = document.createElement("div");
+            const summary = document.createElement(entry ? "button" : "div");
             summary.className = "history-test-summary";
+
+            if (entry) {
+                configureNavigation(summary, entry, originId, `tests from ${originTitle}`);
+            }
             summary.dataset.outcome = ["passed", "failed"].includes(result.outcome)
                 ? result.outcome : "unknown";
             summary.dataset.completion = result.completion === "complete"
@@ -825,9 +1047,15 @@
         }
     }
 
-    function appendSection(parent, section, depth = 0) {
-        const row = document.createElement("div");
+    function appendSection(parent, section, depth = 0, entry = null) {
+        const navigable = entry?.mode === "agent" || entry?.mode === "shell";
+
+        const row = document.createElement(navigable ? "button" : "div");
         row.className = `history-section-row status-${section.status}`;
+
+        if (navigable) {
+            configureNavigation(row, entry, section.id, section.title);
+        }
 
         indentHistoryRow(row, depth);
 
@@ -849,7 +1077,8 @@
         parent.append(row);
 
         // Summaries are siblings of section rows, not their indented children.
-        appendTestResults(parent, section.testResults, section.id, section.title);
+        appendTestResults(parent, section.testResults, section.id, section.title,
+            navigable ? entry : null);
 
         const outputStats = section.outputStats;
 
@@ -890,7 +1119,7 @@
         }
 
         for (const child of section.children ?? []) {
-            appendSection(parent, child, depth + 1);
+            appendSection(parent, child, depth + 1, entry);
         }
     }
 
@@ -939,7 +1168,7 @@
                     sectionList.className = "history-section-list";
 
                     for (const section of entry.sections) {
-                        appendSection(sectionList, section);
+                        appendSection(sectionList, section, 0, entry);
                     }
 
                     details.append(sectionList);
@@ -951,11 +1180,17 @@
                 }
 
                 if (entry.mode === "shell") {
-                    appendTestResults(details, entry.testResults, `shell-${entry.id}`, "Shell execution");
+                    appendTestResults(details, entry.testResults, entry.shellNavigation.id,
+                        "Shell execution", entry);
                 }
 
-                const summary = document.createElement("div");
+                const summary = document.createElement(entry.mode === "shell" ? "button" : "div");
                 summary.className = "history-summary";
+
+                if (entry.mode === "shell") {
+                    configureNavigation(summary, entry, entry.shellNavigation.id,
+                        "whole Shell execution");
+                }
                 summary.textContent = `${getLineCount(entry.rawTotals).toLocaleString()} raw lines · ${entry.rawTotals.chars.toLocaleString()} raw chars`;
 
                 summary.title = `${summary.textContent} (before output transformations)`;
@@ -1013,6 +1248,9 @@
     }
 
     function start({ mode, input, outputView, inputSource, outputSource, inputView = "raw", selectedModule = null, effectiveSource = null, cwd = null }) {
+        outputOwners.clear();
+        selectedNavigation = null;
+
         const entry = {
             id: nextId++,
             mode,
@@ -1050,35 +1288,63 @@
         if (mode === "shell") {
             entry.shellPlan = planShellSections(input);
             entry.sections = entry.shellPlan.map(plan => plan.section);
+
+            entry.shellNavigation = {
+                id: `shell-${entry.id}`,
+                title: "Shell execution",
+                kind: "shell-run",
+                status: "running",
+                children: [],
+                rawOutputRanges: [],
+                processedOutputRanges: []
+            };
+
+            entry.shellNavigationCursor = null;
+            entry.shellNavigationEnd = null;
         }
 
         if (mode === "agent" && Array.isArray(input)) {
-            let sectionIndex = 0, toolIndex = 0;
+            const identity = window.AgentExecutionIdentity;
             let parent = null;
-            for (const module of input) {
-                if (!module || module.type === "text") continue;
 
-                if (module.type === "section") {
-                    parent = createSection(`agent-section-${++sectionIndex}`, module.args?.title?.trim() || "(untitled)");
+            for (const invocation of identity.enumerate(entry.input)) {
+                const { kind, id, module, moduleIndex, implicit } = invocation;
+
+                if (kind === "section") {
+                    const title = implicit ? "Default section"
+                        : module.args?.title?.trim() || "(untitled)";
+
+                    parent = createSection(id, title);
+                    parent.moduleIndex = moduleIndex;
+                    parent.inputRange = identity.getInputRange(invocation, entry.effectiveSource);
+
+                    registerOutputOwner(parent);
                     entry.sections.push(parent);
+
                     continue;
                 }
 
-                if (module.type === "unknown" && !String(module.value ?? "").trim()) continue;
-
-                if (!parent) {
-                    parent = createSection("agent-section-0", "Default section");
-                    entry.sections.push(parent);
-                }
-
-                if (module.type === "unknown") continue;
+                if (kind === "unknown") continue;
 
                 const detail = module.args?.path ||
-                    (["git", "exec"].includes(module.type) ? module.value : "") ||
+                    (["git", "exec", "echo", "pwsh"].includes(module.type) ? module.value : "") ||
                     (module.type === "help" ? module.args?.tool : "");
-                const tool = createSection(`agent-tool-${++toolIndex}`, `${window.AgentProtocol.INVOCATION_PREFIX}${module.type}${detail ? ` ${detail}` : ""}`);
+
+                // Preserve stable invocation IDs and original source.
+                // Only the human-readable History label is shortened.
+                const originalDetail = String(detail ?? "");
+                const preview = originalDetail.slice(0, 512).replace(/\s+/g, " ").trim();
+                const characters = Array.from(preview);
+                const shortened = characters.length > 120 || originalDetail.length > 512;
+                const visibleDetail = characters.slice(0, 120).join("") + (shortened ? "…" : "");
+
+                const tool = createSection(id, `${window.AgentProtocol.INVOCATION_PREFIX}${module.type}${visibleDetail ? ` ${visibleDetail}` : ""}`);
 
                 tool.kind = "tool";
+                tool.moduleIndex = moduleIndex;
+                tool.inputRange = identity.getInputRange(invocation, entry.effectiveSource);
+
+                registerOutputOwner(parent, tool);
                 parent.children.push(tool);
             }
         }
@@ -1090,6 +1356,8 @@
 
         current = entry;
         render();
+
+        return entry.id;
     }
 
     function appendOutput(text, stream = "ui", processedText = text, metadata = null) {
@@ -1100,6 +1368,13 @@
         } else {
             if (metadata !== null) {
                 window.OutputModel.appendMetadata(current, text, processedText, metadata);
+
+                recordOwnedOutput(current, text, processedText, metadata.outputOwner);
+                recordFooterNavigation(current, text, processedText, metadata);
+            }
+
+            if (current.mode === "shell") {
+                prepareShellOutput(current, text, processedText, stream);
             }
 
             current.rawOutput += text;
@@ -1142,6 +1417,7 @@
 
             if (!section) {
                 section = createSection(metadata.sectionId || `agent-${nextId++}`, metadata.title || "(untitled)");
+                registerOutputOwner(section);
                 current.sections.push(section);
             }
 
@@ -1231,7 +1507,14 @@
             entry.status = "failed";
         }
 
+        if (entry.shellNavigation) {
+            entry.shellNavigation.status = entry.status;
+            entry.shellNavigationCursor = null;
+            entry.shellNavigationEnd = null;
+        }
+
         current = null;
+        outputOwners.clear();
         render();
     }
 
@@ -1252,14 +1535,69 @@
                 entry.expanded = !entry.expanded;
                 render();
             }
+
+            return;
         }
+
+        const navigationButton = event.target.closest("[data-history-navigate]");
+
+        if (!navigationButton || !onNavigate) return;
+
+        const entryId = Number(navigationButton.dataset.historyNavigate);
+        const nodeId = navigationButton.dataset.historyNode;
+
+        const entry = entries.find(item => item.id === entryId);
+
+        if (!entry || !findNavigationNode(entry, nodeId)) return;
+
+        const snapshot = clone(entry);
+        const node = findNavigationNode(snapshot, nodeId);
+
+        if (onNavigate(snapshot, node) !== true) return;
+
+        selectedNavigation = { entryId, nodeId };
+
+        updateNavigationSelection();
+
+        // Avoid rebuilding the history DOM and removing keyboard focus
+        // merely because an entry has been selected.
+        navigationButton.dataset.navigationSelected = "true";
     });
 
+    function findNavigationNode(entry, nodeId) {
+        if (entry.shellNavigation?.id === nodeId) return entry.shellNavigation;
+
+        return findSection(entry.sections, nodeId);
+    }
+
+    function getOutputTarget(entryId, nodeId, view, sourceLength) {
+        if (!["raw", "processed"].includes(view)) return null;
+
+        const entry = entries.find(item => item.id === entryId);
+
+        if (!entry || entry[`${view}Output`].length !== sourceLength) {
+            return null;
+        }
+
+        if (entry.mode === "shell") {
+            return window.HistoryNavigation.resolveShellOutputTarget(
+                entry, nodeId, view, sourceLength
+            );
+        }
+
+        return window.HistoryNavigation.resolveOutputTarget(
+            entry.sections, nodeId, view, sourceLength
+        );
+    }
+
     window.RunHistory = {
-        init(callback) {
+        getOutputTarget,
+        init(callback, navigationCallback = null) {
             onLoad = callback;
+            onNavigate = navigationCallback;
             render();
         },
+        clearNavigation,
         start,
         appendOutput,
         handleEvent,

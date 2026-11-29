@@ -8,6 +8,7 @@ const { validateToolResult } = require("../../tools/tool-result");
 const { normalizeSectionConfig } = require("../../section-config");
 const { createOutputProcessor } = require("./output-processor");
 const { getOutputLanguage } = require("../../output-language");
+const { enumerate } = require("../../execution-identity");
 const { createTestResultCapture } = require("../../../test-results/capture");
 const { toolCall, ensureNewline } = require("../../tools/file-utils");
 
@@ -17,40 +18,35 @@ let activeRun = null;
 function buildExecutionPlan(input, tools) {
     const sections = [];
     let section = null;
-    let sectionIndex = 0;
-    let toolIndex = 0;
+    let requestedToolCalls = 0;
 
-    function createSection(id, settings, implicit = false) {
-        section = { id, settings, implicit, items: [], status: "pending" };
-        sections.push(section);
-    }
+    for (const invocation of enumerate(input)) {
+        const { kind, id, module, moduleIndex, implicit } = invocation;
 
-    for (const module of input) {
-        if (!module || module.type === "text") continue;
+        if (kind === "section") {
+            section = {
+                id, moduleIndex, implicit,
+                settings: normalizeSectionConfig(module?.args ?? {}),
+                items: [], status: "pending"
+            };
 
-        if (module.type === "section") {
-            createSection(`agent-section-${++sectionIndex}`, normalizeSectionConfig(module.args ?? {}));
+            sections.push(section);
+
             continue;
         }
 
-        if (module.type === "unknown" && !String(module.value ?? "").trim()) continue;
+        if (kind === "tool") {
+            if (!Object.hasOwn(tools, module.type)) {
+                throw new Error(`Unknown tool: ${module.type}`);
+            }
 
-        if (module.type !== "unknown" && !Object.hasOwn(tools, module.type)) {
-            throw new Error(`Unknown tool: ${module.type}`);
+            requestedToolCalls++;
         }
 
-        if (!section) {
-            createSection("agent-section-0", normalizeSectionConfig(), true);
-        }
-
-        section.items.push({
-            module,
-            id: module.type === "unknown" ? null : `agent-tool-${++toolIndex}`,
-            status: "pending"
-        });
+        section.items.push({ module, moduleIndex, id, status: "pending" });
     }
 
-    return { sections, requestedToolCalls: toolIndex };
+    return { sections, requestedToolCalls };
 }
 
 function getToolArguments(module) {
@@ -183,7 +179,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function startSection(section) {
-        outputProcessor.beginSection(section.settings);
+        outputProcessor.beginSection(section.settings, section.id);
 
         state.activeSection = section;
         section.status = "running";
@@ -234,6 +230,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         if (item.status === "running") {
             outputProcessor.flush();
             outputProcessor.setContentLanguage(null);
+            outputProcessor.setToolOwner(null);
         }
 
         item.status = status;
@@ -286,6 +283,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         item.status = "running";
         stats.startedToolCalls++;
 
+        outputProcessor.setToolOwner(item.id);
         outputProcessor.setContentLanguage(getOutputLanguage(module));
 
         event("tool-start", {
@@ -428,7 +426,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         const finishedAt = Date.now();
         const duration = ((finishedAt - startedAt) / 1000).toFixed(2);
 
-        emit([
+        const footerLines = [
             "",
             "========== RUN SUFFIX ==========",
             `Exit code: ${code ?? "n/a"}`,
@@ -442,14 +440,36 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
             `Tool calls interrupted: ${stats.interruptedToolCalls}`,
             `Sections timed out: ${stats.timedOutSections}`,
             `Unknown content blocks: ${stats.unknownBlocks}`,
-            `Run output: ${stats.outputChars.toLocaleString()} characters`,
-            ...suppressedSummaries.map(({ sectionId, stats: output }) =>
-                `Limited output (${sectionId}): O=${output.omittedChars} L=${output.truncatedLines} C=${output.truncatedChars} M=${output.compactLines}`),
+            `Run output: ${stats.outputChars.toLocaleString()} characters`
+        ];
+
+        // Record generated footer coordinates while constructing the
+        // text. Do not recover them by searching the completed output.
+        const navigationMarkers = [];
+        let footerOffset = footerLines.join("\r\n").length + 2;
+
+        for (const { sectionId, stats: output } of suppressedSummaries) {
+            const line = `Limited output (${sectionId}): O=${output.omittedChars} L=${output.truncatedLines} C=${output.truncatedChars} M=${output.compactLines}`;
+
+            navigationMarkers.push({
+                sectionId, kind: "omission-footer",
+                start: footerOffset, end: footerOffset + line.length + 2
+            });
+
+            footerLines.push(line);
+            footerOffset += line.length + 2;
+        }
+
+        footerLines.push(
             ...(gitTracking?.summary ? [gitTracking.summary] : []),
             `Finished: ${new Date(finishedAt).toLocaleString()}`,
             "========== END RUN ==========",
             ""
-        ].join("\r\n"), false, { stream: "ui" });
+        );
+
+        emit(footerLines.join("\r\n"), false, {
+            stream: "ui", navigationMarkers
+        });
 
         if (activeRun === state) activeRun = null;
 
@@ -502,7 +522,9 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             if (section.settings.error !== "continue-next-tool") {
                                 const policy = section.settings.error;
 
-                                emitStructural(`[Error policy] ${policy}: skipping remaining operations.\r\n`);
+                                emit(`[Error policy] ${policy}: skipping remaining operations.\r\n`, true, {
+                                    stream: "agent", kind: "structural", navigationRole: "skip-policy"
+                                });
 
                                 skipPendingItems(section, `Skipped by error=${policy}.`);
                                 stopAfterSection = policy === "stop";
