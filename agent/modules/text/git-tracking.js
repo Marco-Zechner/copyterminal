@@ -13,7 +13,9 @@ let persistentStore = null;
 function configureTrackingStore(directory) {
     persistentStore = createTrackingStore(directory);
 }
-const READ_ONLY_TOOLS = new Set(["read", "tree", "search", "help"]);
+const READ_ONLY_TOOLS = new Set([
+    "read", "tree", "search", "help", "verify-root", "switch-root", "allowed-roots"
+]);
 
 async function runGit(cwd, args) {
     const { stdout } = await execute("git", args, {
@@ -78,16 +80,24 @@ async function readRepository(root) {
 
 async function updateRunState(cwd, transform = state => state) {
     const root = await readRepositoryRoot(cwd);
-    if (!root) return null;
 
+    return root ? updateRepositoryState(root, transform) : null;
+}
+
+function repositoryKey(root) {
+    const normalized = path.resolve(root);
+
+    return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+async function updateRepositoryState(root, transform = state => state) {
     if (persistentStore) {
         const { repository, state } = await persistentStore.updateObserved(root, () => readRepository(root), transform);
 
         return createSnapshot(repository, state);
     }
 
-    const normalized = path.resolve(root);
-    const key = process.platform === "win32" ? normalized.toLowerCase() : normalized;
+    const key = repositoryKey(root);
     const previousObservation = pendingObservations.get(key) ?? Promise.resolve();
 
     const observation = previousObservation.catch(() => {}).then(async () => {
@@ -134,18 +144,20 @@ function createSnapshot(repository, state) {
     };
 }
 
-async function recordRunStart(cwd, { mode = "agent", readOnly = false } = {}) {
-    return updateRunState(cwd, current => {
-        current.cycles++;
+function incrementRun(current, { mode = "agent", readOnly = false } = {}) {
+    current.cycles++;
 
-        if (mode === "agent" && readOnly) {
-            current.readCycles++;
-        } else {
-            current.readCycles = 0;
-        }
+    if (mode === "agent" && readOnly) {
+        current.readCycles++;
+    } else {
+        current.readCycles = 0;
+    }
 
-        return current;
-    });
+    return current;
+}
+
+async function recordRunStart(cwd, options = {}) {
+    return updateRunState(cwd, current => incrementRun(current, options));
 }
 
 async function getTracking(cwd) {
@@ -177,20 +189,129 @@ function createRunTracker(cwd, options = {}) {
     let resolveReady;
     const ready = new Promise(resolve => { resolveReady = resolve; });
 
+    const repositories = new Map();
+    const failures = [];
+
     let started = false;
     let cancelled = false;
-    let startPromise = null;
+    let switched = false;
+    let finalRoot = cwd;
+    let pending = Promise.resolve();
     let snapshotPromise = null;
+
+    function enqueue(directory) {
+        pending = pending.then(async () => {
+            const repository = await readRepositoryRoot(directory);
+
+            if (!repository) return;
+
+            const key = repositoryKey(repository);
+
+            if (repositories.has(key)) return;
+
+            // Register before updating so an ambiguous persistence failure
+            // cannot cause a second increment on revisiting this repository.
+            repositories.set(key, repository);
+
+            await updateRepositoryState(repository,
+                current => incrementRun(current, options));
+        }).catch(error => {
+            failures.push({ directory, error });
+        });
+
+        return pending;
+    }
+
+    async function waitForVisits() {
+        await ready;
+
+        if (!cancelled) await pending;
+    }
+
+    function visit(directory) {
+        if (!started || cancelled) {
+            throw new Error("Cannot track a root transition before execution starts.");
+        }
+
+        if (typeof directory !== "string" || !path.isAbsolute(directory)) {
+            throw new Error("Invalid tracked execution root.");
+        }
+
+        switched = true;
+        finalRoot = directory;
+
+        return enqueue(directory);
+    }
+
+    async function collect() {
+        await waitForVisits();
+
+        if (cancelled) return null;
+
+        // Preserve the original single-repository result shape and footer.
+        if (!switched) {
+            if (failures.length) throw failures[0].error;
+
+            return getTracking(cwd);
+        }
+
+        const snapshots = [];
+
+        try {
+            const repository = await readRepositoryRoot(finalRoot);
+
+            if (repository && !repositories.has(repositoryKey(repository))) {
+                // A repository created during execution can be observed,
+                // but must not receive a retroactive run-start increment.
+                repositories.set(repositoryKey(repository), repository);
+            }
+        } catch (error) {
+            failures.push({ directory: finalRoot, error });
+        }
+
+        for (const repository of repositories.values()) {
+            try {
+                snapshots.push(await updateRepositoryState(repository));
+            } catch (error) {
+                failures.push({ directory: repository, error });
+            }
+        }
+
+        const errors = failures.map(({ directory, error }) => ({
+            directory,
+            error: error.message ?? String(error)
+        }));
+
+        const lines = [
+            `Initial root: ${cwd}`,
+            `Final root: ${finalRoot}`,
+            `Git repositories observed: ${snapshots.length}`
+        ];
+
+        for (const snapshot of snapshots) {
+            lines.push("", `Repository: ${snapshot.root}`, snapshot.summary);
+        }
+
+        for (const failure of errors) {
+            lines.push("", `Git tracking unavailable (${failure.directory}): ${failure.error}`);
+        }
+
+        return {
+            kind: "repositories",
+            initialRoot: cwd,
+            finalRoot,
+            repositories: snapshots,
+            errors,
+            summary: lines.join("\r\n")
+        };
+    }
 
     return {
         start() {
             if (started || cancelled) return;
 
             started = true;
-            startPromise = recordRunStart(cwd, options).then(
-                () => null,
-                error => ({ error })
-            );
+            enqueue(cwd);
             resolveReady();
         },
 
@@ -201,17 +322,11 @@ function createRunTracker(cwd, options = {}) {
             resolveReady();
         },
 
+        visit,
+        waitForVisits,
+
         get() {
-            if (!snapshotPromise) {
-                snapshotPromise = ready.then(async () => {
-                    if (cancelled) return null;
-
-                    const failure = await startPromise;
-                    if (failure) throw failure.error;
-
-                    return getTracking(cwd);
-                });
-            }
+            if (!snapshotPromise) snapshotPromise = collect();
 
             return snapshotPromise;
         }

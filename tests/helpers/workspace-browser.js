@@ -24,6 +24,62 @@ ipcMain.handle("menu-settings:save", (_event, patch) => ({
     ok: true, settings: menuSettingsConfig.save(patch)
 }));
 
+// Real permission management services, isolated from the user's
+// application configuration. Only the native directory picker is stubbed.
+const rootFixtureFs = require("node:fs");
+const {
+    createAllowedRootsConfig, createRootAuthorization
+} = require("../../allowed-roots");
+
+const { createRootPermissionActions } = require("../../root-permission-actions");
+
+const fixturePermanentRoot = path.join(profile, "permanent-root-fixture");
+const fixtureTemporaryRoot = path.join(profile, "temporary-root-fixture");
+
+rootFixtureFs.mkdirSync(fixturePermanentRoot);
+rootFixtureFs.mkdirSync(fixtureTemporaryRoot);
+
+const fixtureAllowedRootsConfig = createAllowedRootsConfig(
+    path.join(profile, "allowed-roots.json")
+);
+
+const fixtureRootAuthorization = createRootAuthorization({
+    config: fixtureAllowedRootsConfig
+});
+
+fixtureRootAuthorization.grantTemporary(fixtureTemporaryRoot);
+
+const { createRootConfig } = require("../../root-config");
+const { createRootSession } = require("../../root-session");
+
+const fixtureRootSession = createRootSession({
+    rootConfig: createRootConfig(path.join(profile, "root-settings.json")),
+    authorization: fixtureRootAuthorization,
+    startupRoot: fixtureTemporaryRoot
+});
+
+ipcMain.handle("root:save", (_event, directory) => {
+    try {
+        return { ok: true, path: fixtureRootSession.selectManual(directory) };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
+const fixturePermissionActions = createRootPermissionActions({
+    config: fixtureAllowedRootsConfig,
+    authorization: fixtureRootAuthorization,
+    chooseDirectory: async () => fixturePermanentRoot
+});
+
+ipcMain.handle("allowed-roots:load", () => fixturePermissionActions.load());
+
+ipcMain.handle("allowed-roots:add-permanent",
+    () => fixturePermissionActions.addPermanent());
+
+ipcMain.handle("allowed-roots:remove", (_event, request) =>
+    fixturePermissionActions.remove(request.scope, request.directory));
+
 const shellPrefix = "$value = 42";
 const shellRaw = "Write-Output $value\r\n";
 const shellSuffix = 'Write-Output "Highlighting works!"';
@@ -826,6 +882,207 @@ async function verifyWorkspace(data) {
             setEditor("inputPrefix", original.prefix);
             setEditor("agentRawInput", original.raw);
             setEditor("inputSuffix", original.suffix);
+        }
+    });
+
+    await check("Root tools preserve positional paths across Tools, Grid and Raw", async () => {
+        $("rawInputMode").click();
+
+        await until(() => $("rawInputMode").getAttribute("aria-pressed") === "true",
+            "Could not enter Raw before root tool verification");
+
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        const first = "C:\\DevProjects\\Original";
+        const second = "D:\\Projects\\Another project\\";
+        const editedFirst = "\\\\server\\share\\directory\\";
+        const editedSecond = "E:\\New project\\";
+
+        const body = [
+            `  ~~:VERIFY-ROOT  "${first}"  `,
+            `~~:switch-root "${second}"`,
+            "~~:allowed-roots"
+        ].join("\n");
+
+        function findForm(type) {
+            return $("agentInputArea").querySelector(
+                `.agent-module[data-module-type="${type}"]`);
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", body);
+            setEditor("inputSuffix", "@agent-end");
+
+            $("toolsInputMode").click();
+
+            await until(() => $("toolsInputMode").getAttribute("aria-pressed") === "true",
+                "Root tools could not enter Tools view");
+
+            const verify = findForm("verify-root");
+            const change = findForm("switch-root");
+            const list = findForm("allowed-roots");
+
+            assert(verify && change && list, "A rendered root tool form is missing");
+            assert(!list.querySelector("input, textarea, select"),
+                "Allowed-roots unexpectedly exposes editable arguments");
+
+            const verifyPath = verify.querySelector(".agent-tool-path");
+            const switchPath = change.querySelector(".agent-tool-path");
+
+            equal(verifyPath.value, first, "Verify-root path changed during rendering");
+            equal(switchPath.value, second, "Switch-root trailing separator was lost");
+
+            verify.querySelector(".agent-module-header").click();
+
+            verifyPath.value = editedFirst;
+            verifyPath.dispatchEvent(new InputEvent("input", { bubbles: true }));
+
+            assert(verify.querySelector(".agent-module-header").textContent.includes(editedFirst),
+                "Verify-root header did not update after editing");
+
+            $("gridInputMode").click();
+
+            await until(() => $("gridInputMode").getAttribute("aria-pressed") === "true",
+                "Could not enter Grid with edited root tools");
+
+            const verifyCell = $("agentInputArea").querySelector(
+                '.agent-grid-block[data-module-type="verify-root"]');
+
+            const switchCell = $("agentInputArea").querySelector(
+                '.agent-grid-block[data-module-type="switch-root"]');
+
+            const allowedCell = $("agentInputArea").querySelector(
+                '.agent-grid-block[data-module-type="allowed-roots"]');
+
+            assert(verifyCell && switchCell && allowedCell,
+                "Grid did not include all three root tools");
+
+            verifyCell.click();
+
+            equal(findForm("verify-root").querySelector(".agent-tool-path").value,
+                editedFirst, "Tools edit was lost on entering Grid");
+
+            switchCell.click();
+
+            const gridPath = findForm("switch-root").querySelector(".agent-tool-path");
+
+            equal(gridPath.value, second, "Grid changed the original switch-root path");
+
+            gridPath.value = editedSecond;
+            gridPath.dispatchEvent(new InputEvent("input", { bubbles: true }));
+
+            allowedCell.click();
+
+            assert(!findForm("allowed-roots").querySelector("input, textarea, select"),
+                "Grid introduced arguments for allowed-roots");
+
+            $("rawInputMode").click();
+
+            await until(() => $("rawInputMode").getAttribute("aria-pressed") === "true",
+                "Could not serialize edited root tools back to Raw");
+
+            const expected = body.replace(`"${first}"`, `"${editedFirst}"`)
+                .replace(`"${second}"`, `"${editedSecond}"`);
+
+            equal(value("agentRawInput"), expected,
+                "Rendered root edits changed unrelated source or escaped literal backslashes");
+
+            const parsed = await window.copyTerminal.parseAgentInput(combined("agentRawInput"));
+
+            assert(parsed.ok, parsed.error);
+
+            equal(parsed.modules.find(module => module.type === "verify-root").args.path,
+                editedFirst, "Reparsed verification path is incorrect");
+
+            equal(parsed.modules.find(module => module.type === "switch-root").args.path,
+                editedSecond, "Reparsed destination path is incorrect");
+        } finally {
+            $("rawInputMode").click();
+
+            await until(() => $("rawInputMode").getAttribute("aria-pressed") === "true",
+                "Could not restore Raw view after root tool verification");
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
+    await check("Allowed roots Menu loads and manages independent authorization scopes", async () => {
+        const panel = $("allowedRootsPanel");
+        const permanent = $("permanentAllowedRoots");
+        const temporary = $("temporaryAllowedRoots");
+        const add = $("addPermanentAllowedRoot");
+        const reload = $("reloadAllowedRoots");
+        const status = $("allowedRootsStatus");
+        const wasOpen = panel.open;
+
+        function labels(container) {
+            return [...container.querySelectorAll(".allowed-roots-path")]
+                .map(element => element.textContent);
+        }
+
+        function successful() {
+            return status.dataset.state === "success" && !reload.disabled;
+        }
+
+        try {
+            panel.open = true;
+
+            await until(() => successful() && labels(temporary).length === 1,
+                "Allowed roots Menu did not load temporary authorization");
+
+            equal(labels(permanent).length, 0,
+                "Permanent fixture unexpectedly contained a grant");
+
+            assert(labels(temporary)[0].endsWith("temporary-root-fixture"),
+                "Incorrect temporary authorization displayed");
+
+            assert(!add.disabled, "Permanent authorization action remained disabled");
+
+            add.click();
+
+            await until(() => successful() && labels(permanent).length === 1,
+                "Permanent authorization did not appear after selection");
+
+            assert(labels(permanent)[0].endsWith("permanent-root-fixture"),
+                "Incorrect permanent authorization displayed");
+
+            equal(labels(temporary).length, 1,
+                "Adding permanent authorization changed temporary grants");
+
+            temporary.querySelector(".allowed-roots-remove").click();
+
+            await until(() => successful() && labels(temporary).length === 0,
+                "Temporary revocation did not update the Menu");
+
+            equal(labels(permanent).length, 1,
+                "Temporary revocation removed permanent authorization");
+
+            const persisted = await window.copyTerminal.loadAllowedRoots();
+
+            assert(persisted.ok, persisted.error);
+            equal(persisted.permanent.length, 1, "Permanent grant was not persisted");
+            equal(persisted.temporary.length, 0, "Temporary grant survived revocation");
+
+            permanent.querySelector(".allowed-roots-remove").click();
+
+            await until(() => successful() && labels(permanent).length === 0,
+                "Permanent revocation did not update the Menu");
+
+            reload.click();
+
+            await until(successful, "Permission reload failed");
+
+            equal(labels(permanent).length, 0, "Removed permanent grant reappeared");
+            equal(labels(temporary).length, 0, "Removed temporary grant reappeared");
+        } finally {
+            panel.open = wasOpen;
         }
     });
 
@@ -4291,6 +4548,232 @@ async function verifyWorkspace(data) {
             setEditor("afterOutput", original.after);
             $("processedOutputMode").click();
         }
+    });
+
+    await check("Manual root entry grants permission only after committing the selection", async () => {
+        const input = $("rootFolder");
+        const original = {
+            value: input.value,
+            source: input.dataset.rootSource,
+            dirty: input.dataset.rootDirty
+        };
+
+        // Obtain the existing isolated directory through the fixture
+        // picker, then remove its permanent permission before testing.
+        const selection = await window.copyTerminal.addPermanentAllowedRoot();
+
+        assert(selection.ok, selection.error);
+
+        const destination = selection.permanent.find(root =>
+            root.endsWith("permanent-root-fixture"));
+
+        assert(destination, "Manual selection fixture is unavailable");
+
+        await window.copyTerminal.removeAllowedRoot("permanent", destination);
+        await window.copyTerminal.removeAllowedRoot("temporary", destination);
+
+        function edit(directory) {
+            input.value = directory;
+            input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        }
+
+        function pressEnter() {
+            input.dispatchEvent(new KeyboardEvent("keydown", {
+                key: "Enter", bubbles: true, cancelable: true
+            }));
+        }
+
+        async function grants() {
+            const result = await window.copyTerminal.loadAllowedRoots();
+
+            assert(result.ok, result.error);
+
+            return result.temporary;
+        }
+
+        try {
+            edit(destination);
+
+            equal(input.dataset.rootDirty, "true", "Manual edit was not tracked");
+
+            assert(!(await grants()).includes(destination),
+                "Typing granted permission before committing the selection");
+
+            pressEnter();
+
+            await until(() => input.dataset.rootDirty === "false" && !input.readOnly,
+                "Enter did not commit the manual root");
+
+            equal(input.value, destination, "Committed root is incorrect");
+
+            assert((await grants()).includes(destination),
+                "Enter did not create temporary permission");
+
+            await window.copyTerminal.removeAllowedRoot("temporary", destination);
+
+            // An unchanged field must not recreate a revoked grant.
+            pressEnter();
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+
+            await sleep(100);
+
+            assert(!(await grants()).includes(destination),
+                "Unchanged root recreated revoked permission");
+
+            // Explicitly editing and committing the same path again
+            // constitutes a new manual selection.
+            edit(destination);
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+
+            await until(() => input.dataset.rootDirty === "false" && !input.readOnly,
+                "Change event did not commit the manually selected root");
+
+            assert((await grants()).includes(destination),
+                "Change event did not grant temporary permission");
+
+            const before = JSON.stringify(await grants());
+
+            edit(destination + "\\nonexistent-root-for-verification");
+            pressEnter();
+
+            await until(() => !input.readOnly,
+                "Invalid root selection did not settle");
+
+            equal(input.dataset.rootDirty, "true",
+                "Invalid selection was incorrectly marked as saved");
+
+            equal(JSON.stringify(await grants()), before,
+                "Invalid root selection changed authorization");
+        } finally {
+            await window.copyTerminal.removeAllowedRoot("temporary", destination);
+
+            input.value = original.value;
+
+            for (const [key, previous] of [
+                ["rootSource", original.source], ["rootDirty", original.dirty]
+            ]) {
+                if (previous === undefined) delete input.dataset[key];
+                else input.dataset[key] = previous;
+            }
+
+            input.dispatchEvent(new Event("copyterminal-root-changed"));
+        }
+    });
+
+    await check("History retains root transitions without changing the current application root", async () => {
+        const first = "C:\\Example\\Initial root";
+        const second = "D:\\Example\\Second root";
+        const third = "E:\\Example\\Final root";
+
+        const source = [
+            "@agent-start",
+            "~~:section title=Root-transitions",
+            `~~:switch-root "${second}"`,
+            `~~:switch-root "${third}"`,
+            '~~:switch-root "C:\\Unauthorized"',
+            "@agent-end"
+        ].join("\n");
+
+        const parsed = await window.copyTerminal.parseAgentInput(source);
+
+        assert(parsed.ok, parsed.error);
+
+        const invocations = [...AgentExecutionIdentity.enumerate(parsed.modules)];
+        const section = invocations.find(item => item.kind === "section");
+        const tools = invocations.filter(item => item.kind === "tool");
+
+        equal(tools.length, 3, "Incorrect root History fixture");
+
+        const visibleRoot = $("rootFolder").value;
+        const permissionState = await window.copyTerminal.loadAllowedRoots();
+
+        const id = RunHistory.start({
+            mode: "agent",
+            input: parsed.modules,
+            effectiveSource: source,
+            inputSource: { prefix: "", raw: source, suffix: "" },
+            cwd: first
+        });
+
+        RunHistory.handleEvent({
+            event: "section-start", sectionId: section.id
+        });
+
+        function startTool(tool) {
+            RunHistory.handleEvent({
+                event: "tool-start", sectionId: section.id, toolId: tool.id
+            });
+        }
+
+        function endTool(tool, status) {
+            RunHistory.handleEvent({
+                event: "tool-end", sectionId: section.id, toolId: tool.id, status
+            });
+        }
+
+        function transition(tool, previousRoot, root) {
+            RunHistory.handleEvent({
+                event: "root-changed", sectionId: section.id,
+                toolId: tool.id, previousRoot, root
+            });
+        }
+
+        startTool(tools[0]);
+        transition(tools[1], first, third); // Not the active tool.
+        transition(tools[0], first, second);
+        transition(tools[0], first, second); // Duplicate event.
+        endTool(tools[0], "done");
+
+        startTool(tools[1]);
+        transition(tools[1], first, third); // Incorrect previous root.
+        transition(tools[1], second, third);
+        endTool(tools[1], "done");
+
+        startTool(tools[2]);
+        endTool(tools[2], "failed");
+
+        RunHistory.handleEvent({
+            event: "section-end", sectionId: section.id, status: "failed"
+        });
+
+        RunHistory.finish({ code: 1, signal: null });
+
+        const entry = document.querySelector(`[data-history-id="${id}"]`);
+
+        assert(entry, "Root transition History entry missing");
+
+        const summary = entry.querySelector(".history-root-summary");
+        const transitions = [...entry.querySelectorAll(".history-root-transition")];
+
+        assert(summary, "Root summary missing");
+
+        equal(summary.textContent,
+            `Initial root: ${first}\nFinal root: ${third}\nRoot switches: 2`,
+            "History root summary is incorrect");
+
+        equal(transitions.length, 2,
+            "History accepted duplicate, unrelated or failed root transitions");
+
+        equal(transitions[0].textContent, `From: ${first}\nTo: ${second}`,
+            "First root transition is incorrect");
+
+        equal(transitions[1].textContent, `From: ${second}\nTo: ${third}`,
+            "Second root transition is incorrect");
+
+        equal($("rootFolder").value, visibleRoot,
+            "History events changed the active application root");
+
+        entry.querySelector(".history-load").click();
+
+        await until(() => combined("agentRawInput") === source,
+            "Root transition History source could not be restored");
+
+        equal($("rootFolder").value, visibleRoot,
+            "Loading History silently changed the application root");
+
+        equal(JSON.stringify(await window.copyTerminal.loadAllowedRoots()),
+            JSON.stringify(permissionState),
+            "Loading History changed authorization state");
     });
 
     return results;

@@ -38,11 +38,56 @@ On the first launch, the user's home directory is used.
 ## Persistence
 
 - Selecting a folder with Browse saves it immediately.
-- Manually changing the root and running Shell or Agent saves it.
+- Manually changing the root and committing it with Enter, focus departure or Run saves it.
 - A CLI startup directory overrides the saved root for that launch.
 - Launching and executing commands with `copycli` does not overwrite the saved root unless the user explicitly changes the selected directory.
 - An unavailable saved root is not automatically overwritten by the fallback directory.
 - Root settings are stored in Electron's user-data directory, independently of the project repository.
+
+## Controlled Agent root management
+
+Agent batches support three additional tools:
+
+    ~~:verify-root "C:\DevProjects\FirstProject"
+    ~~:switch-root "C:\DevProjects\SecondProject"
+    ~~:allowed-roots
+
+Verify-root asserts the current root without changing it. Switch-root changes the active root for subsequent operations and updates the application's ROOT field. Allowed-roots lists current and authorized roots without modifying permissions.
+
+Both root guards require exactly one double-quoted absolute directory path. Unlike key/value arguments, backslashes are literal, including UNC prefixes and trailing directory separators.
+
+A failed verification or switch aborts the entire batch, even in a section configured to continue after ordinary tool failures.
+
+### Managing permissions
+
+Open Allowed roots in the application Menu.
+
+- Add permanent root opens a native directory picker. Permanent permissions are shared between instances and survive restart.
+- Selecting a root through Browse or committing a manually entered root with Enter, focus departure or Run grants temporary permission for that instance after successful validation and persistence.
+- Editing the root field does not grant authorization until the selection is committed.
+- Temporary permissions expire on application restart and can be revoked independently of permanent permissions.
+- Reload permissions refreshes the displayed authorization lists. The authorization service reads permanent configuration again before each switch.
+- An authorized directory includes its canonical descendants, but not unrelated parents, siblings or junction destinations outside authorized directories.
+- Removing authorization does not delete files or interrupt an operation already executing.
+- An unavailable or redirected authorization remains listed but inactive.
+
+Launching through copycli or restoring the previously saved root does not grant temporary authorization. Selecting an initial root and authorizing it as a future switch destination are separate actions.
+
+Agent switches change the current instance's active root without modifying the saved startup preference or adding permission. History records the initial root, successful transitions and final root. Loading History does not select or authorize its historical root.
+
+### Git tracking
+
+A batch that visits multiple Git repositories increments the run counter once per distinct repository observed on entry. Visiting another directory within the same repository does not increment its counter again.
+
+Multi-root footers report repository-specific tracking information. Read-only classification remains conservative and applies to the complete batch.
+
+### Safety boundary
+
+Controlled root management prevents accidental changes of execution root. It is not a filesystem sandbox. PowerShell, Exec and Git retain their existing filesystem capabilities.
+
+Agent tools cannot grant additional authorization through the root management interface. Do not circumvent a denied root switch using other tools.
+
+For exact syntax and behavior, use the built-in Help for verify-root, switch-root, allowed-roots and section.
 
 ## Uninstalling the global command
 

@@ -1,0 +1,77 @@
+.allowed-roots-panel {
+    min-width: 0;
+}
+
+.allowed-roots-panel > summary {
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.allowed-roots-body {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+    padding-top: 8px;
+}
+
+.allowed-roots-heading {
+    font-size: 12px;
+    font-weight: 600;
+    margin-top: 5px;
+}
+
+.allowed-roots-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    max-height: 240px;
+    overflow: auto;
+}
+
+.allowed-roots-entry {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 5px;
+    border: 1px solid rgba(160, 170, 190, 0.18);
+    border-radius: 4px;
+    background: rgba(160, 170, 190, 0.05);
+    min-width: 0;
+}
+
+.allowed-roots-path {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    font-size: 11px;
+    line-height: 1.5;
+    user-select: text;
+}
+
+.allowed-roots-remove {
+    flex: 0 0 auto;
+    font-size: 11px;
+    padding: 2px 6px;
+}
+
+.allowed-roots-empty {
+    font-size: 11px;
+    opacity: 0.65;
+    padding: 3px 0;
+}
+
+.allowed-roots-body > button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+#allowedRootsStatus[data-state="error"] {
+    color: #ff9a9a;
+}
+
+#allowedRootsStatus[data-state="success"] {
+    color: #9bd6a7;
+}

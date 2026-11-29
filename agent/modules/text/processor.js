@@ -3,6 +3,7 @@ const os = require("node:os");
 const { performance } = require("node:perf_hooks");
 
 const MAX_TIMER_DELAY = 2147483647;
+const ROOT_GUARDS = new Set(["verify-root", "switch-root"]);
 
 const { validateToolResult } = require("../../tools/tool-result");
 const { normalizeSectionConfig } = require("../../section-config");
@@ -65,6 +66,9 @@ function getToolArguments(module) {
         case "tree":
         case "search":
         case "help":
+        case "verify-root":
+        case "switch-root":
+        case "allowed-roots":
             return module.args;
         default:
             return module.value;
@@ -75,7 +79,7 @@ function yieldExecution() {
     return new Promise(resolve => setTimeout(resolve, 1));
 }
 
-function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", onOutput, onExit, getGitTracking }) {
+function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
@@ -88,7 +92,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     const startedAt = Date.now();
-    const rootFolder = path.resolve(cwd?.trim() || os.homedir());
+    let rootFolder = path.resolve(cwd?.trim() || os.homedir());
     const availableTools = Object.keys(tools);
 
     const stats = {
@@ -314,8 +318,19 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
         try {
             if (!state.stopped && !checkDeadline(section)) {
+                const rootCapabilities = {};
+
+                if (module.type === "switch-root" && typeof rootAuthorization?.resolveSwitch === "function") {
+                    rootCapabilities.resolveRootSwitch = value => rootAuthorization.resolveSwitch(value);
+                }
+
+                if (module.type === "allowed-roots" && typeof rootAuthorization?.list === "function") {
+                    rootCapabilities.listAllowedRoots = () => rootAuthorization.list();
+                }
+
                 const rawResult = await tool.run(getToolArguments(module), {
                     cwd: rootFolder,
+                    ...rootCapabilities,
                     signal: controller.signal,
                     sectionSettings: section.settings,
                     deadline: section.deadline,
@@ -355,6 +370,24 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
                     if (streamedOutput && result.output?.length) {
                         throw new Error("Invalid tool result: a tool cannot both stream and return content output.");
+                    }
+
+                    if (module.type === "switch-root" && result.ok) {
+                        if (typeof result.nextRoot !== "string" || !path.isAbsolute(result.nextRoot)) {
+                            throw new Error("Invalid root transition: expected an authorized absolute directory.");
+                        }
+
+                        checkpoint();
+
+                        const previousRoot = rootFolder;
+                        rootFolder = result.nextRoot;
+
+                        event("root-changed", {
+                            sectionId: section.id,
+                            toolId: item.id,
+                            previousRoot,
+                            root: rootFolder
+                        });
                     }
 
                     if (result.output !== undefined) {
@@ -503,8 +536,13 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
     void (async () => {
         try {
+            // Observe the accepted run before any tool can modify HEAD.
+            // Initial tracking occurs outside cumulative section deadlines.
+            if (prepareGitTracking) await prepareGitTracking();
+
             let stopAfterSection = false;
             let stoppedByTimeout = false;
+            let stoppedByRootGuard = false;
 
             for (const section of plan.sections) {
                 if (state.stopped || stopAfterSection) break;
@@ -524,19 +562,44 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     } else {
                         const status = await executeTool(section, item);
 
-                        if (status === "interrupted") break;
+                        if (status === "done" && item.module.type === "switch-root" && prepareGitTracking) {
+                            // The root transition event has already queued
+                            // the new repository observation. Finish it
+                            // before another operation can modify that repo.
+                            await prepareGitTracking();
+                        }
+
+                        const rootGuard = ROOT_GUARDS.has(item.module.type);
+
+                        if (status === "interrupted") {
+                            if (rootGuard && !state.stopped) {
+                                stoppedByRootGuard = true;
+                                stopAfterSection = true;
+                            }
+
+                            break;
+                        }
 
                         if (status === "failed") {
                             failed = true;
 
-                            if (section.settings.error !== "continue-next-tool") {
-                                const policy = section.settings.error;
+                            if (rootGuard || section.settings.error !== "continue-next-tool") {
+                                const policy = rootGuard ? "stop" : section.settings.error;
 
-                                emit(`[Error policy] ${policy}: skipping remaining operations.\r\n`, true, {
+                                if (rootGuard) stoppedByRootGuard = true;
+
+                                const message = rootGuard
+                                    ? "[Error policy] stop: root guard failed; skipping all remaining operations.\r\n"
+                                    : `[Error policy] ${policy}: skipping remaining operations.\r\n`;
+
+                                emit(message, true, {
                                     stream: "agent", kind: "structural", navigationRole: "skip-policy"
                                 });
 
-                                skipPendingItems(section, `Skipped by error=${policy}.`);
+                                skipPendingItems(section, rootGuard
+                                    ? "Skipped after failed root guard."
+                                    : `Skipped by error=${policy}.`);
+
                                 stopAfterSection = policy === "stop";
 
                                 break;
@@ -566,7 +629,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     skipPendingItems(section, reason);
                     endSection(section, "interrupted");
 
-                    if (section.settings.error === "stop") {
+                    if (section.settings.error === "stop" || stoppedByRootGuard) {
                         stopAfterSection = true;
                         stoppedByTimeout = true;
                     }
@@ -582,9 +645,11 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 await finish(null, "stopped");
             } else {
                 if (stopAfterSection) {
-                    skipPendingSections(stoppedByTimeout
-                        ? "Skipped after section timeout with error=stop."
-                        : "Skipped by error=stop.");
+                    skipPendingSections(stoppedByRootGuard
+                        ? "Skipped after failed or interrupted root guard."
+                        : stoppedByTimeout
+                            ? "Skipped after section timeout with error=stop."
+                            : "Skipped by error=stop.");
                 }
 
                 if (stoppedByTimeout) {

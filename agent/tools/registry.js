@@ -12,7 +12,10 @@
         "tree",
         "git",
         "search",
-        "help"
+        "help",
+        "verify-root",
+        "switch-root",
+        "allowed-roots"
     ]);
 
     // Documentation-only topics are deliberately not registered

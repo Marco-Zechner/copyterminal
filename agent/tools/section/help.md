@@ -1,5 +1,15 @@
 # section - Execution and output configuration directive
 
+## Root guard exception
+
+Failed verify-root and switch-root operations abort all remaining operations, regardless of the configured section error policy.
+
+An interrupted root guard also prevents execution from continuing in later sections. Successful switches update the working directory for subsequent tools and remain in effect after the section ends.
+
+A failed switch leaves the previously selected root unchanged. Earlier successful operations are not rolled back.
+
+Allowed-roots is a read-only inspection tool and follows ordinary section error policies.
+
 ## Purpose
 
 Group Agent operations and define shared execution and output settings.

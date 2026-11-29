@@ -34,6 +34,9 @@ app.commandLine.appendSwitch("enable-features", enabledFeatures.join(","));
 const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config");
 const { createRunTracker, isReadOnlyAgentRun, configureTrackingStore, getTracking } = require("./agent/modules/text/git-tracking");
 const { createRootConfig } = require("./root-config");
+const { createAllowedRootsConfig, createRootAuthorization } = require("./allowed-roots");
+const { createRootSession } = require("./root-session");
+const { createRootPermissionActions } = require("./root-permission-actions");
 
 configureTrackingStore(path.join(sharedUserDataDirectory, "git-tracking"));
 const APP_STARTED_AT = new Date().toLocaleString();
@@ -41,7 +44,21 @@ const APP_STARTED_AT = new Date().toLocaleString();
 const globalIgnoreConfig = createGlobalIgnoreConfig();
 const menuSettingsConfig = require("./settings-config").createSettingsConfig();
 
-let rootConfig = null;
+const allowedRootsConfig = createAllowedRootsConfig(
+    path.join(sharedUserDataDirectory, "allowed-roots.json")
+);
+
+const rootAuthorization = createRootAuthorization({
+    config: allowedRootsConfig
+});
+
+// The execution engine receives no grant or revocation capabilities.
+const executionRootAuthorization = Object.freeze({
+    resolveSwitch: value => rootAuthorization.resolveSwitch(value),
+    list: () => rootAuthorization.list()
+});
+
+let rootSession = null;
 
 const modules = {
     shell: require("./shell"),
@@ -161,11 +178,11 @@ ipcMain.handle("git-tracking:get", async (_event, cwd) => {
 
 ipcMain.handle("root:load", () => {
     try {
-        if (!rootConfig) throw new Error("Root settings are not initialized.");
+        if (!rootSession) throw new Error("Root settings are not initialized.");
 
         return {
             ok: true,
-            ...rootConfig.load(process.env.COPYTERMINAL_START_ROOT)
+            ...rootSession.load()
         };
     } catch (error) {
         return { ok: false, error: error.message };
@@ -174,9 +191,57 @@ ipcMain.handle("root:load", () => {
 
 ipcMain.handle("root:save", (_event, value) => {
     try {
-        if (!rootConfig) throw new Error("Root settings are not initialized.");
+        if (!rootSession) throw new Error("Root settings are not initialized.");
 
-        return { ok: true, path: rootConfig.save(value) };
+        if (activeMode || shutdown.isClosing()) {
+            throw new Error("Cannot manually select a root during execution or shutdown.");
+        }
+
+        return { ok: true, path: rootSession.selectManual(value) };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
+const rootPermissionActions = createRootPermissionActions({
+    config: allowedRootsConfig,
+    authorization: rootAuthorization,
+    isClosing: () => shutdown.isClosing(),
+    async chooseDirectory() {
+        const options = {
+            title: "Add permanent allowed root",
+            properties: ["openDirectory"]
+        };
+
+        const win = BrowserWindow.getFocusedWindow();
+
+        const result = await (win && !win.isDestroyed()
+            ? dialog.showOpenDialog(win, options)
+            : dialog.showOpenDialog(options));
+
+        return result.canceled ? null : result.filePaths[0];
+    }
+});
+
+ipcMain.handle("allowed-roots:load", () => {
+    try {
+        return rootPermissionActions.load();
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
+ipcMain.handle("allowed-roots:add-permanent", async () => {
+    try {
+        return await rootPermissionActions.addPermanent();
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
+ipcMain.handle("allowed-roots:remove", (_event, request) => {
+    try {
+        return rootPermissionActions.remove(request?.scope, request?.directory);
     } catch (error) {
         return { ok: false, error: error.message };
     }
@@ -284,8 +349,20 @@ ipcMain.handle("terminal:start", (event, request) => {
             appVersion: app.getVersion(),
             appStartedAt: APP_STARTED_AT,
             getGitTracking: () => runTracker.get(),
+            prepareGitTracking: mode === "agent" ? () => runTracker.waitForVisits() : undefined,
+            rootAuthorization: mode === "agent" ? executionRootAuthorization : undefined,
             onOutput: (value, metadata = {}) => {
-                if (activeMode === mode && activeSender && !activeSender.isDestroyed()) {
+                if (activeMode !== mode) return;
+
+                if (mode === "agent" && metadata.event === "root-changed") {
+                    // This is an internal execution event, not a manual
+                    // root selection. Do not persist it or grant permission.
+                    rootSession.applySwitch(metadata.root);
+
+                    void runTracker.visit(metadata.root);
+                }
+
+                if (activeSender && !activeSender.isDestroyed()) {
                     activeSender.send("terminal:output", { ...metadata, text: String(value ?? ""), stream: metadata?.stream ?? "agent" });
                 }
             },
@@ -339,7 +416,11 @@ app.on("before-quit", event => {
 });
 
 app.whenReady().then(() => {
-    rootConfig = createRootConfig(path.join(sharedUserDataDirectory, "root-settings.json"));
+    rootSession = createRootSession({
+        rootConfig: createRootConfig(path.join(sharedUserDataDirectory, "root-settings.json")),
+        authorization: rootAuthorization,
+        startupRoot: process.env.COPYTERMINAL_START_ROOT
+    });
 
     // Profile recovery is independent of window creation and startup.
     void sweepAbandonedProfiles(instanceProfile.root).then(results => {

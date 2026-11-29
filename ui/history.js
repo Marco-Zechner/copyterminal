@@ -1076,6 +1076,18 @@
         row.append(icon, title, stats);
         parent.append(row);
 
+        if (section.rootTransition) {
+            const transition = section.rootTransition;
+            const detail = document.createElement("div");
+
+            detail.className = "history-root-transition";
+            detail.textContent = `From: ${transition.previousRoot}\nTo: ${transition.root}`;
+            detail.title = detail.textContent;
+
+            indentHistoryRow(detail, depth);
+            parent.append(detail);
+        }
+
         // Summaries are siblings of section rows, not their indented children.
         appendTestResults(parent, section.testResults, section.id, section.title,
             navigable ? entry : null);
@@ -1162,6 +1174,20 @@
             if (entry.expanded) {
                 const details = document.createElement("div");
                 details.className = "history-details";
+
+                if (entry.initialRoot) {
+                    const roots = document.createElement("div");
+
+                    roots.className = "history-summary history-root-summary";
+
+                    roots.textContent = entry.rootTransitions.length
+                        ? `Initial root: ${entry.initialRoot}\nFinal root: ${entry.finalRoot}\nRoot switches: ${entry.rootTransitions.length}`
+                        : `Root: ${entry.initialRoot}`;
+
+                    roots.title = roots.textContent;
+
+                    details.append(roots);
+                }
 
                 if (entry.sections.length) {
                     const sectionList = document.createElement("div");
@@ -1258,6 +1284,9 @@
             inputSource: clone(inputSource),
             effectiveSource: typeof effectiveSource === "string" ? effectiveSource : null,
             cwd: typeof cwd === "string" ? cwd : null,
+            initialRoot: typeof cwd === "string" ? cwd : null,
+            finalRoot: typeof cwd === "string" ? cwd : null,
+            rootTransitions: [],
             inputView: mode === "agent" && ["tools", "grid"].includes(inputView) ? inputView : "raw",
             selectedModule: mode === "agent" && Number.isInteger(selectedModule) && selectedModule >= 0
                 ? selectedModule : null,
@@ -1428,6 +1457,40 @@
         } else if (event === "tool-start") {
             const tool = findSection(current.sections, metadata.toolId);
             if (tool) { tool.status = "running"; current.activeAgentTool = tool; }
+        } else if (event === "root-changed") {
+            const tool = current.activeAgentTool;
+
+            if (current.mode !== "agent" || !tool
+                || tool.id !== metadata.toolId
+                || current.activeAgentSection?.id !== metadata.sectionId
+                || current.input?.[tool.moduleIndex]?.type !== "switch-root"
+                || tool.rootTransition
+                || typeof metadata.previousRoot !== "string"
+                || typeof metadata.root !== "string"
+                || !metadata.previousRoot.length || !metadata.root.length) {
+                return;
+            }
+
+            if (current.rootTransitions.length && current.finalRoot !== metadata.previousRoot) {
+                return;
+            }
+
+            // The first transition supplies the actual backend root,
+            // including normalization performed when the run started.
+            if (!current.rootTransitions.length) {
+                current.initialRoot = metadata.previousRoot;
+            }
+
+            const transition = {
+                sectionId: metadata.sectionId,
+                toolId: metadata.toolId,
+                previousRoot: metadata.previousRoot,
+                root: metadata.root
+            };
+
+            current.rootTransitions.push(transition);
+            current.finalRoot = transition.root;
+            tool.rootTransition = { ...transition };
         } else if (event === "tool-end") {
             if (current.rawLineBuffer) { inspectRawLine(current, current.rawLineBuffer); current.rawLineBuffer = ""; }
             const tool = findSection(current.sections, metadata.toolId);

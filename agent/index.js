@@ -13,13 +13,13 @@ function parse(input) {
     return parser.parse(input, toolNames);
 }
 
-function run({ input, cwd, appVersion, appStartedAt, onOutput, onExit, getGitTracking }) {
+function run({ input, cwd, appVersion, appStartedAt, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking }) {
     const parsed = parse(input);
 
     if (!parsed.ok) return parsed;
 
     return textProcessor.run({
-        input: parsed.modules, cwd, tools, appVersion, appStartedAt, onOutput, onExit, getGitTracking
+        input: parsed.modules, cwd, tools, appVersion, appStartedAt, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking
     });
 }
 

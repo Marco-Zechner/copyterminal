@@ -280,6 +280,33 @@ function parseHeader(line, transportEscaped, toolNames) {
         raw = raw.replace(/(?:[ \t]+\\|(?<=["'`])\\)$/, "").trimEnd();
     }
 
+    if (type === "verify-root" || type === "switch-root") {
+        // Root tools use one positional double-quoted directory path.
+        // Unlike key/value arguments, backslashes remain literal,
+        // including UNC prefixes and trailing directory separators.
+        const match = /^"([^"\0]+)"$/.exec(raw);
+
+        if (!match || !match[1].trim()) {
+            syntaxError(
+                `${type} requires exactly one double-quoted absolute directory path.`,
+                offset, "AGENT_ROOT_ARGUMENT", offset + raw.length
+            );
+        }
+
+        return { type, args: { path: match[1] }, value: raw };
+    }
+
+    if (type === "allowed-roots") {
+        if (raw.length) {
+            syntaxError(
+                "allowed-roots accepts no arguments.",
+                offset, "AGENT_ROOT_ARGUMENT", offset + raw.length
+            );
+        }
+
+        return { type, args: {}, value: "" };
+    }
+
     if (raw.startsWith("`")) {
         if (raw.length < 2 || !raw.endsWith("`")) {
             syntaxError("Missing closing inline-code backtick.", offset, undefined, offset + raw.length);

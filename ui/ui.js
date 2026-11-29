@@ -562,7 +562,10 @@
         })
         : null;
 
-    rootFolder.addEventListener("input", () => gitStatusController?.schedule());
+    rootFolder.addEventListener("input", () => {
+        rootFolder.dataset.rootDirty = "true";
+        gitStatusController?.schedule();
+    });
     rootFolder.addEventListener("change", () => gitStatusController?.rootChanged());
     rootFolder.addEventListener("copyterminal-root-changed", () => gitStatusController?.rootChanged());
 
@@ -601,6 +604,8 @@
 
     function setRunning(running) {
         state.isRunning = running;
+        rootFolder.readOnly = running;
+        browseButton.disabled = running;
         refreshRunControls();
         stopButton.disabled = !running;
         refreshSharingControls();
@@ -1295,6 +1300,17 @@
 
     window.copyTerminal.onOutput(value => {
         if (value?.event) {
+            if (value.event === "root-changed" && state.isRunning
+                && state.mode === "agent" && typeof value.root === "string") {
+                rootFolder.value = value.root;
+                rootFolder.dataset.rootSource = "agent";
+                rootFolder.dataset.rootDirty = "false";
+
+                // Refresh root-dependent UI without invoking the manual
+                // root persistence or temporary authorization handlers.
+                rootFolder.dispatchEvent(new Event("copyterminal-root-changed"));
+            }
+
             window.RunHistory.handleEvent(value);
 
             // A section can finish without producing additional visible
@@ -1362,7 +1378,64 @@
     processedOutputModeButton.addEventListener("click", () => setOutputView("processed"));
     rawOutputModeButton.addEventListener("click", () => setOutputView("raw"));
 
+    let pendingManualRootSave = null;
+
+    function commitManualRoot() {
+        if (pendingManualRootSave) return pendingManualRootSave;
+
+        if (state.preparing || state.isRunning || state.viewBusy
+            || rootFolder.dataset.rootDirty !== "true") {
+            return Promise.resolve(true);
+        }
+
+        const requested = rootFolder.value.trim();
+
+        // Prevent additional editing until this explicit selection
+        // has been acknowledged by the main process.
+        rootFolder.readOnly = true;
+
+        pendingManualRootSave = Promise.resolve().then(async () => {
+            try {
+                const result = await window.copyTerminal.saveRootFolder(requested);
+
+                if (!result.ok) throw new Error(result.error);
+
+                rootFolder.value = result.path;
+                rootFolder.dataset.rootSource = "saved";
+                rootFolder.dataset.rootDirty = "false";
+
+                rootFolder.dispatchEvent(new Event("copyterminal-root-changed"));
+                setStatus("Root folder saved · temporary permission granted", "success");
+
+                return true;
+            } catch (error) {
+                setStatus(`Root selection failed: ${error.message}`, "error");
+
+                return false;
+            }
+        }).finally(() => {
+            pendingManualRootSave = null;
+            rootFolder.readOnly = state.isRunning;
+        });
+
+        return pendingManualRootSave;
+    }
+
+    rootFolder.addEventListener("change", () => {
+        void commitManualRoot();
+    });
+
+    rootFolder.addEventListener("keydown", event => {
+        if (event.key !== "Enter" || event.isComposing) return;
+
+        event.preventDefault();
+
+        void commitManualRoot();
+    });
+
     browseButton.addEventListener("click", async () => {
+        if (pendingManualRootSave) await pendingManualRootSave;
+
         if (state.preparing || state.isRunning || state.viewBusy) return;
 
         try {
@@ -1379,7 +1452,7 @@
                 rootFolder.value = result.path;
                 rootFolder.dataset.rootSource = "saved";
                 rootFolder.dataset.rootDirty = "false";
-                void gitStatusController?.rootChanged();
+                rootFolder.dispatchEvent(new Event("copyterminal-root-changed"));
                 setStatus("Root folder saved", "success");
             }
         } catch (error) {
@@ -1453,6 +1526,8 @@
     }
 
     runButton.addEventListener("click", async () => {
+        if (pendingManualRootSave && !(await pendingManualRootSave)) return;
+
         if (state.isRunning || state.preparing || state.viewBusy || state.invalidated) return;
 
         let cwd = rootFolder.value.trim();
@@ -1513,7 +1588,7 @@
 
             if (!validatePreparedRun({ mode, source, cwd }, "preparation")) return;
 
-            if (cwd && rootFolder.dataset.rootDirty === "true") {
+            if (rootFolder.dataset.rootDirty === "true") {
                 const rootResult = await window.copyTerminal.saveRootFolder(cwd);
 
                 if (!rootResult.ok) throw new Error(rootResult.error);
@@ -1525,7 +1600,7 @@
                 rootFolder.dataset.rootSource = "saved";
                 rootFolder.dataset.rootDirty = "false";
 
-                void gitStatusController?.rootChanged();
+                rootFolder.dispatchEvent(new Event("copyterminal-root-changed"));
             }
 
             // Capture the current fragment arrangement. The combined

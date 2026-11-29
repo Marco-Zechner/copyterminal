@@ -300,10 +300,30 @@
             return { type, args: {}, tokens };
         }
 
-        if (type === "echo") {
+        if (type === "echo" || type === "allowed-roots") {
             tokens.push(remainder);
 
             return { type, args: {}, tokens };
+        }
+
+        if (type === "verify-root" || type === "switch-root") {
+            const match = /^([ \t]*)("[^"\0]+")([ \t]*)$/.exec(remainder);
+
+            if (!match) {
+                // Leave malformed positional arguments intact. The
+                // authoritative parser supplies the syntax diagnostic.
+                tokens.push(remainder);
+
+                return { type, args: {}, tokens };
+            }
+
+            tokens.push(match[1], token("string", match[2]), match[3]);
+
+            return {
+                type,
+                args: { path: match[2].slice(1, -1) },
+                tokens
+            };
         }
 
         const parsed = tokenizeArguments(remainder);

@@ -52,6 +52,42 @@
         const escaped = original.transportEscaped === true;
         const encode = text => escaped ? encodeTransport(text) : text;
 
+        if (module.type === "verify-root" || module.type === "switch-root") {
+            const directory = module.args?.path;
+
+            if (typeof directory !== "string" || !directory.trim()
+                || /["\r\n\0]/.test(directory)) {
+                throw new Error(
+                    `${INVOCATION_PREFIX}${module.type} requires one non-empty directory path without quotation marks or line breaks.`
+                );
+            }
+
+            const raw = source.slice(original.sourceStart, original.sourceEnd);
+
+            if (directory === original.args?.path) return raw;
+
+            const previous = `"${original.args?.path ?? ""}"`;
+            const position = raw.indexOf(previous);
+
+            if (position < 0 || raw.indexOf(previous, position + previous.length) !== -1) {
+                throw new Error("Cannot locate the original root path. Return to Raw and reparse.");
+            }
+
+            // Root paths have literal backslashes, unlike ordinary
+            // key/value arguments. Replace only the positional argument.
+            // Retain original indentation, casing and transport suffixes.
+            return raw.slice(0, position) + `"${directory}"`
+                + raw.slice(position + previous.length);
+        }
+
+        if (module.type === "allowed-roots") {
+            if (Object.keys(module.args ?? {}).length) {
+                throw new Error(`${INVOCATION_PREFIX}allowed-roots accepts no arguments.`);
+            }
+
+            return source.slice(original.sourceStart, original.sourceEnd);
+        }
+
         if (module.type === "exec") {
             const value = module.value ?? "";
 

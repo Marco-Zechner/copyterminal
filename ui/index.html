@@ -9,7 +9,9 @@
 <link rel="stylesheet" href="syntax-highlight.css">
 <link rel="stylesheet" href="output-highlight.css">
 <link rel="stylesheet" href="history-navigation.css">
+<link rel="stylesheet" href="history-roots.css">
 <link rel="stylesheet" href="wrong-mode.css">
+<link rel="stylesheet" href="allowed-roots.css">
 <link rel="stylesheet" href="agent-grid.css">
 <link rel="stylesheet" href="duplicate-dialog.css">
 <link rel="stylesheet" href="live-diagnostics.css">
@@ -152,6 +154,30 @@
                     <button id="replaceAppearanceReset">Restore defaults</button>
                     <div class="side-card-text">Applies to replace payloads in Raw and Tools.</div>
                 </div>
+                <details id="allowedRootsPanel" class="side-card allowed-roots-panel">
+                    <summary class="side-card-title">Allowed roots</summary>
+                    <div class="allowed-roots-body">
+                        <div class="side-card-text">
+                            Controls Agent root switching. Canonical descendants of allowed directories are included.
+                        </div>
+
+                        <div class="allowed-roots-heading">Permanent</div>
+                        <div class="side-card-text">Shared between instances and retained after restart.</div>
+                        <div id="permanentAllowedRoots" class="allowed-roots-list" role="list" aria-label="Permanent allowed roots"></div>
+                        <button id="addPermanentAllowedRoot" type="button" disabled>Add permanent root...</button>
+
+                        <div class="allowed-roots-heading">Temporary</div>
+                        <div class="side-card-text">Manual root selection grants permission for this instance until restart or revocation.</div>
+                        <div id="temporaryAllowedRoots" class="allowed-roots-list" role="list" aria-label="Temporary allowed roots"></div>
+
+                        <button id="reloadAllowedRoots" type="button">Reload permissions</button>
+                        <div id="allowedRootsStatus" class="side-card-text" role="status" aria-live="polite">Open to load permissions.</div>
+
+                        <div class="side-card-text">
+                            Revocation affects subsequent switches, not the current operation. This is not a filesystem sandbox.
+                        </div>
+                    </div>
+                </details>
                 <div class="side-card">
                     <div class="side-card-title">Agent view</div>
                     <div class="side-card-text" title="Tools view renders parsed agent modules. Raw view edits the body between the markers.">Tools view renders parsed agent modules. Raw view edits the body between the markers.</div>
@@ -341,6 +367,7 @@
     <script src="../agent/tools/tree/ui.js"></script>
     <script src="../agent/tools/git/ui.js"></script>
     <script src="../agent/tools/search/ui.js"></script>
+    <script src="../agent/tools/root-tools-ui.js"></script>
     <script src="../agent/grid-ui.js"></script>
     <script src="../agent/ui.js"></script>
     <script src="../agent/execution-identity.js"></script>
@@ -358,5 +385,6 @@
     <script src="duplicate-dialog.js"></script>
     <script src="ui.js"></script>
     <script src="global-ignore.js"></script>
+    <script src="allowed-roots.js"></script>
 </body>
 </html>
