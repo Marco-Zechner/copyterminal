@@ -602,6 +602,7 @@
         languageForTool,
         tokenizeGit,
         tokenizeArguments,
+        tokenizeHeader,
         tokenizeAgent
     };
 

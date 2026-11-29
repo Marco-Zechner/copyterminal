@@ -7,6 +7,7 @@ const MAX_TIMER_DELAY = 2147483647;
 const { validateToolResult } = require("../../tools/tool-result");
 const { normalizeSectionConfig } = require("../../section-config");
 const { createOutputProcessor } = require("./output-processor");
+const { getOutputLanguage } = require("../../output-language");
 const { createTestResultCapture } = require("../../../test-results/capture");
 const { toolCall, ensureNewline } = require("../../tools/file-utils");
 
@@ -230,7 +231,10 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function endTool(section, item, status, error = null, exitCode) {
-        if (item.status === "running") outputProcessor.flush();
+        if (item.status === "running") {
+            outputProcessor.flush();
+            outputProcessor.setContentLanguage(null);
+        }
 
         item.status = status;
 
@@ -281,6 +285,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         state.activeController = controller;
         item.status = "running";
         stats.startedToolCalls++;
+
+        outputProcessor.setContentLanguage(getOutputLanguage(module));
 
         event("tool-start", {
             toolId: item.id,

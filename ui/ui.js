@@ -266,7 +266,7 @@
         window.LineEditor.attach(textarea, {
             preserveSource: sourceEditors.has(textarea) ||
                 textarea === beforeOutput || textarea === afterOutput,
-            managedHighlight: sourceEditors.has(textarea),
+            managedHighlight: sourceEditors.has(textarea) || textarea === output,
             diagnostics: sourceEditors.has(textarea)
         });
     });
@@ -280,11 +280,21 @@
         runOutputSuffix: "",
         rawOutput: "",
         processedOutput: "",
+        rawOutputSpans: [],
+        processedOutputSpans: [],
         shellRun: null,
         viewBusy: false,
         preparing: false,
         invalidated: false
     };
+
+    let paintedOutputSource = "";
+    let paintedOutputView = null;
+    let paintedOutputRanges = [];
+
+    const outputRenderer = window.OutputRenderController.create({
+        render: paintOutput
+    });
 
     function getInputEditors(mode = state.mode) {
         return {
@@ -532,6 +542,7 @@
         gitStatusController?.dispose();
         liveDiagnostics.dispose();
         documentHighlight.dispose();
+        outputRenderer.dispose();
     });
 
     if (rootFolder.value.trim()) {
@@ -544,6 +555,7 @@
 
         state.rawOutput = diagnostic;
         state.processedOutput = diagnostic;
+        window.OutputModel.resetMetadata(state, { kind: "error" });
 
         renderOutput();
         output.scrollTop = 0;
@@ -735,24 +747,103 @@
         outputCount.textContent = `${value.length.toLocaleString()} chars · ${lines.toLocaleString()} lines`;
     }
 
-    function renderOutput() {
-        output.value = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
+    function paintOutput(preserveViewport = false) {
+        const raw = state.outputView === "raw";
+        const source = raw ? state.rawOutput : state.processedOutput;
+        const spans = raw ? state.rawOutputSpans : state.processedOutputSpans;
+        const model = window.OutputModel;
+
+        const projection = model.projectDisplayOutput(source, spans, window.Prism);
+        const text = projection?.text ?? window.EditorSource.normalizeEditorText(source);
+        const hiddenRanges = projection?.hiddenRanges ?? [];
+
+        const previousText = output.value;
+        const selectionStart = output.selectionStart;
+        const selectionEnd = output.selectionEnd;
+        const selectionDirection = output.selectionDirection;
+
+        const previousTop = output.scrollTop;
+        const previousLeft = output.scrollLeft;
+
+        const hadSelection = selectionStart !== selectionEnd;
+        const atBottom = output.scrollHeight - output.clientHeight - previousTop <= 3;
+
+        // Compare original source snapshots rather than display text.
+        // Completing a split ANSI sequence can remove characters from
+        // the previously displayed tail without replacing the source.
+        const extendsPrevious = preserveViewport
+            && paintedOutputView === state.outputView
+            && source.startsWith(paintedOutputSource);
+
+        const followTail = !extendsPrevious || (atBottom && !hadSelection);
+
+        let nextStart = selectionStart;
+        let nextEnd = selectionEnd;
+
+        if (extendsPrevious) {
+            const sourceStart = model.mapDisplayOffset(
+                selectionStart, paintedOutputRanges, true
+            );
+
+            const sourceEnd = hadSelection
+                ? model.mapDisplayOffset(selectionEnd, paintedOutputRanges, false)
+                : sourceStart;
+
+            nextStart = model.mapSourceOffset(sourceStart, hiddenRanges);
+            nextEnd = model.mapSourceOffset(sourceEnd, hiddenRanges);
+        }
+
+        window.LineEditor.setProjection(output, null);
+
+        if (previousText !== text) {
+            output.value = text;
+
+            if (extendsPrevious) {
+                output.setSelectionRange(
+                    nextStart, Math.max(nextStart, nextEnd), selectionDirection
+                );
+            }
+        }
+
+        paintedOutputSource = source;
+        paintedOutputView = state.outputView;
+        paintedOutputRanges = hiddenRanges;
+
         ensureLineEditorRefresh(output);
         refreshOutputNumbering();
         updateOutputCount();
-        output.scrollTop = output.scrollHeight;
-        outputCenterTitle.textContent = state.outputView === "raw" ? "Raw output" : "Processed output";
+
+        if (projection?.text === output.value) {
+            window.LineEditor.setProjection(output, projection);
+        }
+
+        output.scrollTop = followTail ? output.scrollHeight : previousTop;
+        output.scrollLeft = extendsPrevious ? previousLeft : 0;
+
+        ensureLineEditorRefresh(output);
+
+        outputCenterTitle.textContent = raw ? "Raw output" : "Processed output";
     }
 
-    function appendOutput(value, stream = "ui", processedValue = value) {
+    function renderOutput() {
+        outputRenderer.renderNow();
+    }
+
+    function appendStructuralOutput(text) {
+        appendOutput(text, "ui", text, { kind: "structural" });
+    }
+
+    function appendOutput(value, stream = "ui", processedValue = value, metadata = {}) {
         const text = String(value ?? "");
         const processedText = String(processedValue ?? "");
 
         if (!text && !processedText) return;
 
-        window.RunHistory.appendOutput(text, stream, processedText);
+        window.RunHistory.appendOutput(text, stream, processedText, metadata);
 
         if (stream === "diagnostic") return;
+
+        window.OutputModel.appendMetadata(state, text, processedText, metadata);
 
         state.rawOutput += text;
         state.processedOutput += processedText;
@@ -761,11 +852,7 @@
 
         if (!visibleAddition) return;
 
-        output.value = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
-        ensureLineEditorRefresh(output);
-        refreshOutputNumbering();
-        updateOutputCount();
-        output.scrollTop = output.scrollHeight;
+        outputRenderer.request();
     }
 
     function setOutputView(view) {
@@ -786,7 +873,7 @@
         const finishedAt = Date.now();
         const duration = ((finishedAt - run.startedAt) / 1000).toFixed(2);
 
-        appendOutput([
+        appendStructuralOutput([
             "",
             "========== RUN SUFFIX ==========",
             `Exit code: ${code ?? "n/a"}`,
@@ -803,6 +890,8 @@
     function finishRunOutput() {
         if (state.runOutputSuffix) appendOutput(state.runOutputSuffix);
         state.runOutputSuffix = "";
+
+        outputRenderer.flush();
     }
 
     function showInputView(view) {
@@ -967,6 +1056,7 @@
 
         state.rawOutput = entry.rawOutput ?? "";
         state.processedOutput = entry.processedOutput ?? "";
+        window.OutputModel.restoreMetadata(state, entry);
         setOutputView(entry.outputView ?? "processed");
         setStatus(`Loaded ${entry.mode} history`, "success");
     });
@@ -988,7 +1078,7 @@
             state.shellRun.outputChars += text.length;
         }
 
-        appendOutput(text, stream, processedText);
+        appendOutput(text, stream, processedText, value);
     });
 
     window.copyTerminal.onExit(({ code, signal, gitTracking, testResults }) => {
@@ -1228,6 +1318,7 @@
 
         state.rawOutput = "";
         state.processedOutput = "";
+        window.OutputModel.resetMetadata(state);
         renderOutput();
         window.RunHistory.start({
             mode, input: historyInput, inputSource, outputSource,
@@ -1247,7 +1338,7 @@
             const workingDirectory = cwd || "(default home directory)";
             state.shellRun = { startedAt, outputChars: 0 };
 
-            appendOutput([
+            appendStructuralOutput([
                 "========== RUN PREFIX ==========",
                 "Mode: Shell",
                 `app-version: ${appInfo.version}`,
@@ -1267,7 +1358,7 @@
             const result = await window.copyTerminal.start(mode, payload, cwd);
 
             if (!result.ok) {
-                appendOutput(`[Error] ${result.error}\r\n`);
+                appendStructuralOutput(`[Error] ${result.error}\r\n`);
                 finishShellRun({ code: null, signal: "start-failed" });
                 finishRunOutput();
                 window.RunHistory.finish({ code: null, signal: "start-failed" });
@@ -1275,7 +1366,7 @@
                 setStatus("Ready", "error");
             }
         } catch (error) {
-            appendOutput(`[Error] ${error.message}\r\n`);
+            appendStructuralOutput(`[Error] ${error.message}\r\n`);
             finishShellRun({ code: null, signal: "start-error" });
             finishRunOutput();
             window.RunHistory.finish({ code: null, signal: "start-error" });
@@ -1333,6 +1424,7 @@
         writePair(emptyPair, beforeOutput, afterOutput);
         state.rawOutput = "";
         state.processedOutput = "";
+        window.OutputModel.resetMetadata(state);
         window.AgentUI.clear();
         showInputView("raw");
         renderOutput();

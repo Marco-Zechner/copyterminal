@@ -1,0 +1,41 @@
+/* All output decoration is color-only. Font size, weight, spacing
+   and line height must remain identical to the native textarea. */
+
+/* The ordinary output textarea has its own ID-specific color rule.
+   Override it only while an exact syntax projection is visible. */
+.line-editor.syntax-ready > textarea#outputText {
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+.line-editor.syntax-ready > textarea#outputText::selection {
+    color: transparent;
+}
+
+.syntax-output-heading     { color: #91c1f2; }
+.syntax-output-metadata    { color: #8b98aa; }
+.syntax-output-success     { color: #79c99b; }
+.syntax-output-error       { color: #ff7777; }
+.syntax-output-warning     { color: #e5bd69; }
+.syntax-output-compression { color: #a7a5d9; }
+.syntax-output-truncation  { color: #e3b46f; }
+
+.syntax-ansi-control { color: #687386; }
+
+.syntax-ansi-fg-30 { color: #687386; }
+.syntax-ansi-fg-31 { color: #e06c75; }
+.syntax-ansi-fg-32 { color: #98c379; }
+.syntax-ansi-fg-33 { color: #e5c07b; }
+.syntax-ansi-fg-34 { color: #61afef; }
+.syntax-ansi-fg-35 { color: #c678dd; }
+.syntax-ansi-fg-36 { color: #56b6c2; }
+.syntax-ansi-fg-37 { color: #abb2bf; }
+
+.syntax-ansi-fg-90 { color: #8b98aa; }
+.syntax-ansi-fg-91 { color: #ff8e97; }
+.syntax-ansi-fg-92 { color: #b7e394; }
+.syntax-ansi-fg-93 { color: #f5d894; }
+.syntax-ansi-fg-94 { color: #91c1f2; }
+.syntax-ansi-fg-95 { color: #d9a0ef; }
+.syntax-ansi-fg-96 { color: #8bd9e3; }
+.syntax-ansi-fg-97 { color: #f0f3f8; }

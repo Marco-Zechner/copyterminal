@@ -59,12 +59,12 @@ function run({ input, cwd, onOutput, onExit }) {
 
     const testResultCapture = createTestResultCapture();
     activeLifecycle = trackChildProcess(childProcess, message => {
-        onOutput(`\r\n[Process warning] ${message}\r\n`, { stream: "agent" });
+        onOutput(`\r\n[Process warning] ${message}\r\n`, { stream: "agent", kind: "warning" });
     });
 
     const streams = attachPowerShellStreams(childProcess, onOutput, testResultCapture.push);
 
-    childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent" }));
+    childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent", kind: "error" }));
     childProcess.on("close", (code, signal) => {
         let diagnosticError = null;
 
@@ -78,7 +78,7 @@ function run({ input, cwd, onOutput, onExit }) {
             powerShellRun.cleanup();
         } catch (error) {
             diagnosticError ||= error.message;
-            onOutput(`\r\n[Cleanup error] ${error.message}\r\n`, { stream: "agent" });
+            onOutput(`\r\n[Cleanup error] ${error.message}\r\n`, { stream: "agent", kind: "error" });
         } finally {
             const exitCode = code === 0 && diagnosticError ? 1 : code;
 
@@ -97,7 +97,7 @@ function run({ input, cwd, onOutput, onExit }) {
     });
 
     childProcess.stdin.on("error", error => {
-        if (error.code !== "EPIPE") onOutput(`\r\n[Input error] ${error.message}\r\n`, { stream: "agent" });
+        if (error.code !== "EPIPE") onOutput(`\r\n[Input error] ${error.message}\r\n`, { stream: "agent", kind: "error" });
     });
 
     childProcess.stdin.end();

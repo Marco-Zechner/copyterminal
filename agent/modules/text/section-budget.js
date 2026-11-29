@@ -202,6 +202,7 @@ function createSectionBudget({ onGroup, maxOutputChars = null } = {}) {
         if (summary) {
             forward([{
                 kind: "structural",
+                decorationKind: "truncation",
                 text: summary,
                 ending: "",
                 continued: false,

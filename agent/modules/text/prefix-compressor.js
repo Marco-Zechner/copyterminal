@@ -175,6 +175,7 @@ function encodePrefixGroup(records, prefixLength) {
 
     const header = {
         kind: "structural",
+        decorationKind: "compression",
         text: `[COMMON_PREFIX count=${records.length} prefix=${JSON.stringify(prefix)}]`,
         ending: "\n",
         continued: false,

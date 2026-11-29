@@ -1,6 +1,52 @@
 # 15E - Output syntax highlighting
 
-Status: Pending
+Status: Complete
+
+Implemented:
+- Authoritative structural output metadata retained through processing and IPC.
+- Independent Raw and Processed output decoration ranges.
+- Explicit provenance for generated compression and truncation markers.
+- Shared Agent invocation syntax highlighting.
+- Read-tool language classification using the requested file extension.
+- Git status and unified diff highlighting.
+- Neutral rendering of PowerShell warnings preceding Git diffs.
+- Semantic colors for run headings, execution metadata, warnings, failures and successful exit statuses.
+- Safe interpretation of sixteen ANSI foreground colors.
+- Display-only removal of complete ANSI SGR sequences.
+- Bidirectional coordinate mapping between normalized source and visible ANSI-stripped output.
+- Exact preservation of original output strings, physical line endings and ANSI sequences.
+- Independent decoration metadata retained and restored through execution history.
+- Bounded streaming rendering with a 150 ms update interval and immediate completion flush.
+- Selection and viewport preservation while output accumulates.
+- Independent plain-text fallback for oversized Raw and Processed output.
+- Existing test result summaries remain independent of syntax decoration.
+- User-defined output prefix and suffix content remains unclassified.
+
+Verification:
+- Complete regression suite passed with 797 tests.
+- Final targeted correction suite passed with 59 tests.
+- All 27 Electron workspace checks passed.
+- All 10 standalone Electron editor checks passed.
+- Exact clipboard IPC assertions passed for both output views and oversized output.
+- Automated streaming selection and viewport preservation checks passed.
+- Automated history restoration and metadata isolation checks passed.
+- Manual screenshots confirmed Agent invocation, JavaScript, JSON, Git status, Git diff, compression, truncation and execution status highlighting.
+- Manual screenshots after restart confirmed clean Shell ANSI rendering and the Git warning correction.
+- Git diff validation passed.
+
+Limitations:
+- Highlighting uses throttled bounded snapshots rather than an incremental lexer.
+- Highlighting falls back to plain text above 200000 source characters, 5000 lines or 10000 characters per line.
+- Decoration metadata is limited to 20000 ranges per output representation and 4096 ranges per processed batch.
+- ANSI support is limited to sixteen foreground colors; full terminal emulation is not implemented.
+- Complete SGR sequences are hidden only when a valid display projection is available.
+- Unsupported terminal controls and incomplete escape sequences may remain visible.
+- The Copy button preserves original output, while native selection copying returns visible text.
+- Git command classification is deliberately conservative.
+- Git diff highlighting excludes warnings before the first diff header but does not parse arbitrary interleaved diagnostics.
+- Compressed and truncated source fragments may lose their original language context.
+- Coordinate mapping operates on normalized UTF-16 source offsets; physical line-ending conversion remains separate.
+- Existing Electron CSP and mock IPC warnings remain outside this task's scope.
 
 Source: User-requested coloring of Shell, Agent, raw and processed output.
 

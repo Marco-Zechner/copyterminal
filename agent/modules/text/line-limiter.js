@@ -47,6 +47,7 @@ function createLineLimiter({
             prefixSuffix,
             literalEscape,
             escapeFits,
+            outputLanguage: record.outputLanguage,
             decoration,
             capacity: maxLineLength - decoration.length,
             total: 0,
@@ -129,6 +130,7 @@ function createLineLimiter({
 
     function finishLine(line, ending) {
         let text;
+        let truncationSpan = null;
 
         // If an escape cannot fit, a compact truncation must replace
         // enough original content to avoid emitting an ambiguous marker.
@@ -182,6 +184,14 @@ function createLineLimiter({
                     : annotation + retained;
             }
 
+            if (annotation.length) {
+                const start = line.decoration.length + (
+                    truncateDirection === "end" ? text.length - annotation.length : 0
+                );
+
+                truncationSpan = { start, end: start + annotation.length };
+            }
+
             stats.truncatedLines++;
             stats.omittedChars += omitted;
         }
@@ -193,7 +203,9 @@ function createLineLimiter({
             continued: false,
             final: true,
             ...(line.prefixSuffix ? { prefixSuffix: true } : {}),
-            ...(line.escapeFits ? { literalEscape: true } : {})
+            ...(line.escapeFits ? { literalEscape: true } : {}),
+            ...(truncationSpan ? { truncationSpan } : {}),
+            ...(line.outputLanguage ? { outputLanguage: line.outputLanguage } : {})
         };
     }
 

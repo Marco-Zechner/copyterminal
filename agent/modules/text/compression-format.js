@@ -50,6 +50,7 @@ function encodeBlankRun(endings) {
 
     return {
         kind: "structural",
+        decorationKind: "compression",
         text: `[BLANK_LINES count=${endings.length}${mixed}]`,
         ending: uniform ? first : "\n",
         continued: false,

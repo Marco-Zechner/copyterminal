@@ -36,7 +36,8 @@ function fixture() {
     const list = createElement("div");
 
     const window = {
-        AgentProtocol: { INVOCATION_PREFIX: "~~:" }
+        AgentProtocol: { INVOCATION_PREFIX: "~~:" },
+        OutputModel: require("../ui/output-model")
     };
 
     const document = {
@@ -115,6 +116,105 @@ function finishTool(history, capture, status = "done", toolId = "agent-tool-1") 
         testResults: capture
     });
 }
+
+test("History restores exact independent output text and semantic metadata", () => {
+    const { history, list } = fixture();
+
+    let loaded;
+
+    history.init(entry => { loaded = entry; });
+
+    startAgent(history);
+    startTool(history);
+
+    history.appendOutput("Header\r\n", "agent", "", {
+        kind: "structural"
+    });
+
+    history.appendOutput("const value = 42;\r\n", "agent", "", {
+        outputLanguage: "file:js"
+    });
+
+    history.appendOutput("", "agent", "Header\r\nconst value = 42;\r\n", {
+        processedSpans: [
+            { start: 0, end: 8, kind: "structural" },
+            { start: 8, end: 27, kind: "code", language: "file:js" }
+        ]
+    });
+
+    history.appendOutput("diagnostic-only", "diagnostic", "", {
+        kind: "error"
+    });
+
+    history.appendOutput("", "agent", "…", {
+        processedSpans: [
+            { start: 0, end: 1, kind: "truncation" }
+        ]
+    });
+
+    finishTool(history, null);
+    history.finish({ code: 0, signal: null });
+
+    const [button] = findAll(list, "history-load");
+
+    list.listeners.click({
+        target: {
+            closest: selector => selector === "[data-history-load]" ? button : null
+        }
+    });
+
+    assert.ok(loaded);
+
+    assert.equal(loaded.rawOutput, "Header\r\nconst value = 42;\r\n");
+    assert.equal(loaded.processedOutput, loaded.rawOutput + "…");
+
+    assert.deepEqual(JSON.parse(JSON.stringify(loaded.rawOutputSpans)), [
+        { start: 0, end: 8, kind: "structural" },
+        { start: 8, end: 27, kind: "code", language: "file:js" }
+    ]);
+
+    assert.deepEqual(JSON.parse(JSON.stringify(loaded.processedOutputSpans)), [
+        { start: 0, end: 8, kind: "structural" },
+        { start: 8, end: 27, kind: "code", language: "file:js" },
+        { start: 27, end: 28, kind: "truncation" }
+    ]);
+});
+
+test("History retains complete output when decoration metadata exceeds its limit", () => {
+    const { history, list } = fixture();
+
+    let loaded;
+
+    history.init(entry => { loaded = entry; });
+
+    history.start({
+        mode: "shell",
+        input: "Example",
+        outputView: "processed"
+    });
+
+    const text = "x".repeat(200001);
+
+    history.appendOutput(text, "agent", "Short result", {
+        processedSpans: []
+    });
+
+    history.finish({ code: 0, signal: null });
+
+    const [button] = findAll(list, "history-load");
+
+    list.listeners.click({
+        target: {
+            closest: selector => selector === "[data-history-load]" ? button : null
+        }
+    });
+
+    assert.ok(loaded);
+    assert.equal(loaded.rawOutput, text);
+    assert.equal(loaded.rawOutputSpans, null);
+    assert.equal(loaded.processedOutput, "Short result");
+    assert.equal(loaded.processedOutputSpans.length, 0);
+});
 
 test("Agent summaries appear immediately after the originating tool without indentation", () => {
     const { history, list } = fixture();

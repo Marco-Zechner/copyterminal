@@ -113,11 +113,102 @@ ipcMain.handle("agent:parse", (_event, source) => {
     return parsed;
 });
 
+const copiedOutput = [];
+
+ipcMain.handle("copy-text", (_event, text) => {
+    copiedOutput.push(text);
+
+    return { ok: true };
+});
+
 ipcMain.handle("terminal:start", (event, request) => {
     runs.push(request);
     parsedSourceAtRun.push(parsedSources.at(-1));
 
     const sender = event.sender;
+
+    function sendOutput(text, metadata = {}) {
+        if (!sender.isDestroyed()) {
+            sender.send("terminal:output", { text, stream: request.mode, ...metadata });
+        }
+    }
+
+    function finishOutput() {
+        if (!sender.isDestroyed()) {
+            sender.send("terminal:exit", { code: 0, signal: null });
+        }
+    }
+
+    if (request.mode === "agent" && request.input.includes("~~:echo output-highlight-verification")) {
+        const heading = "========== RUN OUTPUT ==========\r\n";
+        const invocation = '2026.11.29 03:35:10.123 ~~:read path="example.js"\r\n';
+        const code = "/* First line\r\nSecond line */\r\nconst answer = 42;\r\n";
+        const ordinary = "Ordinary output 😀\r\n[Tool error] Literal example\r\n";
+        const body = Array.from({ length: 60 }, (_, index) =>
+            `Ordinary line ${index}\r\n`).join("");
+
+        const status = " M example.js\r\nA  added.js\r\n D removed.js\r\n";
+        const marker = "[BLANK_LINES count=8]\r\n";
+
+        setTimeout(() => {
+            sendOutput(heading + invocation, { kind: "structural" });
+
+            sendOutput(code, { outputLanguage: "file:js" });
+
+            sendOutput(ordinary + body);
+
+            sendOutput("\x1b[3");
+        }, 30);
+
+        setTimeout(() => {
+            sendOutput("2mGreen output\x1b[0m\r\n");
+
+            sendOutput(status, { outputLanguage: "git-status" });
+
+            sendOutput("\r\n".repeat(8), { processedText: "" });
+
+            sendOutput("", {
+                processedText: marker,
+                processedSpans: [{
+                    start: 0, end: marker.length, kind: "compression"
+                }]
+            });
+
+            sendOutput("[exec exit 0]\r\n", { kind: "structural" });
+            sendOutput("[Tool error] Simulated failure detail\r\n", { kind: "structural" });
+
+            finishOutput();
+        }, 1800);
+
+        return { ok: true };
+    }
+
+    if (request.mode === "agent" && request.input.includes("~~:echo output-large-verification")) {
+        setTimeout(() => {
+            sendOutput("========== RUN OUTPUT ==========\r\n", {
+                kind: "structural"
+            });
+
+            // Use normal-length lines to isolate the total document
+            // size limit rather than triggering the single-line limit.
+            const large = "x".repeat(100) + "\r\n";
+
+            for (let index = 0; index < 25; index++) {
+                sendOutput(large.repeat(100), { processedText: "" });
+            }
+
+            sendOutput("", {
+                processedText: "…\r\n",
+                processedSpans: [{ start: 0, end: 1, kind: "truncation" }]
+            });
+
+            sendOutput("[exec exit 0]\r\n", { kind: "structural" });
+
+            finishOutput();
+        }, 30);
+
+        return { ok: true };
+    }
 
     setTimeout(() => {
         if (sender.isDestroyed()) return;
@@ -248,6 +339,22 @@ async function verifyWorkspace(data) {
             "Shell output was not displayed.");
 
         shellHistoryOutput = $("outputText").value;
+
+        await until(() => ready("outputText"),
+            "Shell output did not receive a syntax projection");
+
+        const shellMirror = LineEditor.getContainer($("outputText"))
+            .querySelector(".line-editor-highlight-content");
+
+        assert(hasToken("outputText", "output-heading"),
+            "Generated Shell run heading was not highlighted");
+
+        assert(hasToken("outputText", "output-success"),
+            "Generated Shell exit status was not highlighted");
+
+        equal(shellMirror.textContent.replace(/\n$/, ""),
+            shellHistoryOutput.replace(/\n$/, ""),
+            "Shell highlighting changed the visible output text");
     });
 
     await check("malformed Agent boundary is reported without executing tools", async () => {
@@ -3457,6 +3564,304 @@ async function verifyWorkspace(data) {
         }
     });
 
+    await check("Output highlights preserve streaming selection, exact text, clipboard and history", async () => {
+        $("agentMode").click();
+
+        const editor = $("outputText");
+        const wrapper = LineEditor.getContainer(editor);
+
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix"),
+            before: value("beforeOutput"),
+            after: value("afterOutput")
+        };
+
+        const previousHistory = new Set(
+            [...document.querySelectorAll("[data-history-load]")]
+                .map(button => button.dataset.historyLoad)
+        );
+
+        function findNewHistory() {
+            return [...document.querySelectorAll("[data-history-load]")]
+                .find(button => !previousHistory.has(button.dataset.historyLoad));
+        }
+
+        function assertMirror() {
+            const mirror = wrapper.querySelector(".line-editor-highlight-content");
+
+            assert(ready("outputText"), "Expected visible output projection");
+            assert(mirror, "Output syntax mirror is missing");
+
+            // The editor may append an extra display-only trailing newline.
+            const text = mirror.textContent;
+
+            assert(text === editor.value || text === editor.value + "\n",
+                "Output syntax mirror does not match the textarea");
+        }
+
+        function tokenText(type) {
+            return [...wrapper.querySelectorAll(`.syntax-${type}`)]
+                .map(element => element.textContent).join("");
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", "~~:echo output-highlight-verification");
+            setEditor("inputSuffix", "@agent-end");
+
+            setEditor("beforeOutput", "USER PREFIX\r\n");
+            setEditor("afterOutput", "USER SUFFIX\r\n");
+
+            $("processedOutputMode").click();
+            $("runButton").click();
+
+            await until(() => ready("outputText")
+                && editor.value.includes("Ordinary line 59"),
+                "Initial streaming output was not highlighted");
+
+            assertMirror();
+
+            assert(tokenText("output-heading").includes("RUN OUTPUT"),
+                "Run heading missing");
+
+            assert(tokenText("agent-tool").includes("~~:read"),
+                "Agent invocation was not highlighted");
+
+            assert(tokenText("keyword").includes("const"),
+                "Read output did not use JavaScript syntax");
+
+            assert(tokenText("comment").includes("First line\nSecond line"),
+                "Multiline code context was lost");
+
+            const selected = editor.value.indexOf("Ordinary output");
+
+            editor.focus();
+            editor.setSelectionRange(selected, selected + "Ordinary".length);
+            editor.scrollTop = 0;
+            editor.dispatchEvent(new Event("scroll"));
+
+            await until(() => $("status").textContent === "Finished · exit 0",
+                "Streaming output fixture did not finish");
+
+            assertMirror();
+
+            equal(editor.selectionStart, selected,
+                "Streaming output changed selection start");
+
+            equal(editor.selectionEnd, selected + "Ordinary".length,
+                "Streaming output changed selection end");
+
+            assert(editor.scrollTop <= 1,
+                "Streaming output forced scrolling despite active selection");
+
+            assert(tokenText("ansi-fg-32").includes("Green output"),
+                "Split ANSI sequence did not receive foreground styling");
+
+            assert(!editor.value.includes("\x1b"),
+                "ANSI styling escape remained visible in Processed output");
+
+            assert(!editor.value.includes("[32m"),
+                "ANSI foreground parameters remained visible");
+
+            assert(!editor.value.includes("[0m"),
+                "ANSI reset parameters remained visible");
+
+            assert(editor.value.includes("Green output\n"),
+                "Removing ANSI sequences altered the visible text");
+
+            assert(!hasToken("outputText", "ansi-control"),
+                "Hidden ANSI styling sequences still occupied the syntax overlay");
+
+            assertMirror();
+
+            assert(tokenText("output-compression").includes("[BLANK_LINES count=8]"),
+                "Processed compression marker is not highlighted");
+
+            assert(tokenText("output-success").includes("A "),
+                "Git addition status is not highlighted");
+
+            assert(tokenText("output-success").includes("[exec exit 0]"),
+                "Successful exit status is not highlighted");
+
+            const errors = tokenText("output-error");
+
+            assert(errors.includes(" D"), "Git deletion status is not highlighted");
+            assert(errors.includes("Simulated failure detail"), "Structured error is not highlighted");
+            assert(!errors.includes("Literal example"), "Ordinary output was misclassified as an error");
+
+            const processed = editor.value;
+
+            assert(processed.startsWith("USER PREFIX\n"), "Output prefix was lost");
+            assert(processed.endsWith("USER SUFFIX\n"), "Output suffix was lost");
+
+            const color = getComputedStyle(
+                wrapper.querySelector(".syntax-output-heading")).color;
+
+            equal(color, "rgb(145, 193, 242)", "Output heading stylesheet not applied");
+
+            equal(getComputedStyle(editor).color, "rgba(0, 0, 0, 0)",
+                "Native textarea obscures the syntax overlay");
+
+            $("copyButton").click();
+
+            await until(() => $("status").textContent === "Output copied",
+                "Processed clipboard request failed");
+
+            $("rawOutputMode").click();
+
+            assertMirror();
+
+            const raw = editor.value;
+
+            assert(!raw.includes("[BLANK_LINES count=8]"),
+                "Processed-only marker appeared in Raw");
+
+            assert(!hasToken("outputText", "output-compression"),
+                "Processed compression decoration leaked into Raw");
+
+            assert(hasToken("outputText", "keyword"),
+                "Raw read output lost language metadata");
+
+            assert(hasToken("outputText", "ansi-fg-32"),
+                "Raw output lost ANSI foreground styling");
+
+            assert(!editor.value.includes("\x1b"),
+                "ANSI styling sequences remained visible in Raw output");
+
+            assert(editor.value.includes("Green output\n"),
+                "Raw output lost the ANSI-formatted text");
+
+            assertMirror();
+
+            $("copyButton").click();
+
+            await until(() => $("status").textContent === "Output copied",
+                "Raw clipboard request failed");
+
+            const historical = findNewHistory();
+
+            assert(historical, "The output fixture was not retained in history");
+
+            $("processedOutputMode").click();
+            equal(editor.value, processed, "Processed output changed after switching");
+
+            $("clearButton").click();
+            equal(editor.value, "", "Clear did not reset output");
+            assert(!ready("outputText"), "Clear retained the previous syntax projection");
+
+            historical.click();
+
+            // The history list may rebuild its elements during Clear.
+            // If the original button is detached, find the retained entry again.
+            if (!editor.value) {
+                const restoredButton = findNewHistory();
+
+                assert(restoredButton, "Historical output was evicted");
+                restoredButton.click();
+            }
+
+            $("processedOutputMode").click();
+
+            equal(editor.value, processed, "History changed processed output");
+            assertMirror();
+            assert(hasToken("outputText", "output-compression"),
+                "History lost processed compression metadata");
+
+            $("rawOutputMode").click();
+
+            equal(editor.value, raw, "History changed raw output");
+            assertMirror();
+            assert(hasToken("outputText", "keyword"),
+                "History lost raw source language metadata");
+        } finally {
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+            setEditor("beforeOutput", original.before);
+            setEditor("afterOutput", original.after);
+            $("processedOutputMode").click();
+        }
+    });
+
+    await check("Large Raw output falls back without disabling smaller Processed output", async () => {
+        $("agentMode").click();
+
+        const editor = $("outputText");
+
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix"),
+            before: value("beforeOutput"),
+            after: value("afterOutput")
+        };
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", "~~:echo output-large-verification");
+            setEditor("inputSuffix", "@agent-end");
+
+            setEditor("beforeOutput", "");
+            setEditor("afterOutput", "");
+
+            $("rawOutputMode").click();
+            $("runButton").click();
+
+            await until(() => $("status").textContent === "Finished · exit 0",
+                "Large-output fixture did not finish");
+
+            const expected = "========== RUN OUTPUT ==========\n"
+                + ("x".repeat(100) + "\n").repeat(2500)
+                + "[exec exit 0]\n";
+
+            assert(editor.value === expected, "Large Raw output was altered or truncated");
+
+            assert(!ready("outputText"),
+                "Oversized Raw output did not use plain-text fallback");
+
+            assert(getComputedStyle(editor).color !== "rgba(0, 0, 0, 0)",
+                "Plain-text fallback made Raw output invisible");
+
+            $("copyButton").click();
+
+            await until(() => $("status").textContent === "Output copied",
+                "Large Raw clipboard request failed");
+
+            $("processedOutputMode").click();
+
+            equal(editor.value,
+                "========== RUN OUTPUT ==========\n…\n[exec exit 0]\n",
+                "Large Raw output affected Processed text");
+
+            assert(ready("outputText"), "Small Processed output did not retain highlighting");
+
+            assert(hasToken("outputText", "output-truncation"),
+                "Processed truncation metadata was lost");
+
+            assert(hasToken("outputText", "output-success"),
+                "Processed exit status was lost");
+
+            $("copyButton").click();
+
+            await until(() => $("status").textContent === "Output copied",
+                "Small Processed clipboard request failed");
+
+            $("rawOutputMode").click();
+
+            assert(editor.value === expected, "Switching views lost large Raw output");
+            assert(!ready("outputText"), "Raw fallback did not survive a view switch");
+        } finally {
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+            setEditor("beforeOutput", original.before);
+            setEditor("afterOutput", original.after);
+            $("processedOutputMode").click();
+        }
+    });
+
     return results;
 }
 
@@ -3488,7 +3893,7 @@ app.whenReady().then(async () => {
 
         // Validate the actual IPC requests, not only the visible UI.
         assert.equal(clipboard.length, 0);
-        assert.equal(runs.length, 8,
+        assert.equal(runs.length, 10,
             "Expected five original requests and exactly three additional Shell executions");
 
         assert.equal(runs[0].mode, "shell");
@@ -3543,6 +3948,57 @@ app.whenReady().then(async () => {
         assert.equal(runs[7].input, duplicateShellSource + " ");
         assert.equal(runs[7].cwd, "C:/DuplicateB");
 
+        assert.equal(runs[8].mode, "agent");
+        assert.equal(runs[9].mode, "agent");
+
+        assert.equal(runs[8].input, [
+            "@agent-start",
+            "~~:echo output-highlight-verification",
+            "@agent-end"
+        ].join("\n"));
+
+        assert.equal(runs[9].input, [
+            "@agent-start",
+            "~~:echo output-large-verification",
+            "@agent-end"
+        ].join("\n"));
+
+        const expectedCommon = "USER PREFIX\r\n"
+            + "========== RUN OUTPUT ==========\r\n"
+            + '2026.11.29 03:35:10.123 ~~:read path="example.js"\r\n'
+            + "/* First line\r\nSecond line */\r\nconst answer = 42;\r\n"
+            + "Ordinary output 😀\r\n[Tool error] Literal example\r\n"
+            + Array.from({ length: 60 }, (_, index) =>
+                `Ordinary line ${index}\r\n`).join("")
+            + "\x1b[32mGreen output\x1b[0m\r\n"
+            + " M example.js\r\nA  added.js\r\n D removed.js\r\n";
+
+        const expectedEnd = "[exec exit 0]\r\n"
+            + "[Tool error] Simulated failure detail\r\n"
+            + "USER SUFFIX\r\n";
+
+        const expectedProcessed = expectedCommon
+            + "[BLANK_LINES count=8]\r\n" + expectedEnd;
+
+        const expectedRaw = expectedCommon
+            + "\r\n".repeat(8) + expectedEnd;
+
+        assert.equal(copiedOutput.length, 4);
+
+        assert.equal(copiedOutput[0], expectedProcessed);
+        assert.equal(copiedOutput[1], expectedRaw);
+
+        const expectedLarge = "========== RUN OUTPUT ==========\r\n"
+            + ("x".repeat(100) + "\r\n").repeat(2500)
+            + "[exec exit 0]\r\n";
+
+        assert.ok(copiedOutput[2] === expectedLarge,
+            "Large Raw clipboard output was not preserved exactly");
+
+        assert.equal(copiedOutput[3],
+            "========== RUN OUTPUT ==========\r\n…\r\n[exec exit 0]\r\n");
+
+        results.push("Output clipboard IPC preserves complete physical source text");
         results.push("IPC payloads match exact source and invalid input never starts a run");
 
         const expectedSettings = {

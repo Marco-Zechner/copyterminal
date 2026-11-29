@@ -1026,6 +1026,8 @@
             outputSource: clone(outputSource),
             rawOutput: "",
             processedOutput: "",
+            rawOutputSpans: [],
+            processedOutputSpans: [],
             rawTotals: { lines: 0, chars: 0, _hasPartialLine: false, _pendingCR: false },
             outputView: outputView || "processed",
             startedAt: Date.now(),
@@ -1090,12 +1092,16 @@
         render();
     }
 
-    function appendOutput(text, stream = "ui", processedText = text) {
+    function appendOutput(text, stream = "ui", processedText = text, metadata = null) {
         if (!current || (!text && !processedText)) return;
 
         if (stream === "diagnostic") {
             if (text) feedRaw(current, text);
         } else {
+            if (metadata !== null) {
+                window.OutputModel.appendMetadata(current, text, processedText, metadata);
+            }
+
             current.rawOutput += text;
             current.processedOutput += processedText;
 

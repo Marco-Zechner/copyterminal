@@ -52,7 +52,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 15B - Grid-based tool rendering
 - [x] 15C - Duplicate execution protection
 - [x] 15D - Live syntax diagnostics
-- [ ] 15E - Output syntax highlighting
+- [x] 15E - Output syntax highlighting
 - [ ] 15F - History source navigation
 - [ ] 15G - Wrong-mode input detection
 - [x] 16A - Persistent root folder

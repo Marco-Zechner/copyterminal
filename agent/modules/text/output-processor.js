@@ -3,8 +3,31 @@ const { createBlankCompressor } = require("./blank-compressor");
 const { createPrefixCompressor } = require("./prefix-compressor");
 const { createLineLimiter } = require("./line-limiter");
 const { createSectionBudget } = require("./section-budget");
+const { LITERAL_ESCAPE } = require("./compression-format");
 
 const DEFAULT_MAX_BATCH_CHARS = 64 * 1024;
+const MAX_BATCH_SPANS = 4096;
+
+// Output decoration spans are relative to the exact emitted string,
+// measured in UTF-16 code units. Unclassified text remains ordinary
+// content. Metadata limits never truncate or otherwise alter the text.
+function appendSpan(spans, start, end, kind, language = undefined) {
+    if (spans === null || start === end) return spans;
+
+    const previous = spans.at(-1);
+
+    if (previous?.kind === kind && previous.end === start
+        && previous.language === language) {
+        previous.end = end;
+        return spans;
+    }
+
+    if (spans.length >= MAX_BATCH_SPANS) return null;
+
+    spans.push({ start, end, kind, ...(language ? { language } : {}) });
+
+    return spans;
+}
 
 // A group is the indivisible output unit for future compression and
 // section-budget processing. IPC batching must not split a group.
@@ -19,16 +42,19 @@ function createGroupEmitter({ onText, maxBatchChars = DEFAULT_MAX_BATCH_CHARS } 
 
     let parts = [];
     let chars = 0;
+    let spans = [];
 
     function flush() {
         if (!chars) return;
 
         const text = parts.join("");
+        const emittedSpans = spans;
 
         parts = [];
         chars = 0;
+        spans = [];
 
-        onText(text);
+        onText(text, emittedSpans);
     }
 
     function emitGroup(records) {
@@ -49,13 +75,56 @@ function createGroupEmitter({ onText, maxBatchChars = DEFAULT_MAX_BATCH_CHARS } 
 
         if (chars + text.length > maxBatchChars) flush();
 
+        function appendGroupSpans(target, offset) {
+            for (const record of records) {
+                const end = offset + record.text.length + record.ending.length;
+
+                if (record.kind === "structural") {
+                    const kind = ["compression", "truncation"].includes(record.decorationKind)
+                        ? record.decorationKind : "structural";
+
+                    target = appendSpan(target, offset, end, kind);
+                } else {
+                    if (record.prefixSuffix && record.text.startsWith("|")) {
+                        target = appendSpan(target, offset, offset + 1, "compression");
+                    } else if (record.literalEscape && record.text.startsWith(LITERAL_ESCAPE)) {
+                        target = appendSpan(target, offset, offset + LITERAL_ESCAPE.length, "compression");
+                    }
+
+                    const span = record.truncationSpan;
+
+                    if (span && Number.isSafeInteger(span.start)
+                        && Number.isSafeInteger(span.end)
+                        && span.start >= 0 && span.end > span.start
+                        && span.end <= record.text.length) {
+                        target = appendSpan(target, offset + span.start,
+                            offset + span.end, "truncation");
+                    }
+
+                    // Transformed lines may no longer be valid source code.
+                    // Preserve their marker provenance but avoid pretending
+                    // that a compressed suffix is a complete code fragment.
+                    if (record.outputLanguage && !record.prefixSuffix
+                        && !record.literalEscape && !span) {
+                        target = appendSpan(target, offset, end,
+                            "code", record.outputLanguage);
+                    }
+                }
+
+                offset = end;
+            }
+
+            return target;
+        }
+
         // A group may exceed the preferred IPC batch size. Preserve its
         // atomicity rather than dividing it into unrelated emissions.
         if (text.length >= maxBatchChars) {
-            onText(text);
+            onText(text, appendGroupSpans([], 0));
             return;
         }
 
+        spans = appendGroupSpans(spans, chars);
         parts.push(text);
         chars += text.length;
     }
@@ -72,6 +141,9 @@ function createGroupEmitter({ onText, maxBatchChars = DEFAULT_MAX_BATCH_CHARS } 
 // text: original, untransformed content for Raw output.
 // metadata.processedText: content for Processed output.
 // metadata.kind: content or structural.
+// metadata.processedSpans: optional structural, compression and truncation
+// ranges in processedText. Unclassified characters are ordinary content.
+// A null span list indicates that the metadata limit was exceeded.
 //
 // Either text field may be empty. Diagnostics and execution events
 // remain separate and carry no display-output fields.
@@ -86,11 +158,12 @@ function createOutputProcessor({
 
     const emitter = createGroupEmitter({
         maxBatchChars,
-        onText(text) {
+        onText(text, processedSpans) {
             onOutput("", {
                 stream: "agent",
                 kind: "content",
-                processedText: text
+                processedText: text,
+                processedSpans
             });
         }
     });
@@ -98,6 +171,7 @@ function createOutputProcessor({
     let combineLines = false;
     let lineLimiter = null;
     let sectionBudget = null;
+    let contentLanguage = null;
 
     function forwardGroup(group) {
         if (sectionBudget) {
@@ -126,7 +200,11 @@ function createOutputProcessor({
     // Compression precedes line limiting and section-budget processing.
     // Related compression records remain atomic throughout the pipeline.
     function processFragment(fragment) {
-        const record = { kind: "content", ...fragment };
+        const record = {
+            kind: "content",
+            ...fragment,
+            ...(contentLanguage ? { outputLanguage: contentLanguage } : {})
+        };
 
         if (combineLines) {
             blankCompressor.write(record);
@@ -149,6 +227,17 @@ function createOutputProcessor({
 
         // A tool boundary does not release the budget's reserved
         // tail or reset its cumulative accounting.
+    }
+
+    // Language changes happen at tool boundaries, never in the middle
+    // of a logical line. Buffered records retain their own language.
+    function setContentLanguage(language) {
+        const next = typeof language === "string" ? language : null;
+
+        if (next === contentLanguage) return;
+
+        flush();
+        contentLanguage = next;
     }
 
     function beginSection(settings = {}) {
@@ -187,6 +276,7 @@ function createOutputProcessor({
         combineLines = false;
         lineLimiter = null;
         sectionBudget = null;
+        contentLanguage = null;
 
         return stats;
     }
@@ -237,7 +327,8 @@ function createOutputProcessor({
         onOutput(text, {
             ...info,
             kind: "content",
-            processedText: ""
+            processedText: "",
+            ...(contentLanguage ? { outputLanguage: contentLanguage } : {})
         });
 
         splitter.write(text);
@@ -258,11 +349,12 @@ function createOutputProcessor({
             emitter.getBufferedChars();
     }
 
-    return { write, flush, beginSection, endSection, getBufferedChars };
+    return { write, flush, beginSection, endSection, getBufferedChars, setContentLanguage };
 }
 
 module.exports = {
     createOutputProcessor,
     createGroupEmitter,
-    DEFAULT_MAX_BATCH_CHARS
+    DEFAULT_MAX_BATCH_CHARS,
+    MAX_BATCH_SPANS
 };
