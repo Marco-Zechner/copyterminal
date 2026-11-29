@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="workspace-layout.css">
 <link rel="stylesheet" href="syntax-highlight.css">
+<link rel="stylesheet" href="agent-grid.css">
     <script src="git-status.js"></script>
 </head>
 <body>
@@ -33,8 +34,9 @@
                 <button id="stopButton" class="danger" disabled>Stop</button>
             </div>
             <div id="inputViewToggle" class="mode-toggle toolbar-input-view" role="group" aria-label="Input view" hidden>
-                <button id="toolsInputMode" aria-pressed="false" disabled>Tools</button>
                 <button id="rawInputMode" class="selected" aria-pressed="true">Raw</button>
+                <button id="toolsInputMode" aria-pressed="false" disabled>Tools</button>
+                <button id="gridInputMode" aria-pressed="false" disabled>Grid</button>
             </div>
             <div class="toolbar-group toolbar-output-actions">
                 <div id="outputCount">0 chars · 0 lines</div>
@@ -304,6 +306,7 @@
     <script src="../agent/tools/tree/ui.js"></script>
     <script src="../agent/tools/git/ui.js"></script>
     <script src="../agent/tools/search/ui.js"></script>
+    <script src="../agent/grid-ui.js"></script>
     <script src="../agent/ui.js"></script>
     <script src="history.js"></script>
     <script src="workspace-layout.js"></script>

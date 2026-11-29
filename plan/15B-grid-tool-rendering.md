@@ -1,6 +1,37 @@
 # 15B - Grid-based tool rendering
 
-Status: Pending
+Status: Complete
+
+Implemented:
+- Three Agent input views: Raw, Tools and Grid.
+- Responsive fixed-size module blocks with sequence numbers, directional arrows and row continuation indicators.
+- Mouse selection and keyboard navigation.
+- Shared module forms with lazy creation in Grid mode.
+- Independent grid and module editor scrolling.
+- Adjustable horizontal divider with mouse and keyboard controls.
+- Preservation of compatible module identities, editing baselines, expanded states and editor instances during execution preparation.
+- Exact source-range synchronization across all three views.
+- Shared semantic colors for tools, directives, arguments, paths and boundary-containing text.
+- History restoration of input presentation and selected module.
+
+Verification:
+- 28 module-state and Grid tests passed.
+- 22 existing Agent regression tests passed.
+- 10 history tests passed.
+- 20 actual Electron workspace checks passed.
+- 10 actual Electron editor checks passed.
+- Complete regression suite passed.
+- Browser integration verified responsive wrapping, divider resizing, nested fenced payload editing, editor selection retention, identical execution IPC payloads across all three views and history restoration.
+- Manual verification in the restarted application accepted; all 10 operations completed successfully, including the edited echo invocation and 28 passing tests.
+
+Limitations:
+- Divider position is retained during the application session, not across restarts.
+- Unknown content remains read-only in rendered forms and editable in Raw.
+- Incompatible source changes may require rebuilding module records.
+- Visited module forms are retained until input replacement or clearing; unopened Grid forms are created lazily.
+- History restores source, presentation and selection, not native editor undo stacks.
+- Optional argument-summary tooltips were not implemented.
+- Existing Electron CSP and mock IPC warnings are outside this task's scope.
 
 Dependencies: 07, 08, 12, 13, 14.
 

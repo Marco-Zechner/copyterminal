@@ -24,7 +24,11 @@ function createElement(tagName) {
             this.children = children;
         },
 
-        addEventListener() {}
+        listeners: {},
+
+        addEventListener(name, callback) {
+            this.listeners[name] = callback;
+        }
     };
 }
 
@@ -264,6 +268,78 @@ test("Shell results appear at execution level instead of creating artificial too
     const [details] = findAll(list, "history-details");
 
     assert.ok(details.children.includes(summaries[0]));
+});
+
+function loadFirstHistoryEntry(history, list) {
+    let loaded = null;
+
+    history.init(entry => { loaded = entry; });
+
+    assert.equal(typeof list.listeners.click, "function");
+
+    list.listeners.click({
+        target: {
+            closest(selector) {
+                return selector === "[data-history-load]"
+                    ? { dataset: { historyLoad: "1" } }
+                    : null;
+            }
+        }
+    });
+
+    assert.ok(loaded);
+
+    return loaded;
+}
+
+test("History retains the Grid presentation, selection and exact input snapshot", () => {
+    const { history, list } = fixture();
+
+    const input = [
+        { type: "echo", value: "first" },
+        { type: "echo", value: "second" }
+    ];
+
+    const inputSource = {
+        prefix: "@agent-start",
+        raw: "~~:echo first\r\n~~:echo second",
+        suffix: "@agent-end"
+    };
+
+    history.start({
+        mode: "agent", input, inputSource,
+        inputView: "grid", selectedModule: 1
+    });
+
+    history.finish({ code: 0, signal: null });
+
+    input[1].value = "changed live input";
+    inputSource.raw = "changed live source";
+
+    const loaded = loadFirstHistoryEntry(history, list);
+
+    assert.equal(loaded.inputView, "grid");
+    assert.equal(loaded.selectedModule, 1);
+    assert.equal(loaded.input[1].value, "second");
+    assert.equal(loaded.inputSource.raw, "~~:echo first\r\n~~:echo second");
+    assert.equal(loaded.inputSource.prefix, "@agent-start");
+    assert.equal(loaded.inputSource.suffix, "@agent-end");
+});
+
+test("Shell history never restores an Agent presentation or selection", () => {
+    const { history, list } = fixture();
+
+    history.start({
+        mode: "shell", input: "git status",
+        inputView: "grid", selectedModule: 3
+    });
+
+    history.finish({ code: 0, signal: null });
+
+    const loaded = loadFirstHistoryEntry(history, list);
+
+    assert.equal(loaded.inputView, "raw");
+    assert.equal(loaded.selectedModule, null);
 });
 
 test("Ordinary executions do not create test summary rows", () => {

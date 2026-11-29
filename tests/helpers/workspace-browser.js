@@ -2118,6 +2118,404 @@ async function verifyWorkspace(data) {
         }
     });
 
+    await check("Grid wraps, supports selection and resizing, and preserves nested payload edits", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        const fence = String.fromCharCode(96).repeat(4);
+        const nestedFence = String.fromCharCode(96).repeat(3);
+
+        const payload = [
+            "# Example",
+            nestedFence + "javascript",
+            "const example = 42;",
+            nestedFence
+        ].join("\r\n");
+
+        const source = [
+            '~~:section title="Grid verification"',
+            "~~:echo first",
+            "~~:write path=grid-example.md",
+            fence,
+            payload,
+            fence,
+            "~~:echo second",
+            "~~:echo third",
+            "~~:echo fourth",
+            "~~:echo fifth",
+            "~~:echo sixth"
+        ].join("\r\n");
+
+        async function enter(view) {
+            $(view + "InputMode").click();
+
+            await until(() => $(view + "InputMode").getAttribute("aria-pressed") === "true",
+                `Unable to enter ${view} view`);
+        }
+
+        function block(type) {
+            return $("agentInputArea").querySelector(
+                `.agent-grid-block[data-module-type="${type}"]`
+            );
+        }
+
+        function selectedForm() {
+            return $("agentInputArea").querySelector(".agent-grid-editor-body .agent-module");
+        }
+
+        function columns() {
+            const sequence = $("agentInputArea").querySelector(".agent-grid-sequence");
+            return Number(sequence.style.getPropertyValue("--agent-grid-columns"));
+        }
+
+        function resizeInput(key) {
+            $("mainSplitter").dispatchEvent(new KeyboardEvent("keydown", {
+                key, shiftKey: true, bubbles: true
+            }));
+        }
+
+        let resizeSteps = 0;
+        let widenSteps = 0;
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", source);
+            setEditor("inputSuffix", "@agent-end");
+
+            const exact = combined("agentRawInput");
+            const parsed = await window.copyTerminal.parseAgentInput(exact);
+
+            assert(parsed.ok, "Grid fixture could not be parsed");
+
+            await enter("grid");
+
+            const blocks = [...$("agentInputArea").querySelectorAll(".agent-grid-block")];
+
+            equal(blocks.length, parsed.modules.length, "Grid omitted parsed modules");
+
+            equal(
+                JSON.stringify(blocks.map(item => item.dataset.moduleType)),
+                JSON.stringify(parsed.modules.map(item => item.type)),
+                "Grid changed module order"
+            );
+
+            equal($("agentInputArea").querySelectorAll(".agent-module").length, 1,
+                "Grid attached multiple module forms");
+
+            assert($("inputPrefixBlock").hidden, "Grid did not hide the separate prefix");
+            assert($("inputSuffixBlock").hidden, "Grid did not hide the separate suffix");
+
+            const viewport = $("agentInputArea").querySelector(".agent-grid-viewport");
+            const editorBody = $("agentInputArea").querySelector(".agent-grid-editor-body");
+            const divider = $("agentInputArea").querySelector(".agent-grid-divider");
+
+            assert(viewport.getBoundingClientRect().height > 0, "Grid viewport is not visible");
+            assert(editorBody.getBoundingClientRect().height > 0, "Shared editor is not visible");
+
+            const initialHeight = viewport.getBoundingClientRect().height;
+            const initialShare = Number(divider.getAttribute("aria-valuenow"));
+
+            divider.dispatchEvent(new KeyboardEvent("keydown", {
+                key: "ArrowDown", bubbles: true
+            }));
+
+            await until(() => viewport.getBoundingClientRect().height > initialHeight,
+                "Grid divider did not resize the viewport");
+
+            divider.dispatchEvent(new KeyboardEvent("keydown", {
+                key: "ArrowUp", bubbles: true
+            }));
+
+            equal(Number(divider.getAttribute("aria-valuenow")), initialShare,
+                "Grid divider did not return to its original position");
+
+            // Earlier workspace tests expand the Menu panel, so the
+            // input panel may initially be too narrow for multiple columns.
+            while (viewport.clientWidth < 414 && widenSteps < 6
+                && $("outputPanel").getBoundingClientRect().width >= 100) {
+                resizeInput("ArrowRight");
+                widenSteps++;
+                await sleep(50);
+            }
+
+            // ResizeObserver notifications occur asynchronously after layout.
+            // Verify the measured geometry rather than a stale column count.
+            const expectedColumns = () => AgentGridUI.columnCount(viewport.clientWidth);
+
+            const geometry = () => JSON.stringify({
+                inputPanel: $("inputPanel").getBoundingClientRect().width,
+                inputArea: $("agentInputArea").getBoundingClientRect().width,
+                viewport: viewport.clientWidth,
+                columns: columns(),
+                expectedColumns: expectedColumns()
+            });
+
+            await until(() => columns() === expectedColumns(),
+                `Grid column calculation did not settle: ${geometry()}`);
+
+            const wideColumns = columns();
+
+            assert(viewport.clientWidth >= 274,
+                `Browser fixture is too narrow for two columns: ${geometry()}`);
+
+            assert(wideColumns >= 2,
+                `Grid did not use the available width: ${geometry()}`);
+
+            while (columns() >= wideColumns && resizeSteps < 4) {
+                resizeInput("ArrowLeft");
+                resizeSteps++;
+                await sleep(50);
+            }
+
+            await until(() => columns() === expectedColumns(),
+                `Narrow Grid column calculation did not settle: ${geometry()}`);
+
+            assert(columns() < wideColumns,
+                `Grid did not wrap when the panel narrowed: ${geometry()}`);
+
+            const narrowBlocks = [...$("agentInputArea").querySelectorAll(".agent-grid-block")];
+
+            equal(narrowBlocks[0].getBoundingClientRect().width, 114,
+                "Grid blocks shrank instead of wrapping");
+
+            while (resizeSteps > 0) {
+                resizeInput("ArrowRight");
+                resizeSteps--;
+            }
+
+            await until(() => columns() === wideColumns && columns() === expectedColumns(),
+                `Grid did not restore its column count: ${geometry()}`);
+
+            block("write").click();
+
+            const form = selectedForm();
+            const payloadEditor = form.querySelector("textarea");
+
+            equal(LineEditor.getValue(payloadEditor), payload, "Nested fenced payload changed");
+
+            equal(getComputedStyle(block("section").querySelector(".agent-grid-type")).color,
+                "rgb(201, 160, 239)", "Grid directive color differs from Raw palette");
+
+            const updated = payload.replace("42", "73");
+
+            LineEditor.setValue(payloadEditor, updated);
+            payloadEditor.dispatchEvent(new InputEvent("input", { bubbles: true }));
+            payloadEditor.setSelectionRange(4, 9);
+
+            block("echo").click();
+            block("write").click();
+
+            equal(selectedForm(), form, "Selecting another module destroyed the previous form");
+            equal(LineEditor.getValue(payloadEditor), updated, "Grid selection lost edits");
+            equal(payloadEditor.selectionStart, 4, "Grid selection lost the textarea selection start");
+            equal(payloadEditor.selectionEnd, 9, "Grid selection lost the textarea selection end");
+
+            const first = blocks[0];
+            const selectedIndex = Number(block("write").dataset.moduleIndex);
+
+            first.focus();
+
+            first.dispatchEvent(new KeyboardEvent("keydown", {
+                key: "End", bubbles: true
+            }));
+
+            equal(AgentUI.getSelection(), blocks.length - 1, "Grid End navigation failed");
+
+            block("write").click();
+
+            await enter("tools");
+
+            equal($("agentInputArea").querySelectorAll(".agent-module").length, blocks.length,
+                "Tools failed to attach all module forms");
+
+            assert($("agentInputArea").contains(form), "Tools recreated the selected Grid form");
+
+            await enter("grid");
+
+            equal(AgentUI.getSelection(), selectedIndex, "View switch lost Grid selection");
+            equal(selectedForm(), form, "Returning to Grid recreated the form");
+
+            await enter("raw");
+
+            equal(combined("agentRawInput"), exact.replace("const example = 42;", "const example = 73;"),
+                "Grid changed source outside the edited payload");
+
+            equal(value("inputPrefix"), "@agent-start", "Grid changed prefix");
+            equal(value("inputSuffix"), "@agent-end", "Grid changed suffix");
+
+            await enter("grid");
+
+            equal(selectedForm(), form, "Compatible Raw reparse recreated the form");
+
+            await enter("raw");
+        } finally {
+            while (resizeSteps > 0) {
+                resizeInput("ArrowRight");
+                resizeSteps--;
+            }
+
+            while (widenSteps > 0) {
+                resizeInput("ArrowLeft");
+                widenSteps--;
+            }
+
+            if ($("rawInputMode").getAttribute("aria-pressed") !== "true") {
+                await enter("raw");
+            }
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
+    await check("Raw, Tools and Grid execute identical source and restore historical presentation", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix"),
+            before: value("beforeOutput"),
+            after: value("afterOutput")
+        };
+
+        const source = data.agentBody.replace("~~:echo hello", "~~:echo grid execution");
+
+        async function enter(view) {
+            $(view + "InputMode").click();
+
+            await until(() => $(view + "InputMode").getAttribute("aria-pressed") === "true",
+                `Unable to enter ${view} view`);
+        }
+
+        async function run() {
+            $("runButton").click();
+
+            assert($("runButton").disabled,
+                "Execution preparation did not start");
+
+            await until(() => !$("runButton").disabled
+                && $("status").textContent === "Finished · exit 0",
+                "Execution from the selected input view failed");
+        }
+
+        try {
+            setEditor("inputPrefix", data.agentPrefix);
+            setEditor("agentRawInput", source);
+            setEditor("inputSuffix", data.agentSuffix);
+
+            const exact = combined("agentRawInput");
+
+            await run();
+            await enter("tools");
+
+            const forms = [...$("agentInputArea").querySelectorAll(".agent-module")];
+            const section = forms.find(form => form.dataset.moduleType === "section");
+            const echo = forms.find(form => form.dataset.moduleType === "echo");
+
+            assert(section && echo, "Expected section and echo forms");
+
+            for (const form of [section, echo]) {
+                const content = form.querySelector(".agent-module-content");
+
+                if (content.hidden) form.querySelector(".agent-module-header").click();
+
+                assert(!content.hidden, "Tool form did not expand");
+            }
+
+            const editor = echo.querySelector("textarea");
+
+            editor.setSelectionRange(2, 6);
+            editor.focus();
+
+            await run();
+
+            assert($("agentInputArea").contains(section), "Run recreated the expanded section");
+            assert($("agentInputArea").contains(echo), "Run recreated the expanded echo");
+
+            assert(!section.querySelector(".agent-module-content").hidden, "Run collapsed the section");
+            assert(!echo.querySelector(".agent-module-content").hidden, "Run collapsed the echo");
+
+            equal(editor.selectionStart, 2, "Run lost editor selection start");
+            equal(editor.selectionEnd, 6, "Run lost editor selection end");
+
+            await enter("grid");
+
+            const echoBlock = $("agentInputArea").querySelector(
+                '.agent-grid-block[data-module-type="echo"]'
+            );
+
+            echoBlock.click();
+
+            const selected = AgentUI.getSelection();
+
+            equal($("agentInputArea").querySelector(".agent-grid-editor-body .agent-module"), echo,
+                "Grid did not reuse the existing Tools editor");
+
+            const previousHistoryIds = new Set(
+                [...document.querySelectorAll("[data-history-load]")]
+                    .map(button => button.dataset.historyLoad)
+            );
+
+            await run();
+
+            equal(AgentUI.getSelection(), selected, "Grid Run lost module selection");
+
+            equal($("agentInputArea").querySelector(".agent-grid-editor-body .agent-module"), echo,
+                "Grid Run recreated the selected form");
+
+            const historyButtons = [...document.querySelectorAll("[data-history-load]")];
+
+            const newEntries = historyButtons.filter(button =>
+                !previousHistoryIds.has(button.dataset.historyLoad));
+
+            equal(newEntries.length, 1, "Grid execution must create exactly one new history entry");
+
+            const historyId = newEntries[0].dataset.historyLoad;
+
+            assert(historyId, "Grid history entry has no identity");
+
+            await enter("raw");
+
+            setEditor("agentRawInput", "Replacement live input");
+
+            // Find the current DOM element by its stable history identity.
+            // Do not retain a potentially stale element across UI updates.
+            const loadButton = [...document.querySelectorAll("[data-history-load]")]
+                .find(button => button.dataset.historyLoad === historyId);
+
+            assert(loadButton, `Grid history entry ${historyId} disappeared`);
+
+            loadButton.click();
+
+            await until(() => $("gridInputMode").getAttribute("aria-pressed") === "true",
+                `Loading Grid history entry ${historyId} did not restore Grid`);
+
+            equal(AgentUI.getSelection(), selected, "History did not restore Grid selection");
+
+            const restored = $("agentInputArea").querySelector(".agent-grid-editor-body textarea");
+
+            equal(LineEditor.getValue(restored), "grid execution",
+                "History did not restore the selected module");
+
+            await enter("raw");
+
+            equal(combined("agentRawInput"), exact, "Grid history did not restore exact source");
+        } finally {
+            if ($("rawInputMode").getAttribute("aria-pressed") !== "true") {
+                await enter("raw");
+            }
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+            setEditor("beforeOutput", original.before);
+            setEditor("afterOutput", original.after);
+        }
+    });
+
     await check("fragment sharing and independent mode restoration preserve exact source", async () => {
         const agentRaw = value("agentRawInput");
 
@@ -2277,7 +2675,7 @@ app.whenReady().then(async () => {
 
         // Validate the actual IPC requests, not only the visible UI.
         assert.equal(clipboard.length, 0);
-        assert.equal(runs.length, 2, "Expected exactly two execution requests");
+        assert.equal(runs.length, 5, "Expected two original requests and three input-view requests");
 
         assert.equal(runs[0].mode, "shell");
         assert.equal(runs[0].input, shellPrefix + "\n" + shellRaw + shellSuffix);
@@ -2294,6 +2692,14 @@ app.whenReady().then(async () => {
         assert.equal(runs[1].mode, "agent");
         assert.equal(runs[1].input, edited,
             "Agent execution must receive the exact original source");
+
+        const gridSource = corrected.replace("~~:echo hello", "~~:echo grid execution");
+
+        for (let index = 2; index < 5; index++) {
+            assert.equal(runs[index].mode, "agent");
+            assert.equal(runs[index].input, gridSource, `Input view ${index - 2} changed execution source`);
+            assert.equal(parsedSourceAtRun[index], gridSource, "Execution did not validate the exact source");
+        }
 
         results.push("IPC payloads match exact source and invalid input never starts a run");
 

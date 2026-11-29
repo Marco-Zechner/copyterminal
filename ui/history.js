@@ -966,12 +966,15 @@
         if (current) list.scrollTop = list.scrollHeight;
     }
 
-    function start({ mode, input, outputView, inputSource, outputSource }) {
+    function start({ mode, input, outputView, inputSource, outputSource, inputView = "raw", selectedModule = null }) {
         const entry = {
             id: nextId++,
             mode,
             input: clone(input),
             inputSource: clone(inputSource),
+            inputView: mode === "agent" && ["tools", "grid"].includes(inputView) ? inputView : "raw",
+            selectedModule: mode === "agent" && Number.isInteger(selectedModule) && selectedModule >= 0
+                ? selectedModule : null,
             outputSource: clone(outputSource),
             rawOutput: "",
             processedOutput: "",

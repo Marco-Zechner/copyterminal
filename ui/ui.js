@@ -18,6 +18,7 @@
     const shellModeButton = $("shellMode");
     const agentModeButton = $("agentMode");
     const toolsInputModeButton = $("toolsInputMode");
+    const gridInputModeButton = $("gridInputMode");
     const rawInputModeButton = $("rawInputMode");
     const processedOutputModeButton = $("processedOutputMode");
     const rawOutputModeButton = $("rawOutputMode");
@@ -308,6 +309,7 @@
     function refreshRunControls() {
         runButton.disabled = state.isRunning || state.preparing || state.invalidated;
         toolsInputModeButton.disabled = state.mode !== "agent" || state.invalidated;
+        gridInputModeButton.disabled = toolsInputModeButton.disabled;
     }
 
     function refreshInvalidation() {
@@ -341,7 +343,7 @@
         }
 
         indicator.title = state.invalidated
-            ? "Explicit invalidation marker present. Execution and Tools conversion are blocked."
+            ? "Explicit invalidation marker present. Execution and rendered view conversion are blocked."
             : "";
 
         refreshRunControls();
@@ -458,14 +460,14 @@
         shareOutputFragments.checked = outputFragments.isShared();
 
         shareInputFragments.disabled = state.isRunning ||
-            (state.mode === "agent" && state.inputView === "tools");
+            (state.mode === "agent" && state.inputView !== "raw");
 
         shareOutputFragments.disabled = state.isRunning;
     }
 
     function changeFragmentSharing(kind, enabled) {
         if (state.isRunning || state.preparing || state.viewBusy ||
-            (kind === "input" && state.mode === "agent" && state.inputView === "tools")) {
+            (kind === "input" && state.mode === "agent" && state.inputView !== "raw")) {
             refreshSharingControls();
             return false;
         }
@@ -512,7 +514,7 @@
     function getEffectiveAgentParts() {
         const parts = getInputSource("agent");
 
-        if (state.mode !== "agent" || state.inputView !== "tools") return parts;
+        if (state.mode !== "agent" || state.inputView === "raw") return parts;
 
         const changes = window.AgentUI.getChanges();
 
@@ -535,10 +537,18 @@
     // Changes are applied to original source spans, never to a regenerated document.
     // Prefix/raw/suffix are independent editors: cross-editor changes must be made in Raw.
     function syncRenderedInput() {
-        if (state.mode !== "agent" || state.inputView !== "tools") return;
+        if (state.mode !== "agent" || state.inputView === "raw") return;
+
         const changes = window.AgentUI.getChanges();
-        if (!changes.length) return;
-        applySourceParts(window.AgentSource.applyChanges(getInputSource("agent"), changes), "agent");
+        const parts = changes.length
+            ? window.AgentSource.applyChanges(getInputSource("agent"), changes)
+            : null;
+
+        // Finish the view transition before writing synchronized source.
+        // refreshInputState must not apply the same rendered changes twice.
+        showInputView("raw");
+
+        if (parts) applySourceParts(parts, "agent");
     }
 
     function refreshOutputNumbering() {
@@ -643,55 +653,88 @@
 
     function showInputView(view) {
         state.inputView = view;
-        toolsInputModeButton.classList.toggle("selected", view === "tools");
-        rawInputModeButton.classList.toggle("selected", view === "raw");
-        toolsInputModeButton.setAttribute("aria-pressed", String(view === "tools"));
-        rawInputModeButton.setAttribute("aria-pressed", String(view === "raw"));
+
+        const buttons = {
+            raw: rawInputModeButton,
+            tools: toolsInputModeButton,
+            grid: gridInputModeButton
+        };
+
+        for (const [name, button] of Object.entries(buttons)) {
+            const selected = view === name;
+
+            button.classList.toggle("selected", selected);
+            button.setAttribute("aria-pressed", String(selected));
+        }
+
         updateInputLayout();
     }
 
     async function setInputView(view) {
+        if (!["raw", "tools", "grid"].includes(view)) return false;
         if (state.mode !== "agent" || state.viewBusy || state.preparing || state.isRunning) return false;
-        if (view === "tools" && state.invalidated) return false;
+        if (view !== "raw" && state.invalidated) return false;
         if (state.inputView === view) return true;
+
         state.viewBusy = true;
+
         try {
             if (view === "raw") {
-                try { syncRenderedInput(); } catch (error) {
+                try {
+                    syncRenderedInput();
+                } catch (error) {
                     if (!window.confirm(`${error.message}\n\nDiscard unsaved rendered edits and return to Raw?`)) throw error;
+
+                    window.AgentUI.clear();
+                    showInputView("raw");
                 }
-                showInputView("raw");
+
                 return true;
             }
+
+            if (state.inputView !== "raw") {
+                if (!window.AgentUI.setPresentation(view)) return false;
+
+                showInputView(view);
+
+                return true;
+            }
+
             const source = getAgentRawSource();
             const parsed = await window.copyTerminal.parseAgentInput(source);
+
             if (state.mode !== "agent" || source !== getAgentRawSource()) return false;
+
             if (!parsed.ok) {
-                reportAgentParseError(parsed, source, "Tools");
+                reportAgentParseError(parsed, source, view === "grid" ? "Grid" : "Tools");
                 return false;
             }
-            window.AgentUI.loadModules(parsed.modules);
-            showInputView("tools");
+
+            window.AgentUI.rebaseModules(parsed.modules, view);
+            showInputView(view);
+
             return true;
         } catch (error) {
             setStatus(error.message, "error");
             return false;
-        } finally { state.viewBusy = false; }
+        } finally {
+            state.viewBusy = false;
+        }
     }
 
     function updateInputLayout() {
-        const usingTools = state.mode === "agent" && state.inputView === "tools";
+        const usingRendered = state.mode === "agent" && state.inputView !== "raw";
         const usingAgentRaw = state.mode === "agent" && state.inputView === "raw";
 
         shellInputArea.hidden = state.mode !== "shell";
         agentRawInputArea.hidden = !usingAgentRaw;
-        agentRenderedArea.hidden = !usingTools;
-        $("inputDocument").classList.toggle("rendered-document", usingTools);
+        agentRenderedArea.hidden = !usingRendered;
+        $("inputDocument").classList.toggle("rendered-document", usingRendered);
 
-        inputPrefixBlock.hidden = usingTools;
-        inputPrefixSplitter.hidden = usingTools;
-        inputSuffixBlock.hidden = usingTools;
-        inputSuffixSplitter.hidden = usingTools;
+        inputPrefixBlock.hidden = usingRendered;
+        inputPrefixSplitter.hidden = usingRendered;
+        inputSuffixBlock.hidden = usingRendered;
+        inputSuffixSplitter.hidden = usingRendered;
 
         refreshRunControls();
         $("inputViewToggle").hidden = state.mode !== "agent";
@@ -700,9 +743,11 @@
         if (state.mode === "shell") {
             inputCenterTitle.textContent = "Raw input";
             menuModeHint.textContent = "Shell joins nonempty input regions with a newline when needed.";
-        } else if (usingTools) {
-            inputCenterTitle.textContent = "Rendered input";
-            menuModeHint.textContent = "Agent Tools view synchronizes rendered edits to the original source before validation and execution.";
+        } else if (usingRendered) {
+            const grid = state.inputView === "grid";
+
+            inputCenterTitle.textContent = grid ? "Grid input" : "Rendered input";
+            menuModeHint.textContent = "Agent Tools and Grid share module editors and synchronize edits to the original source before validation and execution.";
         } else {
             inputCenterTitle.textContent = "Raw input";
             menuModeHint.textContent = "Agent joins nonempty input regions with a newline when needed, preserving the original markers.";
@@ -719,7 +764,7 @@
 
     function setMode(newMode) {
         if (state.viewBusy || state.preparing || state.isRunning) return false;
-        if (state.mode === "agent" && state.inputView === "tools" && newMode !== "agent") {
+        if (state.mode === "agent" && state.inputView !== "raw" && newMode !== "agent") {
             try { syncRenderedInput(); } catch (error) { setStatus(error.message, "error"); return false; }
         }
         if (state.mode !== newMode) {
@@ -743,9 +788,24 @@
 
     window.RunHistory.init(entry => {
         if (!setMode(entry.mode)) return;
+
         showInputView("raw");
+
+        if (entry.mode === "agent") {
+            window.AgentUI.clear();
+        }
+
         if (entry.inputSource) applySourceParts(entry.inputSource, entry.mode);
         else applySourceParts({ prefix: "", raw: String(entry.input ?? ""), suffix: "" }, entry.mode);
+
+        // History stores the exact source and its corresponding parsed modules.
+        // Restore them together instead of reusing unrelated live form state.
+        if (entry.mode === "agent" && !state.invalidated && entry.inputSource
+            && Array.isArray(entry.input) && ["tools", "grid"].includes(entry.inputView)) {
+            window.AgentUI.loadModules(entry.input, entry.inputView, entry.selectedModule ?? 0);
+            showInputView(entry.inputView);
+        }
+
         if (entry.outputSource) {
             outputFragments.set(entry.mode, entry.outputSource);
             writePair(entry.outputSource, beforeOutput, afterOutput);
@@ -811,6 +871,7 @@
     shellModeButton.addEventListener("click", () => setMode("shell"));
     agentModeButton.addEventListener("click", () => setMode("agent"));
     toolsInputModeButton.addEventListener("click", () => void setInputView("tools"));
+    gridInputModeButton.addEventListener("click", () => void setInputView("grid"));
     rawInputModeButton.addEventListener("click", () => void setInputView("raw"));
     processedOutputModeButton.addEventListener("click", () => setOutputView("processed"));
     rawOutputModeButton.addEventListener("click", () => setOutputView("raw"));
@@ -884,17 +945,20 @@
                 }
 
                 if (!parsed.ok) {
-                    if (state.inputView === "tools") applySourceParts(inputSource, "agent");
+                    const wasRendered = state.inputView !== "raw";
 
                     showInputView("raw");
+
+                    if (wasRendered) applySourceParts(inputSource, "agent");
+
                     reportAgentParseError(parsed, source, "Run");
                     return;
                 }
 
                 historyInput = parsed.modules;
 
-                if (state.inputView === "tools") {
-                    window.AgentUI.loadModules(parsed.modules);
+                if (state.inputView !== "raw") {
+                    window.AgentUI.rebaseModules(parsed.modules, state.inputView);
                     applySourceParts(inputSource, "agent");
                 }
             }
@@ -922,7 +986,13 @@
         state.rawOutput = "";
         state.processedOutput = "";
         renderOutput();
-        window.RunHistory.start({ mode, input: historyInput, inputSource, outputSource, outputView: state.outputView });
+        window.RunHistory.start({
+            mode, input: historyInput, inputSource, outputSource,
+            outputView: state.outputView,
+            inputView: state.inputView,
+            selectedModule: mode === "agent" && state.inputView !== "raw"
+                ? window.AgentUI.getSelection() : null
+        });
 
         const appInfo = await appInfoPromise;
         state.runOutputSuffix = outputSource.suffix;

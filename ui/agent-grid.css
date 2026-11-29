@@ -1,0 +1,196 @@
+/* Agent Grid is an alternative presentation of the existing module forms. */
+.agent-grid-layout {
+    --agent-grid-top: 43fr;
+    --agent-grid-bottom: 57fr;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, var(--agent-grid-top)) 6px minmax(0, var(--agent-grid-bottom));
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.agent-grid-divider {
+    width: 100%;
+    height: 6px;
+    cursor: row-resize;
+    touch-action: none;
+    user-select: none;
+}
+
+.agent-grid-divider:focus-visible {
+    outline: 1px solid #91c1f2;
+    outline-offset: -1px;
+}
+
+.agent-grid-viewport {
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    border: 1px solid #353a44;
+    border-radius: 5px;
+    background: #111318;
+}
+
+.agent-grid-sequence {
+    --agent-grid-columns: 1;
+    display: grid;
+    grid-template-columns: repeat(var(--agent-grid-columns), 134px);
+    gap: 6px;
+    align-content: start;
+    justify-content: start;
+    width: max-content;
+}
+
+.agent-grid-cell {
+    display: grid;
+    grid-template-columns: 114px 20px;
+    align-items: center;
+    min-width: 0;
+}
+
+.agent-grid-block {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 3px;
+    width: 114px;
+    height: 48px;
+    min-width: 114px;
+    padding: 5px 8px;
+    text-align: left;
+    background: #20252e;
+    border: 1px solid #424752;
+    border-radius: 4px;
+    font-family: Consolas, monospace;
+}
+
+.agent-grid-block[data-selected="true"] {
+    border-color: #91c1f2;
+    background: #2e405b;
+    box-shadow: inset 0 0 0 1px #91c1f2;
+}
+
+.agent-grid-block:focus-visible {
+    outline: 2px solid #e8d28f;
+    outline-offset: -3px;
+}
+
+.agent-grid-position {
+    color: #9299a6;
+    font-size: 10px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.agent-grid-type {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #91c1f2;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.agent-grid-block[data-module-type="section"] .agent-grid-type {
+    color: #c9a0ef;
+}
+
+.agent-grid-block[data-module-type="text"] .agent-grid-type {
+    color: #9299a6;
+}
+
+.agent-grid-block[data-module-type="unknown"] .agent-grid-type {
+    color: #efa0a0;
+}
+
+.agent-grid-arrow {
+    text-align: center;
+    color: #737b89;
+    font-size: 14px;
+    user-select: none;
+}
+
+.agent-grid-arrow[data-continuation="true"] {
+    color: #91c1f2;
+}
+
+.agent-grid-editor {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid #353a44;
+    border-radius: 5px;
+    background: #15181e;
+}
+
+.agent-grid-editor-heading {
+    flex: 0 0 auto;
+    padding: 8px 10px;
+    border-bottom: 1px solid #353a44;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    color: #aebbd0;
+}
+
+.agent-grid-editor-body {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+}
+
+.agent-grid-editor-body > .agent-module {
+    border: 0;
+    background: transparent;
+}
+
+.agent-grid-editor-body > .agent-module > .agent-module-header {
+    display: none;
+}
+
+.agent-grid-editor-body > .agent-module > .agent-module-content {
+    padding-top: 10px;
+}
+
+/* Shared semantic colors for Tools and Grid, matching Raw syntax tokens. */
+.agent-module[data-module-type] > .agent-module-header {
+    color: #91c1f2;
+}
+
+.agent-module[data-module-type="section"] > .agent-module-header,
+.agent-module[data-contains-boundary="true"] > .agent-module-header {
+    color: #c9a0ef;
+}
+
+.agent-module[data-module-type="text"]:not([data-contains-boundary="true"]) > .agent-module-header {
+    color: #9299a6;
+}
+
+.agent-module[data-module-type="unknown"] > .agent-module-header {
+    color: #efa0a0;
+}
+
+.agent-module[data-module-type="unknown"] {
+    border-color: #70464e;
+}
+
+.agent-module[data-module-type] .agent-module-title {
+    color: #e8d28f;
+}
+
+.agent-module[data-module-type] input.agent-tool-path,
+.agent-module[data-module-type] select {
+    color: #d8dee9;
+}
+
+.agent-module[data-module-type] input.agent-tool-path[placeholder*="path" i] {
+    color: #91c1f2;
+}

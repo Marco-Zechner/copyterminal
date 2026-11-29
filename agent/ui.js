@@ -1,15 +1,38 @@
 (() => {
     const container = document.getElementById("agentInputArea");
     let modules = [];
+    let presentation = "tools";
+    let selectedIndex = 0;
+    let gridView = null;
+    let gridShare = 43;
+
+    function destroyGrid() {
+        gridView?.destroy();
+        gridView = null;
+    }
 
     function disposeEditors() {
-        for (const textarea of container.querySelectorAll("textarea")) {
+        const editors = new Set(container.querySelectorAll("textarea"));
+
+        // A form may temporarily be detached from the visible document.
+        // Its editor resources still belong to the loaded module.
+        for (const record of modules) {
+            if (!record.element) continue;
+
+            for (const textarea of record.element.querySelectorAll("textarea")) {
+                editors.add(textarea);
+            }
+        }
+
+        for (const textarea of editors) {
             window.LineEditor.detach(textarea);
         }
     }
 
     function showEmpty() {
+        destroyGrid();
         disposeEditors();
+        selectedIndex = 0;
         const empty = document.createElement("div");
         empty.className = "agent-empty";
         empty.textContent = "Paste text containing @agent-start and @agent-end.";
@@ -17,39 +40,180 @@
         modules = [];
     }
 
-    function renderModules(sourceModules) {
-        const elements = [];
-        const nextModules = [];
+    function createModuleRecord(module) {
+        return {
+            original: module,
+            baseline: null,
+            element: null,
+            getModule: null
+        };
+    }
 
-        for (const module of sourceModules) {
-            let rendered;
-            let getter;
+    function ensureRendered(record) {
+        if (record.element) return record.element;
 
-            if (module.type === "unknown") {
-                rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
+        const module = record.original;
+        let rendered, getter;
+
+        if (module.type === "unknown") {
+            rendered = window.AgentModuleUI.raw.render(module.value, "unknown");
+            getter = () => ({ type: "unknown", value: rendered.getValue() });
+        } else if (module.type === "text") {
+            rendered = window.AgentModuleUI.text.render(module.value, module.type);
+            getter = () => ({ type: "text", value: rendered.getValue() });
+        } else {
+            const toolUI = window.AgentToolUI[module.type];
+
+            if (!toolUI) {
+                rendered = window.AgentModuleUI.raw.render(module.value ?? "", "unknown");
                 getter = () => ({ type: "unknown", value: rendered.getValue() });
-            } else if (module.type === "text") {
-                rendered = window.AgentModuleUI.text.render(module.value, module.type);
-                getter = () => ({ type: "text", value: rendered.getValue() });
             } else {
-                const toolUI = window.AgentToolUI[module.type];
-
-                if (!toolUI) {
-                    rendered = window.AgentModuleUI.raw.render(module.value ?? "", "unknown");
-                    getter = () => ({ type: "unknown", value: rendered.getValue() });
-                } else {
-                    rendered = toolUI.render(module);
-                    getter = rendered.getModule;
-                }
+                rendered = toolUI.render(module);
+                getter = rendered.getModule;
             }
-
-            nextModules.push({ original: module, baseline: getter(), getModule: getter });
-            elements.push(rendered.element);
         }
 
+        record.baseline = getter();
+        record.getModule = getter;
+        record.element = rendered.element;
+        record.element.dataset.moduleType = module.type;
+
+        if (module.type === "text" && /(?:^|\r\n|\r|\n)[ \t]*@agent-(?:start|end)\b/.test(module.value ?? "")) {
+            record.element.dataset.containsBoundary = "true";
+        }
+
+        record.element.addEventListener("focusin", () => {
+            if (presentation !== "tools") return;
+
+            const index = modules.indexOf(record);
+
+            if (index >= 0) selectedIndex = index;
+        });
+
+        return record.element;
+    }
+
+    function renderPresentation() {
+        destroyGrid();
+
+        if (!modules.length) {
+            showEmpty();
+            return;
+        }
+
+        if (presentation === "grid") {
+            gridView = window.AgentGridUI.create({
+                records: modules,
+                initialSelection: selectedIndex,
+                initialShare: gridShare,
+                getForm: ensureRendered,
+                onSelection: index => { selectedIndex = index; },
+                onShare: share => { gridShare = share; }
+            });
+
+            container.replaceChildren(gridView.element);
+            gridView.resize();
+        } else {
+            container.replaceChildren(...modules.map(ensureRendered));
+        }
+    }
+
+    function renderModules(sourceModules, selection = 0) {
+        destroyGrid();
         disposeEditors();
-        container.replaceChildren(...elements);
-        modules = nextModules;
+
+        modules = sourceModules.map(createModuleRecord);
+        selectedIndex = Math.max(0, Math.min(modules.length - 1, selection));
+
+        renderPresentation();
+    }
+
+    function setPresentation(next) {
+        if (next !== "tools" && next !== "grid") {
+            throw new Error(`Unknown Agent presentation: ${next}`);
+        }
+
+        if (next === presentation) return true;
+
+        // A parse-error fallback is not a sequence of parsed modules.
+        if (modules.some(record => !record.original)) return false;
+
+        presentation = next;
+        renderPresentation();
+
+        return true;
+    }
+
+    function selectModule(index) {
+        if (!Number.isInteger(index) || index < 0 || index >= modules.length) {
+            return false;
+        }
+
+        if (gridView) return gridView.select(index);
+
+        selectedIndex = index;
+
+        return true;
+    }
+
+    function comparableArgs(args) {
+        if (!args) return null;
+
+        return Object.entries(args)
+            .filter(([, value]) => value !== undefined)
+            .map(([key, value]) => [
+                key,
+                typeof value === "boolean" || typeof value === "number" ? String(value) : value
+            ])
+            .sort(([a], [b]) => a.localeCompare(b));
+    }
+
+    function sameModuleContent(a, b) {
+        const fields = [
+            "type", "value", "oldContent", "newContent",
+            "expectedContent", "validCodeBlock", "transportEscaped"
+        ];
+
+        return fields.every(key => a[key] === b[key])
+            && JSON.stringify(comparableArgs(a.args)) === JSON.stringify(comparableArgs(b.args));
+    }
+
+    function rebaseModules(sourceModules, nextPresentation = presentation) {
+        if (nextPresentation !== "tools" && nextPresentation !== "grid") {
+            throw new Error(`Unknown Agent presentation: ${nextPresentation}`);
+        }
+
+        const nextModules = Array.isArray(sourceModules) ? sourceModules : [];
+
+        // A reparse may shift every subsequent source range after a
+        // single edit. Those range changes do not require new editors.
+        const effective = getInput();
+
+        const reusable = nextModules.length === modules.length
+            && modules.every(record => record.original)
+            && nextModules.every((module, index) => sameModuleContent(module, effective[index]));
+
+        if (!reusable) {
+            // Choose the presentation before creating forms. Entering
+            // Grid directly from Raw must not eagerly build every editor.
+            presentation = nextPresentation;
+            renderModules(nextModules, selectedIndex);
+            return false;
+        }
+
+        // Snapshot all form values before changing the editing baselines.
+        const baselines = modules.map(record => record.getModule?.() ?? null);
+
+        for (let index = 0; index < modules.length; index++) {
+            const record = modules[index];
+
+            record.original = nextModules[index];
+            record.baseline = baselines[index];
+        }
+
+        setPresentation(nextPresentation);
+
+        return true;
     }
 
     async function paste(rawInput) {
@@ -61,7 +225,9 @@
             textarea.spellcheck = false;
             textarea.value = parsed.cleanedInput ?? rawInput;
             textarea.placeholder = "Invalid Agent input.";
+            destroyGrid();
             disposeEditors();
+            selectedIndex = 0;
             container.replaceChildren(textarea);
             window.LineEditor.attach(textarea, {
                 source: parsed.cleanedInput ?? rawInput,
@@ -75,12 +241,21 @@
         return { ok: true };
     }
 
-    function loadModules(sourceModules) {
-        renderModules(Array.isArray(sourceModules) ? sourceModules : []);
+    function loadModules(sourceModules, nextPresentation = presentation, selection = 0) {
+        if (nextPresentation !== "tools" && nextPresentation !== "grid") {
+            throw new Error(`Unknown Agent presentation: ${nextPresentation}`);
+        }
+
+        presentation = nextPresentation;
+
+        renderModules(
+            Array.isArray(sourceModules) ? sourceModules : [],
+            Number.isInteger(selection) ? selection : 0
+        );
     }
 
     function getChanges() {
-        return modules.filter(module => module.original).flatMap(({ original, baseline, getModule }) => {
+        return modules.filter(module => module.original && module.getModule).flatMap(({ original, baseline, getModule }) => {
             const current = getModule();
             const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
             if (!changed(baseline, current)) return [];
@@ -110,5 +285,10 @@
     }
 
     showEmpty();
-    window.AgentUI = { paste, getInput, getChanges, clear, loadModules };
+    window.AgentUI = {
+        paste, getInput, getChanges, clear, loadModules, rebaseModules,
+        setPresentation, selectModule,
+        getSelection: () => modules.length ? selectedIndex : -1,
+        getPresentation: () => presentation
+    };
 })();
