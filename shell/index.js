@@ -1,5 +1,6 @@
 const { spawn } = require("node:child_process");
 const { trackChildProcess } = require("./process-lifecycle");
+const { createProcessInput } = require("./process-input");
 const { createTestResultCapture } = require("../test-results/capture");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -11,6 +12,7 @@ const DEFAULT_CWD = os.homedir();
 let child = null;
 let exitCallback = null;
 let activeLifecycle = null;
+let activeInput = null;
 let stopRequested = false;
 
 function finish(processRef, result) {
@@ -18,6 +20,8 @@ function finish(processRef, result) {
 
     child = null;
     activeLifecycle = null;
+    activeInput?.invalidate();
+    activeInput = null;
     stopRequested = false;
 
     const callback = exitCallback;
@@ -26,8 +30,12 @@ function finish(processRef, result) {
     callback?.(result);
 }
 
-function run({ input, cwd, onOutput, onExit }) {
+function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = false }) {
     if (child) return { ok: false, error: "A shell process is already running." };
+
+    if (nativeInteraction && typeof onInputReady !== "function") {
+        return { ok: false, error: "Native interactive execution requires an input handler." };
+    }
 
     const workingDirectory = cwd?.trim() || DEFAULT_CWD;
 
@@ -45,7 +53,7 @@ function run({ input, cwd, onOutput, onExit }) {
     try {
         const runtime = getPowerShellRuntime();
 
-        powerShellRun = createPowerShellRun(input);
+        powerShellRun = createPowerShellRun(input, { nativeInteraction });
 
         childProcess = spawn(runtime.executable, powerShellRun.args, {
             cwd: workingDirectory,
@@ -75,6 +83,7 @@ function run({ input, cwd, onOutput, onExit }) {
     });
 
     const streams = attachPowerShellStreams(childProcess, onOutput, testResultCapture.push);
+    let inputSetupError = null;
 
     childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent", kind: "error" }));
     childProcess.on("close", async (code, signal) => {
@@ -96,7 +105,7 @@ function run({ input, cwd, onOutput, onExit }) {
             diagnosticError ||= error.message;
             onOutput(`\r\n[Cleanup error] ${error.message}\r\n`, { stream: "agent", kind: "error" });
         } finally {
-            const exitCode = code === 0 && diagnosticError ? 1 : code;
+            const exitCode = code === 0 && (diagnosticError || inputSetupError) ? 1 : code;
 
             const testResults = testResultCapture.finish({
                 exitCode,
@@ -116,7 +125,18 @@ function run({ input, cwd, onOutput, onExit }) {
         if (error.code !== "EPIPE") onOutput(`\r\n[Input error] ${error.message}\r\n`, { stream: "agent", kind: "error" });
     });
 
-    childProcess.stdin.end();
+    try {
+        if (typeof onInputReady === "function") {
+            activeInput = createProcessInput(childProcess);
+            onInputReady(activeInput.capability);
+        } else {
+            childProcess.stdin.end();
+        }
+    } catch (error) {
+        inputSetupError = error.message;
+        onOutput(`\r\n[Input setup error] ${error.message}\r\n`, { stream: "agent", kind: "error" });
+        stop();
+    }
 
     return { ok: true };
 }
@@ -125,6 +145,7 @@ function stop() {
     if (!child) return { ok: false, error: "No shell process is running." };
 
     stopRequested = true;
+    activeInput?.invalidate("Shell execution was stopped.");
     activeLifecycle.stop();
 
     return { ok: true };

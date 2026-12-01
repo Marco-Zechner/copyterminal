@@ -1,5 +1,6 @@
 const { spawn } = require("node:child_process");
 const { trackChildProcess } = require("../../shell/process-lifecycle");
+const { createProcessInput } = require("../../shell/process-input");
 const os = require("node:os");
 
 const { createPowerShellRun, attachPowerShellStreams } = require("../../shell/powershell");
@@ -13,12 +14,19 @@ function createProcessTool(name) {
         if (active !== record || record.cancelled) return;
 
         record.cancelled = true;
+        record.input?.invalidate(`${name} execution was cancelled.`);
         record.lifecycle.stop();
     }
 
     function run(script, context, header) {
         if (active) return failure(`A ${name} tool is already running.`);
         if (typeof script !== "string") return failure(`${name} requires a script.`);
+
+        const nativeInteraction = context.nativeInteraction === true;
+
+        if (nativeInteraction && typeof context.onInputReady !== "function") {
+            return failure("Native interactive execution requires an input handler.");
+        }
 
         const signal = context.signal;
         const onOutput = context.onOutput ?? (() => {});
@@ -34,7 +42,7 @@ function createProcessTool(name) {
         try {
             const runtime = getPowerShellRuntime();
 
-            prepared = createPowerShellRun(script);
+            prepared = createPowerShellRun(script, { nativeInteraction });
 
             current = spawn(runtime.executable, prepared.args, {
                 cwd,
@@ -57,6 +65,7 @@ function createProcessTool(name) {
         const record = {
             child: current,
             cancelled: false,
+            input: null,
             processError: null,
             lifecycle: trackChildProcess(current, message => {
                 onOutput(`[Process warning] ${message}\r\n`, {
@@ -95,6 +104,8 @@ function createProcessTool(name) {
                     cleanupError = `Temporary script cleanup failed: ${error.message}`;
                 }
 
+                record.input?.invalidate();
+
                 if (active === record) active = null;
 
                 onOutput(`[${name} exit ${code ?? processSignal ?? "unknown"}]\r\n`, { kind: "structural" });
@@ -119,7 +130,12 @@ function createProcessTool(name) {
             if (signal?.aborted) abort();
 
             try {
-                current.stdin.end();
+                if (!record.cancelled && typeof context.onInputReady === "function") {
+                    record.input = createProcessInput(current);
+                    context.onInputReady(record.input.capability);
+                } else if (!record.cancelled) {
+                    current.stdin.end();
+                }
             } catch (error) {
                 record.processError ||= error.message;
                 terminate(record);

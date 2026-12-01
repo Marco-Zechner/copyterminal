@@ -13,13 +13,13 @@ function parse(input) {
     return parser.parse(input, toolNames);
 }
 
-function run({ input, cwd, appVersion, appStartedAt, powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking }) {
+function run({ input, cwd, appVersion, appStartedAt, powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, nativeInteraction = false }) {
     const parsed = parse(input);
 
     if (!parsed.ok) return parsed;
 
     return textProcessor.run({
-        input: parsed.modules, cwd, tools, appVersion, appStartedAt, powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking
+        input: parsed.modules, cwd, tools, appVersion, appStartedAt, powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, nativeInteraction
     });
 }
 

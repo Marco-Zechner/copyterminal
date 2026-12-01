@@ -79,7 +79,10 @@ function yieldExecution() {
     return new Promise(resolve => setTimeout(resolve, 1));
 }
 
-function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking }) {
+function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, nativeInteraction = false }) {
+    if (nativeInteraction && typeof onInputReady !== "function") {
+        return { ok: false, error: "Native interactive execution requires an input handler." };
+    }
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
@@ -337,6 +340,45 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     remainingTime: () => remainingTime(section),
                     checkpoint,
                     validCodeBlock: module.validCodeBlock,
+                    nativeInteraction: nativeInteraction === true && (module.type === "pwsh" || module.type === "exec"),
+                    onInputReady: typeof onInputReady === "function" && (module.type === "pwsh" || module.type === "exec")
+                        ? capability => {
+                            function isCurrent() {
+                                return activeRun === state &&
+                                    !state.stopped &&
+                                    item.status === "running" &&
+                                    state.activeController === controller &&
+                                    !controller.signal.aborted &&
+                                    !checkDeadline(section);
+                            }
+
+                            function invoke(operation) {
+                                if (!isCurrent()) {
+                                    return Promise.resolve({
+                                        ok: false,
+                                        error: "This Agent process is no longer accepting input."
+                                    });
+                                }
+
+                                return operation();
+                            }
+
+                            if (!isCurrent()) return;
+
+                            const inputCapability = Object.freeze({
+                                send: value => invoke(() => capability.send(value)),
+                                end: () => invoke(() => capability.end())
+                            });
+
+                            const identity = Object.freeze({
+                                sectionId: section.id,
+                                toolId: item.id,
+                                toolName: module.type
+                            });
+
+                            onInputReady(inputCapability, identity);
+                        }
+                        : undefined,
                     onTestOutput: (value, source) => {
                         item.testResultCapture?.push(value, source);
                     },
