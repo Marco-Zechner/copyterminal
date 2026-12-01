@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { createProcessInput, MAX_INPUT_BYTES } = require("../shell/process-input");
 
-function fixture() {
+function fixture(options = {}) {
     const child = new EventEmitter();
     const stdin = new EventEmitter();
 
@@ -41,7 +41,7 @@ function fixture() {
         current(error);
     }
 
-    const controller = createProcessInput(child);
+    const controller = createProcessInput(child, options);
 
     return {
         child, stdin, controller, complete, writes,
@@ -68,6 +68,94 @@ test("Input writes preserve exact UTF-8 text and line endings", async () => {
     f.complete();
 
     assert.deepEqual(await result, { ok: true });
+});
+
+test("Accepted lines notify output before asynchronous write acknowledgement", async () => {
+    const notifications = [];
+
+    const f = fixture({
+        onLineSubmitted: (...args) => notifications.push(args)
+    });
+
+    const pending = f.input.send("private answer\r\n");
+
+    // The write is pending, but its submission boundary is already known.
+    assert.deepEqual(notifications, [[]]);
+    assert.deepEqual(f.writes, [{ value: "private answer\r\n", encoding: "utf8" }]);
+
+    f.complete();
+
+    assert.equal((await pending).ok, true);
+    assert.deepEqual(notifications, [[]]);
+});
+
+test("Input content is reported only when recording is explicitly enabled", async () => {
+    const notifications = [];
+    const f = fixture({ onLineSubmitted: (...args) => notifications.push(args) });
+
+    const recorded = f.input.send("19\r\n", true);
+
+    assert.deepEqual(notifications, [["19\r\n"]]);
+
+    f.complete();
+
+    assert.equal((await recorded).ok, true);
+
+    const privateInput = f.input.send("private-answer\r\n", false);
+
+    assert.deepEqual(notifications, [["19\r\n"], []]);
+
+    f.complete();
+
+    assert.equal((await privateInput).ok, true);
+    assert.deepEqual(f.writes.map(write => write.value), ["19\r\n", "private-answer\r\n"]);
+    assert.doesNotMatch(JSON.stringify(notifications), /private-answer/);
+});
+
+test("Rejected submissions, incomplete input and EOF do not notify line boundaries", async () => {
+    let count = 0;
+    const f = fixture({ onLineSubmitted: () => count++ });
+
+    assert.equal((await f.input.send("")).ok, false);
+
+    const pending = f.input.send("partial");
+
+    assert.equal((await f.input.send("duplicate\r\n")).ok, false);
+
+    f.complete();
+    assert.equal((await pending).ok, true);
+
+    const ending = f.input.end();
+    f.complete();
+
+    assert.equal((await ending).ok, true);
+    assert.equal((await f.input.send("closed\r\n")).ok, false);
+    assert.equal(count, 0);
+});
+
+test("Synchronous write rejection does not notify line boundaries", async () => {
+    let count = 0;
+    const f = fixture({ onLineSubmitted: () => count++ });
+
+    f.stdin.write = () => { throw new Error("Write failed"); };
+
+    assert.equal((await f.input.send("answer\r\n")).ok, false);
+    assert.equal(count, 0);
+});
+
+test("Asynchronous write failure does not imply that the program consumed input", async () => {
+    let count = 0;
+    const f = fixture({ onLineSubmitted: () => count++ });
+
+    const pending = f.input.send("answer\r\n");
+
+    assert.equal(count, 1);
+
+    f.complete(new Error("Broken pipe"));
+
+    assert.equal((await pending).ok, false);
+    assert.equal(count, 1);
+    assert.equal((await f.input.send("again\r\n")).ok, false);
 });
 
 test("Multiple sequential input writes are supported", async () => {

@@ -1327,8 +1327,8 @@
         const text = String(value?.text ?? "");
         const stream = value?.stream ?? "agent";
 
-        // Shell output is currently untransformed. Agent output explicitly
-        // supplies processedText, including empty processed-only/raw-only frames.
+        // Ordinary Shell output is untransformed. Both Shell and Agent may
+        // supply processedText, including processed-only and raw-only frames.
         const processedText = value?.processedText ?? text;
 
         if (state.shellRun && stream !== "diagnostic") {

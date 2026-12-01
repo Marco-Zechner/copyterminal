@@ -145,14 +145,122 @@ test("Interaction sessions deliver original Shell prompts and answers to the run
     assert.match(run.output, /RESULT=42/);
     assert.doesNotMatch(run.output, /FIRST> 19/);
     assert.doesNotMatch(run.output, /SECOND> 23/);
+    assert.match(run.output, /FIRST> SECOND> RESULT=42/);
+    assert.match(run.processedOutput, /FIRST> 19\r\nSECOND> 23\r\nRESULT=42/);
     assert.equal((await run.operate(id, "send", "late")).ok, false);
+});
+
+test("Agent records ordinary answers in Processed output and continues the batch", windowsOnly, async t => {
+    const source = [
+        'const rl = require("node:readline").createInterface({input:process.stdin,output:process.stdout,terminal:false});',
+        'rl.question("Enter value: ", answer => {',
+        'rl.close();',
+        'process.stdout.write("ANSWER-RECEIVED\\n",()=>process.exit(0));',
+        '});'
+    ].join(" ");
+
+    const run = start(t, "agent", batch([
+        ...pwsh(nativeCommand(source)),
+        "~~:echo AFTER-RECORDED-INPUT"
+    ]));
+
+    await run.until(() => run.latest()?.transcript.includes("Enter value: "), "native input prompt");
+
+    const id = run.latest().id;
+
+    assert.equal((await run.operate(id, "send", "Grüße aus Österreich\r\n", true)).ok, true);
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.match(run.output, /Enter value: ANSWER-RECEIVED/);
+    assert.match(run.processedOutput, /Enter value: Grüße aus Österreich\r\nANSWER-RECEIVED/);
+    assert.match(run.processedOutput, /AFTER-RECORDED-INPUT/);
+    assert.match(run.latest().transcript, /Enter value: Grüße aus Österreich\r\nANSWER-RECEIVED/);
+    assert.doesNotMatch(run.output, /Grüße aus Österreich/);
+});
+
+test("Agent separates interactive prompts without copying sensitive input into output", windowsOnly, async t => {
+    const source = [
+        'const rl = require("node:readline").createInterface({input:process.stdin,output:process.stdout,terminal:false});',
+        'rl.question("Enter value: ", answer => {',
+        'rl.close();',
+        'process.stdout.write("ANSWER-RECEIVED\\n",()=>process.exit(0));',
+        '});'
+    ].join(" ");
+
+    const run = start(t, "agent", batch([
+        ...pwsh(nativeCommand(source)),
+        "~~:echo AFTER-INTERACTION"
+    ]));
+
+    await run.until(() => run.latest()?.transcript.includes("Enter value: "), "native input prompt");
+
+    const id = run.latest().id;
+
+    assert.equal((await run.operate(id, "send", "private-answer\r\n", false)).ok, true);
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.match(run.output, /Enter value: ANSWER-RECEIVED/);
+    assert.match(run.processedOutput, /Enter value: \r\nANSWER-RECEIVED/);
+    assert.match(run.processedOutput, /AFTER-INTERACTION/);
+    assert.doesNotMatch(run.output, /private-answer/);
+    assert.doesNotMatch(run.processedOutput, /private-answer/);
+    assert.doesNotMatch(run.latest().transcript, /private-answer/);
+});
+
+test("Native process confirmation is detected before input is submitted", windowsOnly, async t => {
+    const source = [
+        'const rl = require("node:readline").createInterface({input:process.stdin,output:process.stdout,terminal:false});',
+        'rl.question("Proceed (Y/n)? ", answer => {',
+        'rl.close();',
+        'process.stdout.write("ANSWER="+answer+"\\n",()=>process.exit(0));',
+        '});'
+    ].join(" ");
+
+    const run = start(t, "shell", nativeCommand(source) + '; Write-Output "AFTER-CONFIRMATION"');
+
+    await run.until(() => run.latest()?.promptReason === "confirmation", "confirmation detection");
+
+    const session = run.latest();
+
+    assert.equal(session.active, true);
+    assert.equal(session.inputOpen, true);
+    assert.match(session.transcript, /Proceed \(Y\/n\)\?/);
+    assert.doesNotMatch(session.transcript, /ANSWER=/);
+
+    assert.equal((await run.operate(session.id, "send", "n\r\n", true)).ok, true);
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.match(run.latest().transcript, /Proceed \(Y\/n\)\? n\r\nANSWER=n/);
+    assert.match(run.output, /AFTER-CONFIRMATION/);
+});
+
+test("Ordinary process inactivity does not produce an interaction notification", windowsOnly, async t => {
+    const run = start(t, "shell", [
+        'Write-Output "Compiling project..."',
+        'Start-Sleep -Milliseconds 1200',
+        'Write-Output "COMPILATION-COMPLETED"'
+    ].join("\n"));
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.ok(run.events.some(event => event.type === "open"));
+    assert.ok(run.events.every(event => event.promptReason === null));
+    assert.equal(run.latest().type, "close");
+    assert.match(run.latest().transcript, /COMPILATION-COMPLETED/);
 });
 
 test("Agent interaction snapshots bypass section output budgets", windowsOnly, async t => {
     const run = start(t, "agent", batch([
         '~~:section title="Hidden ordinary output" maxOutputChars=0',
         ...pwsh([
-            '[Console]::Write("UNBUDGETED-QUESTION> ")',
+            '[Console]::Write("Enter UNBUDGETED-QUESTION> ")',
             '$answer = [Console]::ReadLine()',
             'Write-Output "UNBUDGETED-RESULT=$answer"'
         ].join("\n")),
@@ -160,7 +268,11 @@ test("Agent interaction snapshots bypass section output budgets", windowsOnly, a
         "~~:echo CONTINUED-NORMALLY"
     ]));
 
-    await run.until(() => run.latest()?.transcript.includes("UNBUDGETED-QUESTION>"), "unbudgeted prompt");
+    await run.until(
+        () => run.latest()?.promptReason === "input-label" &&
+            run.latest().transcript.includes("UNBUDGETED-QUESTION>"),
+        "unbudgeted prompt detection"
+    );
 
     const session = run.latest();
 

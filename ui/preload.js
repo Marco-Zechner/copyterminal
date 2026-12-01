@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     getAppInfo: () => ipcRenderer.invoke("app:info"),
     loadMenuSettings: () => ipcRenderer.invoke("menu-settings:load"),
     saveMenuSettings: patch => ipcRenderer.invoke("menu-settings:save", patch),
-    start: (mode, input, cwd, nativeInteraction = false) => ipcRenderer.invoke("terminal:start", { mode, input, cwd, nativeInteraction }),
+    start: (mode, input, cwd, nativeInteraction = true) => ipcRenderer.invoke("terminal:start", { mode, input, cwd, nativeInteraction }),
     stop: () => ipcRenderer.invoke("terminal:stop"),
     sendInteractionInput: (id, value, echo = false) => ipcRenderer.invoke("terminal:interaction-operation", { id, action: "send", value, echo }),
     endInteractionInput: id => ipcRenderer.invoke("terminal:interaction-operation", { id, action: "end" }),

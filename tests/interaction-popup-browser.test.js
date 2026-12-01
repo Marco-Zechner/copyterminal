@@ -29,7 +29,7 @@ test("Interactive popup preserves session state across actual Electron IPC", { t
         if (result.error) assert.fail(`${result.error.message}\n${output}`);
 
         assert.equal(result.status, 0, output);
-        assert.match(output, /INTERACTION_POPUP_BROWSER_TESTS_PASSED=20\b/, output);
+        assert.match(output, /INTERACTION_POPUP_BROWSER_TESTS_PASSED=26\b/, output);
         console.log(output.trim());
     } finally {
         fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

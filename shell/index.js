@@ -1,6 +1,7 @@
 const { spawn } = require("node:child_process");
 const { trackChildProcess } = require("./process-lifecycle");
 const { createProcessInput } = require("./process-input");
+const { createInteractionOutput } = require("./interaction-output");
 const { createTestResultCapture } = require("../test-results/capture");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -83,9 +84,11 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
     });
 
     let interaction = null;
+    const interactionOutput = createInteractionOutput(onOutput);
 
     const streams = attachPowerShellStreams(childProcess, onOutput, (text, source) => {
         testResultCapture.push(text, source);
+        interactionOutput.observe(text);
         interaction?.output?.(text);
     });
 
@@ -136,7 +139,8 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
     try {
         if (typeof onInputReady === "function") {
             activeInput = createProcessInput(childProcess, {
-                onClosed: reason => interaction?.inputClosed?.(reason)
+                onClosed: reason => interaction?.inputClosed?.(reason),
+                onLineSubmitted: interactionOutput.lineSubmitted
             });
 
             interaction = onInputReady(activeInput.capability, {

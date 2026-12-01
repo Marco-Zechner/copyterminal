@@ -269,6 +269,91 @@ test("Pending operations reject duplicate locally echoed submissions", async t =
     assert.equal(f.events.at(-1).transcript, "first\r\n");
 });
 
+test("Prompt detection publishes a session update without submitting input", async t => {
+    const f = fixture(t);
+    const s = f.attach();
+    const { PROMPT_QUIET_MS } = require("../shell/prompt-detector");
+
+    s.observer.output("Proceed (Y/");
+    s.observer.output("n)? ");
+
+    await sleep(PROMPT_QUIET_MS + 100);
+
+    assert.equal(f.events.at(-1).promptReason, "confirmation");
+    assert.equal(f.events.at(-1).active, true);
+    assert.equal(f.events.at(-1).inputOpen, true);
+    assert.deepEqual(f.writes, []);
+    assert.equal(f.endCount, 0);
+    assert.equal(f.stopCount, 0);
+});
+
+test("Locally echoed input cannot trigger prompt detection", async t => {
+    const f = fixture(t);
+    const s = f.attach();
+    const { PROMPT_QUIET_MS } = require("../shell/prompt-detector");
+
+    const result = await f.run.operate(f.owner, {
+        id: s.id, action: "send", value: "Proceed (Y/n)?\r\n", echo: true
+    });
+
+    assert.equal(result.ok, true);
+
+    await sleep(PROMPT_QUIET_MS + 100);
+
+    assert.equal(f.events.at(-1).promptReason, null);
+    assert.equal(f.events.at(-1).transcript, "Proceed (Y/n)?\r\n");
+});
+
+test("Closing a process cancels its pending prompt notification", async t => {
+    const f = fixture(t);
+    const s = f.attach();
+    const { PROMPT_QUIET_MS } = require("../shell/prompt-detector");
+
+    s.observer.output("First number: ");
+    s.observer.close();
+
+    const count = f.events.length;
+
+    await sleep(PROMPT_QUIET_MS + 100);
+
+    assert.equal(f.events.length, count);
+    assert.equal(f.events.at(-1).type, "close");
+    assert.equal(f.events.at(-1).promptReason, null);
+});
+
+test("Sessions forward the recording preference without changing submitted text", async t => {
+    const f = fixture(t);
+    const submissions = [];
+
+    const s = f.attach({}, {
+        send: async (value, echo) => {
+            submissions.push({ value, echo });
+            return { ok: true };
+        },
+        end: async () => ({ ok: true })
+    });
+
+    assert.equal((await f.run.operate(f.owner, {
+        id: s.id, action: "send", value: "19\r\n", echo: true
+    })).ok, true);
+
+    assert.equal((await f.run.operate(f.owner, {
+        id: s.id, action: "send", value: "private\r\n", echo: false
+    })).ok, true);
+
+    assert.equal((await s.operate("send", "default\r\n")).ok, true);
+
+    assert.deepEqual(submissions, [
+        { value: "19\r\n", echo: true },
+        { value: "private\r\n", echo: false },
+        { value: "default\r\n", echo: false }
+    ]);
+
+    s.observer.close();
+
+    assert.equal(f.events.at(-1).transcript, "19\r\n");
+});
+
 test("EOF disables input without closing the active transcript", async t => {
     const f = fixture(t);
     const s = f.attach();

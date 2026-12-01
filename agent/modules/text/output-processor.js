@@ -349,6 +349,19 @@ function createOutputProcessor({
         }
         else delete info.outputOwner;
 
+        // Explicitly recorded input and synthetic input line endings belong
+        // only to Processed output. Use the existing splitter so compression,
+        // limits and execution ownership remain consistent.
+        if (info.inputSubmission === true && !text) {
+            if (typeof info.processedText !== "string") {
+                throw new Error("Invalid processed input submission.");
+            }
+
+            splitter.write(info.processedText);
+            emitter.flush();
+            return;
+        }
+
         if (info.kind === "structural") {
             flush();
 

@@ -86,16 +86,26 @@ async function verifyPopup() {
     assert(controller, "Popup controller did not initialize.");
     assert(panel.hidden, "Popup should start hidden.");
     assert($("interactionButton").disabled, "Interaction must start disabled.");
-    assert(!$("interactiveRunOption").checked, "Interaction must be opt-in.");
+    const policy = $("executionInputPolicy");
+
+    assert(!$("interactiveRunOption"), "Temporary activation checkbox remains.");
+    assert(policy.value === "auto", "Automatic interaction must be selected by default.");
+    assert(controller.isEnabled(), "Default execution does not support interaction.");
 
     controller.setOptionDisabled(true);
-    assert($("interactiveRunOption").disabled, "Activation option was not locked.");
+    assert(policy.disabled, "Execution policy was not locked.");
     controller.setOptionDisabled(false);
 
-    $("interactiveRunOption").checked = true;
+    policy.value = "closed";
+    assert(!controller.isEnabled(), "Non-interactive override was ignored.");
+
+    policy.value = "auto";
+    assert(controller.isEnabled(), "Automatic interaction could not be restored.");
+
     controller.beginRun(controller.isEnabled());
 
-    await api.start("shell", "fixture", "C:/fixture", true);
+    // Verify that omitting the optional IPC argument uses automatic input.
+    await api.start("shell", "fixture", "C:/fixture");
 
     checks.push("Default activation and preload start option");
 
@@ -163,9 +173,106 @@ async function main() {
     assert(calls[0]?.type === "start" && calls[0].nativeInteraction === true,
         "Preload did not forward interactive activation.");
 
+    await check("Toolbar controls remain visible and nonoverlapping at different widths", `
+        const toolbar = document.querySelector(".toolbar-bottom");
+        const view = $("inputViewToggle");
+        const policy = $("executionInputPolicy");
+        const stop = $("stopButton");
+        const count = $("outputCount");
+
+        const original = {
+            width: toolbar.style.width,
+            hidden: view.hidden,
+            policy: policy.value,
+            stopDisabled: stop.disabled,
+            count: count.textContent
+        };
+
+        const ids = [
+            "shellMode", "agentMode", "pasteButton", "runButton",
+            "executionInputPolicy", "interactionButton", "stopButton",
+            "rawInputMode", "toolsInputMode", "gridInputMode",
+            "outputCount", "copyButton", "processedOutputMode",
+            "rawOutputMode", "clearButton"
+        ];
+
+        function overlaps(a, b) {
+            return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+        }
+
+        try {
+            view.hidden = false;
+            stop.disabled = false;
+            count.textContent = "1234567 chars · 12345 lines";
+
+            for (const selectedPolicy of ["auto", "closed"]) {
+                policy.value = selectedPolicy;
+
+                for (const width of [innerWidth, 1100, 1000, 920, 760, 520, 400]) {
+                    if (width > innerWidth) continue;
+
+                    toolbar.style.width = width + "px";
+
+                    const bounds = toolbar.getBoundingClientRect();
+                    const rectangles = ids.map(id => ({
+                        id,
+                        rect: $(id).getBoundingClientRect()
+                    }));
+
+                    for (const { id, rect } of rectangles) {
+                        assert(rect.width > 0 && rect.height > 0,
+                            id + " is invisible at width " + width);
+
+                        assert(rect.left >= bounds.left - 1 &&
+                            rect.right <= bounds.right + 1 &&
+                            rect.top >= bounds.top - 1 &&
+                            rect.bottom <= bounds.bottom + 1,
+                            id + " exceeds toolbar bounds at width " + width);
+                    }
+
+                    for (let i = 0; i < rectangles.length; i++) {
+                        for (let j = i + 1; j < rectangles.length; j++) {
+                            const a = rectangles[i];
+                            const b = rectangles[j];
+
+                            assert(!overlaps(a.rect, b.rect),
+                                a.id + " overlaps " + b.id + " at width " + width);
+                        }
+                    }
+
+                    const stopRect = stop.getBoundingClientRect();
+                    const hit = document.elementFromPoint(
+                        stopRect.left + stopRect.width / 2,
+                        stopRect.top + stopRect.height / 2
+                    );
+
+                    assert(hit === stop || stop.contains(hit),
+                        "Stop is obstructed at width " + width);
+                }
+            }
+        } finally {
+            toolbar.style.width = original.width;
+            view.hidden = original.hidden;
+            policy.value = original.policy;
+            stop.disabled = original.stopDisabled;
+            count.textContent = original.count;
+        }
+    `);
+
     snapshot("first", "open", "FIRST> ");
 
-    await check("Popup opens for an explicitly interactive process", `
+    await check("Interaction-capable processes start without opening the popup", `
+        await until(() => !$("interactionButton").disabled, "Manual interaction unavailable.");
+
+        assert($("interactiveProcessPanel").hidden, "Popup opened before prompt detection.");
+        assert($("interactiveProcessOutput").textContent === "FIRST> ", "Initial output lost.");
+        assert(!$("interactiveProcessSend").disabled, "Input capability unavailable.");
+    `);
+
+    snapshot("first", "update", "FIRST> ", { promptReason: "input-label" });
+
+    await check("A detected prompt automatically opens the original process", `
         await until(() => !$("interactiveProcessPanel").hidden, "Popup did not open.");
         assert(!$("interactiveProcessSend").disabled, "Input is disabled.");
         assert($("interactiveProcessOutput").textContent === "FIRST> ", "Partial prompt lost.");
@@ -245,7 +352,9 @@ async function main() {
 
     assert(calls.length === 1, "Hiding issued an unexpected IPC operation.");
 
-    snapshot("first", "update", "FIRST> Additional output");
+    snapshot("first", "update", "FIRST> Additional output", {
+        promptReason: "input-label"
+    });
 
     await check("Hidden popup receives new output and reopens without losing input", `
         await until(() => $("interactiveProcessOutput").textContent.includes("Additional output"), "Hidden output missing.");
@@ -312,6 +421,9 @@ async function main() {
         await until(() => $("interactiveProcessSend").disabled, "Pending send not disabled.");
         assert($("interactiveProcessInput").disabled, "Pending input editable.");
         assert(!$("interactiveProcessStop").disabled, "Stop unavailable while input is pending.");
+
+        $("interactiveProcessHide").click();
+        assert($("interactiveProcessPanel").hidden, "Waiting process could not be hidden.");
     `);
 
     const deadline = Date.now() + 4000;
@@ -334,7 +446,19 @@ async function main() {
     await check("New process starts with independent input state", `
         await until(() => $("interactiveProcessOutput").textContent === "NEW PROCESS> ", "New session missing.");
         assert(!$("interactiveProcessSend").disabled, "Old pending request blocks new process.");
+        assert($("interactiveProcessPanel").hidden, "New session opened without a prompt.");
+
         $("interactiveProcessInput").value = "new draft";
+    `);
+
+    snapshot("second", "update", "NEW PROCESS> ", {
+        promptReason: "question"
+    });
+
+    await check("A later process can automatically open despite earlier dismissal", `
+        await until(() => !$("interactiveProcessPanel").hidden, "Previous dismissal blocked the new process.");
+
+        assert($("interactiveProcessInput").value === "new draft", "Automatic opening discarded the draft.");
     `);
 
     pendingReply({ ok: true });
@@ -387,15 +511,104 @@ async function main() {
 
     snapshot("second", "close", "FINAL OUTPUT");
 
-    await check("Finished transcript remains readable with all operations disabled", `
+    await check("Finished processes hide automatically and retain their final transcript", `
         await until(() => $("interactiveProcessOutput").textContent === "FINAL OUTPUT", "Final output missing.");
+
+        assert($("interactiveProcessPanel").hidden, "Completed process did not hide automatically.");
+        assert(!$("interactionButton").disabled, "Completed transcript is no longer accessible.");
         assert($("interactiveProcessSend").disabled, "Finished process accepts input.");
         assert($("interactiveProcessEOF").disabled, "Finished process accepts EOF.");
         assert($("interactiveProcessStop").disabled, "Finished process accepts Stop.");
-        window.InteractiveProcess.finishRun();
-        $("interactiveProcessHide").click();
+
         $("interactionButton").click();
+
+        assert(!$("interactiveProcessPanel").hidden, "Completed transcript could not be reopened.");
         assert($("interactiveProcessOutput").textContent === "FINAL OUTPUT", "Final transcript lost.");
+
+        window.InteractiveProcess.finishRun();
+
+        assert(!$("interactiveProcessPanel").hidden, "Run completion hid a deliberately reopened transcript.");
+
+        $("interactiveProcessHide").click();
+    `);
+
+    await execute("window.InteractiveProcess.beginRun(true)");
+
+    snapshot("manual", "open", "Unrecognized application prompt");
+
+    await check("Manual interaction remains available without prompt detection", `
+        await until(() => !$("interactionButton").disabled, "Manual session unavailable.");
+
+        assert($("interactiveProcessPanel").hidden, "Unrecognized output opened the popup.");
+
+        $("interactionButton").click();
+
+        assert(!$("interactiveProcessPanel").hidden, "Manual opening failed.");
+        assert(!$("interactiveProcessInput").disabled, "Manual input unavailable.");
+
+        $("interactiveProcessInput").value = "manual draft";
+        $("interactiveProcessHide").click();
+
+        assert($("interactiveProcessPanel").hidden, "Manual session could not be hidden.");
+    `);
+
+    snapshot("manual", "update", "Unrecognized application prompt", {
+        promptReason: "input-label"
+    });
+
+    await execute(`(async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+
+        if (!document.getElementById("interactiveProcessPanel").hidden) {
+            throw new Error("Prompt detection reopened a dismissed process.");
+        }
+
+        document.getElementById("interactionButton").click();
+
+        if (document.getElementById("interactiveProcessInput").value !== "manual draft") {
+            throw new Error("Manual draft was lost.");
+        }
+
+        document.getElementById("interactiveProcessHide").click();
+    })()`);
+
+    snapshot("manual", "close", "FINAL MANUAL OUTPUT", {
+        promptReason: "input-label"
+    });
+
+    await execute(`(async () => {
+        await window.popupTest.until(
+            () => document.getElementById("interactiveProcessOutput").textContent === "FINAL MANUAL OUTPUT",
+            "Final manual transcript missing."
+        );
+
+        if (!document.getElementById("interactiveProcessPanel").hidden) {
+            throw new Error("Finished process reopened the popup.");
+        }
+    })()`);
+
+    await execute("window.InteractiveProcess.beginRun(true)");
+
+    snapshot("finish-fallback", "open", "Waiting for completion");
+
+    await check("Run completion hides an active popup even without a close event", `
+        await until(() => !$("interactionButton").disabled, "Session unavailable.");
+
+        $("interactionButton").click();
+
+        assert(!$("interactiveProcessPanel").hidden, "Manual opening failed.");
+
+        window.InteractiveProcess.finishRun();
+
+        assert($("interactiveProcessPanel").hidden, "Run completion did not hide the popup.");
+        assert($("interactiveProcessInput").disabled, "Finished run still accepts input.");
+
+        $("interactionButton").click();
+
+        assert($("interactiveProcessOutput").textContent === "Waiting for completion",
+            "Fallback completion discarded the transcript.");
+
+        assert($("interactiveProcessStop").disabled, "Finished run still accepts Stop.");
     `);
 
     await check("Ordinary next run clears the old interactive session", `
@@ -414,7 +627,27 @@ async function main() {
         assert($("interactionButton").disabled, "Unexpected session attached.");
     `);
 
-    console.log("INTERACTION_POPUP_BROWSER_TESTS_PASSED=20");
+    await check("Non-interactive override explicitly forwards closed-input policy", `
+        const controller = window.InteractiveProcess;
+        const policy = $("executionInputPolicy");
+
+        policy.value = "closed";
+        controller.beginRun(controller.isEnabled());
+
+        assert(!controller.isEnabled(), "Closed-input policy is not active.");
+        assert($("interactiveProcessPanel").hidden, "Non-interactive run opened popup.");
+
+        const result = await window.copyTerminal.start("agent", "closed fixture", "C:/fixture", controller.isEnabled());
+
+        assert(result.ok, "Non-interactive execution request failed.");
+    `);
+
+    assert(calls.at(-1)?.type === "start" &&
+        calls.at(-1)?.mode === "agent" &&
+        calls.at(-1)?.nativeInteraction === false,
+        "Explicit non-interactive override was not forwarded.");
+
+    console.log("INTERACTION_POPUP_BROWSER_TESTS_PASSED=26");
     win.destroy();
 }
 

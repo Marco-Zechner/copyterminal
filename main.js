@@ -335,7 +335,7 @@ ipcMain.handle("terminal:start", (event, request) => {
         return { ok: false, error: "Invalid interactive execution option." };
     }
 
-    const nativeInteraction = request?.nativeInteraction === true;
+    const nativeInteraction = request?.nativeInteraction !== false;
 
     if (!Object.prototype.hasOwnProperty.call(modules, mode)) {
         return { ok: false, error: "Unknown execution mode." };

@@ -4913,7 +4913,10 @@ app.whenReady().then(async () => {
             "========== RUN OUTPUT ==========\r\n…\r\n[exec exit 0]\r\n");
 
         results.push("Output clipboard IPC preserves complete physical source text");
-        results.push("IPC payloads match exact source and invalid input never starts a run");
+        assert.ok(runs.length > 0 && runs.every(run => run.nativeInteraction === true),
+            "Ordinary workspace executions must enable automatic interaction");
+
+        results.push("IPC payloads preserve exact source and enable automatic interaction; invalid input never starts a run");
 
         const expectedSettings = {
             shareInputFragments: true,

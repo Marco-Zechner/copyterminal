@@ -1,5 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { MAX_INPUT_BYTES } = require("./process-input");
+const { createPromptDetector } = require("./prompt-detector");
 
 const MAX_TRANSCRIPT_CHARS = 64 * 1024;
 const UPDATE_INTERVAL_MS = 50;
@@ -22,6 +23,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
             active: session.active,
             inputOpen: session.inputOpen,
             inputClosedReason: session.inputClosedReason,
+            promptReason: session.promptReason,
             transcript: session.transcript,
             omittedChars: session.omittedChars
         };
@@ -88,6 +90,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
         if (current !== session || !session.active || !session.inputOpen) return;
 
         session.inputOpen = false;
+        session.detector.dispose();
         session.inputClosedReason = String(reason || "Process input is closed.");
 
         update(session);
@@ -97,6 +100,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
         if (current !== session || !session.active) return;
 
         cancelUpdate(session);
+        session.detector.dispose();
 
         session.active = false;
         session.inputOpen = false;
@@ -129,16 +133,33 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
             inputOpen: true,
             inputClosedReason: null,
             inputPending: false,
+            promptReason: null,
+            detector: null,
             transcript: "",
             omittedChars: 0,
             timer: null
         };
 
+        session.detector = createPromptDetector({
+            onPrompt: reason => {
+                if (current !== session || !session.active || !session.inputOpen) return;
+
+                session.promptReason = reason;
+                update(session);
+            }
+        });
+
         current = session;
         deliver(session, "open");
 
         return Object.freeze({
-            output: text => appendOutput(session, text),
+            output: text => {
+                appendOutput(session, text);
+
+                if (current === session && session.active && session.inputOpen) {
+                    session.detector.observe(text);
+                }
+            },
             inputClosed: reason => closeInput(session, reason),
             close: () => closeSession(session)
         });
@@ -190,13 +211,14 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
                 }
 
                 session.inputPending = true;
+                session.detector.reset();
 
                 try {
                     // Append before forwarding so the response cannot appear
                     // before the submitted input in the popup transcript.
                     if (request.echo === true) appendOutput(session, value);
 
-                    const result = await session.capability.send(value);
+                    const result = await session.capability.send(value, request.echo === true);
 
                     if (!result.ok && request.echo === true) {
                         appendOutput(session, "[Input delivery failed]\r\n");
@@ -215,6 +237,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
             }
 
             session.inputPending = true;
+            session.detector.reset();
 
             try {
                 const result = await session.capability.end();

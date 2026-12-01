@@ -22,7 +22,13 @@ Pipelines, expressions, quotes, assignments, semicolons and native commands are 
 
 Uses the same PowerShell execution infrastructure as pwsh.
 
-Runs PowerShell 7.6 LTS (pwsh.exe) non-interactively, without profiles, in the selected root or home directory. Output is streamed using UTF-8 and English culture settings.
+Runs PowerShell 7.6 LTS (pwsh.exe), without profiles, in the selected root or home directory. Output is streamed using UTF-8 and English culture settings.
+
+The default Auto input policy keeps stdin available for line-oriented interaction. Likely prompts may automatically open the interactive terminal, which is also available manually.
+
+Auto execution uses ErrorActionPreference=Stop by default. Select Non-interactive before Run if the script requires immediate stdin EOF or the standard structured diagnostic pipeline.
+
+See the pwsh tool help for interaction limitations and error-handling details.
 
 The official Windows MSI installation of PowerShell 7.6 is required. There is no legacy interpreter fallback.
 

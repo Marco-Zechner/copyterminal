@@ -4,7 +4,7 @@
     const $ = id => document.getElementById(id);
     const api = window.copyTerminal;
 
-    const option = $("interactiveRunOption");
+    const option = $("executionInputPolicy");
     const opener = $("interactionButton");
     const panel = $("interactiveProcessPanel");
     const hideButton = $("interactiveProcessHide");
@@ -289,6 +289,8 @@
     function finishRun() {
         accepting = false;
 
+        const wasActive = !!current?.active;
+
         if (current) {
             current = {
                 ...current,
@@ -301,6 +303,17 @@
         stopping = false;
         input.value = "";
         render();
+
+        // Fallback when execution ends without a separate close event.
+        if (wasActive && !panel.hidden) hide();
+    }
+
+    function maybeOpenForPrompt() {
+        if (!current?.active || !current.inputOpen || !panel.hidden || hiddenByUser) return;
+
+        if (typeof current.promptReason !== "string" || !current.promptReason) return;
+
+        show();
     }
 
     function receive(snapshot) {
@@ -311,14 +324,18 @@
             if (current?.id === snapshot.id) return;
             if (current?.active) return;
 
+            stopMovement();
+
             current = snapshot;
             pending = null;
             stopping = false;
+            hiddenByUser = false;
             actionError = "";
             input.value = "";
-            render();
+            panel.hidden = true;
 
-            if (!hiddenByUser && current.active) show();
+            render();
+            maybeOpenForPrompt();
 
             return;
         }
@@ -336,9 +353,15 @@
         if (!current.active) {
             pending = null;
             stopping = false;
-        }
 
-        render();
+            // Keep the final transcript, but return the workspace to the user.
+            // Hiding also releases active drag/resize operations.
+            hide();
+        } else {
+            render();
+
+            if (snapshot.type === "update") maybeOpenForPrompt();
+        }
     }
 
     async function operate(action) {
@@ -466,7 +489,7 @@
     api.onInteraction(receive);
 
     window.InteractiveProcess = Object.freeze({
-        isEnabled: () => option.checked,
+        isEnabled: () => option.value === "auto",
         setOptionDisabled: value => { option.disabled = !!value; },
         setStopHandler: handler => { stopHandler = handler; },
         beginRun,

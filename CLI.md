@@ -18,6 +18,26 @@ CopyTerminal discovers and validates the standard Program Files installation of 
 
 Shell, Agent process tools and live PowerShell diagnostics share the validated runtime. Execution headers report its version.
 
+## Interactive execution
+
+The workspace defaults to the Auto input policy. Shell and Agent pwsh/exec processes start with stdin available and the direct native output transport.
+
+Likely input prompts automatically open the interactive terminal. The Interaction button is available during execution even when prompt recognition misses an input request.
+
+The terminal supports line-oriented input, optional input recording, explicit EOF, hiding, dragging and resizing. Hiding does not stop the original process. Stop cancels the entire run.
+
+Echo & record input is enabled by default. Submitted lines then appear in the terminal and Processed output, including History and copied Processed logs. Disable recording before entering sensitive input. Raw output preserves the original process output. Programs may independently echo their own input regardless of this setting.
+
+Recorded input participates in Agent compression and output limits, but is not counted as original process output or passed to test-result detection.
+
+The Non-interactive input policy is available for scripts that expect immediate stdin EOF or require the standard structured PowerShell diagnostic pipeline. Select the policy before Run. Git retains its standard non-interactive execution behavior.
+
+Auto uses ErrorActionPreference=Stop by default, so unhandled PowerShell errors may terminate scripts earlier than under Non-interactive execution. Explicit error preference overrides can affect failure detection.
+
+Automatic prompt detection is heuristic. No input, EOF or cancellation is automatically initiated solely because a program appears to be waiting. Section deadlines remain active.
+
+The interactive terminal uses redirected streams, not a pseudoterminal. Programs requiring a real console or Read-Host may not work.
+
 Windows PowerShell 5.1 may remain installed but is not used as a fallback. CopyTerminal does not install or upgrade PowerShell automatically.
 
 Restart CopyTerminal after installing or upgrading the runtime.

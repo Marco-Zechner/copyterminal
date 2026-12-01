@@ -62,7 +62,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 17A - Modern PowerShell runtime
 - [x] 17B - Bidirectional process communication
 - [x] 17C - Interactive process popup
-- [ ] 17D - Interaction activation and prompt detection
+- [x] 17D - Interaction activation and prompt detection
 - [ ] 17E - Interactive execution lifecycle and regression testing
 - [ ] 17F - Conditional ConPTY feasibility investigation
 

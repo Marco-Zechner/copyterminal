@@ -9,15 +9,29 @@
     cursor: pointer;
 }
 
-.interactive-run-option input,
+.interactive-run-option select {
+    max-width: 130px;
+    padding: 5px 6px;
+    border: 1px solid #485364;
+    border-radius: 4px;
+    background: #20242c;
+    color: #e0e5ed;
+    font: inherit;
+    cursor: pointer;
+}
+
 .interactive-echo-option input {
     margin: 0;
     accent-color: #6094ef;
 }
 
-.interactive-run-option:has(input:disabled),
+.interactive-run-option:has(select:disabled),
 .interactive-echo-option:has(input:disabled) {
     opacity: 0.6;
+    cursor: default;
+}
+
+.interactive-run-option select:disabled {
     cursor: default;
 }
 

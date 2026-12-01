@@ -4,7 +4,7 @@ function failure(error) {
     return { ok: false, error };
 }
 
-function createProcessInput(child, { onClosed } = {}) {
+function createProcessInput(child, { onClosed, onLineSubmitted } = {}) {
     const stdin = child.stdin;
 
     if (!stdin) {
@@ -54,7 +54,7 @@ function createProcessInput(child, { onClosed } = {}) {
         return null;
     }
 
-    function perform(kind, value) {
+    function perform(kind, value, echo = false) {
         const unavailable = unavailableReason();
 
         if (unavailable) {
@@ -98,11 +98,28 @@ function createProcessInput(child, { onClosed } = {}) {
                 }
             } catch (error) {
                 complete(error);
+                return;
+            }
+
+            // Report an accepted line submission before returning to the
+            // event loop. Do not wait for an asynchronous write acknowledgement:
+            // the program's response could otherwise precede this notification.
+            // A false return from write() indicates backpressure, not rejection.
+            if (kind === "write" && state === "open" && /[\r\n]$/.test(value)) {
+                try {
+                    if (echo === true) {
+                        onLineSubmitted?.(value);
+                    } else {
+                        onLineSubmitted?.();
+                    }
+                } catch (error) {
+                    console.warn(`Unable to report submitted input line: ${error.message}`);
+                }
             }
         });
     }
 
-    function send(value) {
+    function send(value, echo = false) {
         if (typeof value !== "string" || value.length === 0) {
             return Promise.resolve(failure("Process input must be a nonempty string."));
         }
@@ -111,7 +128,7 @@ function createProcessInput(child, { onClosed } = {}) {
             return Promise.resolve(failure(`Process input exceeds ${MAX_INPUT_BYTES} UTF-8 bytes.`));
         }
 
-        return perform("write", value);
+        return perform("write", value, echo === true);
     }
 
     function end() {

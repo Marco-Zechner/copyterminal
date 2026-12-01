@@ -39,9 +39,12 @@
                 </div>
                 <button id="pasteButton">Paste</button>
                 <button id="runButton" class="primary">Run</button>
-                <label class="interactive-run-option" title="Keep stdin open for this run. Native interactive execution stops on unhandled PowerShell errors by default.">
-                    <input id="interactiveRunOption" type="checkbox">
-                    <span>Interactive</span>
+                <label class="interactive-run-option" title="Auto keeps stdin open, streams native prompts and stops on unhandled PowerShell errors by default. Non-interactive closes stdin immediately and uses the standard diagnostic pipeline.">
+                    <span>Input</span>
+                    <select id="executionInputPolicy" aria-label="Execution input policy">
+                        <option value="auto" selected>Auto</option>
+                        <option value="closed">Non-interactive</option>
+                    </select>
                 </label>
                 <button id="interactionButton" type="button" aria-controls="interactiveProcessPanel" aria-expanded="false" disabled>Interaction</button>
                 <button id="stopButton" class="danger" disabled>Stop</button>
@@ -318,9 +321,9 @@
 
         <div class="interactive-process-actions">
             <span id="interactiveProcessState" role="status" aria-live="polite">No active process</span>
-            <label class="interactive-echo-option" title="Disable before entering sensitive input or when the program already echoes its input.">
+            <label class="interactive-echo-option" title="Include submitted input in the terminal and Processed output, including History and copied logs. Disable before entering sensitive input.">
                 <input id="interactiveProcessEcho" type="checkbox" checked>
-                Echo input
+                Echo &amp; record input
             </label>
             <button id="interactiveProcessEOF" type="button" title="Permanently close this process's stdin" disabled>Send EOF</button>
             <button id="interactiveProcessStop" type="button" class="danger" disabled>Stop execution</button>
@@ -332,7 +335,7 @@
             Enter submits a line. Hide keeps the process running. Stop cancels the run. Section deadlines remain active.
         </div>
         <div class="interactive-process-note">
-            Local echo stays in this popup. Disable it for sensitive input; programs may still echo their own input.
+            Recorded input appears in the terminal, Processed output and History. Disable recording before entering sensitive input. Programs may still echo their own input.
         </div>
         <div id="interactiveProcessResize" class="interactive-process-resize" title="Drag to resize" aria-hidden="true"></div>
     </section>

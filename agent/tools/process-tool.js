@@ -1,6 +1,7 @@
 const { spawn } = require("node:child_process");
 const { trackChildProcess } = require("../../shell/process-lifecycle");
 const { createProcessInput } = require("../../shell/process-input");
+const { createInteractionOutput } = require("../../shell/interaction-output");
 const os = require("node:os");
 
 const { createPowerShellRun, attachPowerShellStreams } = require("../../shell/powershell");
@@ -78,9 +79,11 @@ function createProcessTool(name) {
 
         return new Promise(resolve => {
             let interaction = null;
+            const interactionOutput = createInteractionOutput(onOutput);
 
             const streams = attachPowerShellStreams(current, onOutput, (text, source) => {
                 context.onTestOutput?.(text, source);
+                interactionOutput.observe(text);
                 interaction?.output?.(text);
             });
             const abort = () => terminate(record);
@@ -138,7 +141,8 @@ function createProcessTool(name) {
             try {
                 if (!record.cancelled && typeof context.onInputReady === "function") {
                     record.input = createProcessInput(current, {
-                        onClosed: reason => interaction?.inputClosed?.(reason)
+                        onClosed: reason => interaction?.inputClosed?.(reason),
+                        onLineSubmitted: interactionOutput.lineSubmitted
                     });
 
                     interaction = context.onInputReady(record.input.capability);

@@ -124,7 +124,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         const text = String(value ?? "");
         const info = metadata ?? { stream: "agent" };
 
-        if (!text && !info.event) return;
+        if (!text && !info.event && info.inputSubmission !== true) return;
 
         if (text && countAsOutput && info.stream !== "diagnostic" && !info.event) {
             stats.outputChars += text.length;
@@ -366,7 +366,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             if (!isCurrent()) return;
 
                             const inputCapability = Object.freeze({
-                                send: value => invoke(() => capability.send(value)),
+                                send: (value, echo = false) => invoke(() => capability.send(value, echo === true)),
                                 end: () => invoke(() => capability.end())
                             });
 
