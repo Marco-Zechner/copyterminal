@@ -74,7 +74,7 @@ Raw retains content; Processed applies compression, line limits, then section bu
 Truncation/omission are lossy. Structural metadata bypasses line limits but counts toward budget. UTF-16 summary: O=budget omitted, L=lines truncated, C=content chars omitted, M=compact truncations. Ellipsis is compact. Footer outside budget. Output limits never stop tools. See Help for details.
 
 ## 4. Environment
-Windows PowerShell 5.1, non-interactive, no profiles, UTF-8, English culture. CWD selected root or home. PowerShell/Git unrestricted; not a sandbox.
+PowerShell 7.6 LTS (pwsh.exe), non-interactive, no profiles, UTF-8, English culture. CWD selected root or home. PowerShell/Git unrestricted; not a sandbox.
 File tools enforce lexical root containment and reject symlink/junction traversal. Tree/search respect default.gitignore, .gitignore and .git exclusions unless all=true. Scan cap 50,000 entries; search skips binary and >5 MiB files. Results may be incomplete.
 Text edits preserve supported encoding/BOM, uniform endings and final newline; unsupported encodings/mixed endings fail. Atomic writes/hash guards protect individual edits, not entire batches or all races.
 One active execution per instance. Stop may leave changes. Last five histories in memory.

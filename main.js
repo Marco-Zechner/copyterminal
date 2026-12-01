@@ -253,11 +253,24 @@ ipcMain.handle("copy-text", (_event, value) => {
 });
 
 ipcMain.handle("read-text", () => clipboard.readText());
-ipcMain.handle("app:info", () => ({ version: app.getVersion(), startedAt: APP_STARTED_AT }));
+function getPowerShellInfo() {
+    try {
+        return { ok: true, ...getPowerShellRuntime() };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+}
+
+ipcMain.handle("app:info", () => ({
+    version: app.getVersion(),
+    startedAt: APP_STARTED_AT,
+    powerShell: getPowerShellInfo()
+}));
 ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
 
 const { diagnoseAgent } = require("./agent/diagnostics");
 const { createShellDiagnosticService } = require("./shell/diagnostics");
+const { getPowerShellRuntime } = require("./shell/runtime");
 
 const shellDiagnostics = createShellDiagnosticService();
 
@@ -348,6 +361,7 @@ ipcMain.handle("terminal:start", (event, request) => {
             cwd: request.cwd,
             appVersion: app.getVersion(),
             appStartedAt: APP_STARTED_AT,
+            powerShellVersion: getPowerShellInfo().version ?? "unavailable",
             getGitTracking: () => runTracker.get(),
             prepareGitTracking: mode === "agent" ? () => runTracker.waitForVisits() : undefined,
             rootAuthorization: mode === "agent" ? executionRootAuthorization : undefined,

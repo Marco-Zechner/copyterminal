@@ -22,7 +22,9 @@ No header arguments are supported. The entire script is supplied in one fenced p
 
 ## Behavior
 
-Despite its name, this tool uses Windows PowerShell 5.1 (powershell.exe), not PowerShell 7.
+Uses the validated PowerShell 7.6 LTS runtime (pwsh.exe), shared with Shell, Exec, Git and live PowerShell diagnostics.
+
+PowerShell 7.6 must be installed separately using the official Windows MSI distribution. There is no Windows PowerShell 5.1 fallback.
 
 Scripts run non-interactively, without profiles, in the selected root or home directory, using UTF-8 output and English culture settings.
 
@@ -44,6 +46,6 @@ PowerShell operates with user permissions and is not confined to the selected ro
 
 Check $LASTEXITCODE after important native commands, especially before dependent operations. Use explicit exit codes where necessary.
 
-For Git, avoid blanket $ErrorActionPreference="Stop" because native stderr warnings may be treated as errors by Windows PowerShell.
+Native stderr output alone is not necessarily a failure. Check important native command exit codes explicitly. PowerShell error preferences can change how errors are handled.
 
 Use exec for short single-line commands.

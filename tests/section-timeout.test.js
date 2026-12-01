@@ -288,7 +288,7 @@ test("section timers are cleared after successful completion", async () => {
     assert.match(second.output.join(""), /Sections timed out: 0/);
 });
 
-test("timeouts cancel real Windows PowerShell processes before continuing", {
+test("timeouts cancel real PowerShell 7 processes before continuing", {
     skip: process.platform !== "win32",
     timeout: 15000
 }, async t => {

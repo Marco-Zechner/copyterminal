@@ -1,6 +1,7 @@
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { createEnglishEnvironment } = require("./powershell");
+const { getPowerShellRuntime } = require("./runtime");
 
 const MAX_SOURCE_LENGTH = 256 * 1024;
 const MAX_DIAGNOSTICS = 100;
@@ -90,13 +91,20 @@ function normalizeResult(result, sourceLength) {
 }
 
 function runParser(source, signal) {
-    if (process.platform !== "win32") {
-        return Promise.resolve(unavailable("Windows PowerShell is unavailable on this platform."));
+    let runtime;
+
+    try {
+        runtime = getPowerShellRuntime();
+    } catch (error) {
+        return Promise.resolve(unavailable(error.message));
     }
 
-    const directory = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0");
-    const executable = path.join(directory, "powershell.exe");
+    if (signal.aborted) {
+        return Promise.resolve(unavailable("PowerShell validation cancelled."));
+    }
 
+    const executable = runtime.executable;
+    const directory = path.dirname(executable);
     const args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", ENCODED_COMMAND];
 
     return new Promise(resolve => {

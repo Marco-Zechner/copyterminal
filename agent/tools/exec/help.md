@@ -22,7 +22,9 @@ Pipelines, expressions, quotes, assignments, semicolons and native commands are 
 
 Uses the same PowerShell execution infrastructure as pwsh.
 
-Runs Windows PowerShell 5.1 non-interactively, without profiles, in the selected root or home directory. Output is streamed using UTF-8 and English culture settings.
+Runs PowerShell 7.6 LTS (pwsh.exe) non-interactively, without profiles, in the selected root or home directory. Output is streamed using UTF-8 and English culture settings.
+
+The official Windows MSI installation of PowerShell 7.6 is required. There is no legacy interpreter fallback.
 
 Reports actual process exit codes and structured PowerShell diagnostics. A nonzero exit code or reported PowerShell error fails the tool.
 

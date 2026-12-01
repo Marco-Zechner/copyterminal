@@ -3,6 +3,7 @@ const { trackChildProcess } = require("../../shell/process-lifecycle");
 const os = require("node:os");
 
 const { createPowerShellRun, attachPowerShellStreams } = require("../../shell/powershell");
+const { getPowerShellRuntime } = require("../../shell/runtime");
 const { success, failure } = require("./tool-result");
 
 function createProcessTool(name) {
@@ -31,9 +32,11 @@ function createProcessTool(name) {
         let current;
 
         try {
+            const runtime = getPowerShellRuntime();
+
             prepared = createPowerShellRun(script);
 
-            current = spawn("powershell.exe", prepared.args, {
+            current = spawn(runtime.executable, prepared.args, {
                 cwd,
                 env: prepared.env,
                 windowsHide: true,

@@ -79,7 +79,7 @@ function yieldExecution() {
     return new Promise(resolve => setTimeout(resolve, 1));
 }
 
-function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking }) {
+function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking }) {
     if (activeRun) return { ok: false, error: "An agent process is already running." };
     if (!Array.isArray(input)) return { ok: false, error: "Invalid Agent module list." };
 
@@ -525,6 +525,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         "========== RUN PREFIX ==========",
         `app-version: ${appVersion}`,
         `app-process-started: ${appStartedAt}`,
+        ...(powerShellVersion ? [`powershell-version: ${powerShellVersion}`] : []),
         `Root folder: ${rootFolder}`,
         `Available tools: ${availableTools.join(", ") || "(none)"}`,
         "Available directives: section",

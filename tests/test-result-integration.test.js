@@ -55,10 +55,11 @@ function quotePowerShell(value) {
 
 function command(file, reporter = "spec") {
     // The outer Node test runner sets NODE_TEST_CONTEXT.
-    // Remove it only from the fixture's PowerShell process so that
-    // the nested Node test runner actually executes its test files.
+    // Explicitly remove it from the fixture's PowerShell environment.
+    // Modern PowerShell and .NET can retain empty environment variables.
     return [
-        "[Environment]::SetEnvironmentVariable('NODE_TEST_CONTEXT', $null, 'Process')",
+        "Remove-Item Env:NODE_TEST_CONTEXT -ErrorAction SilentlyContinue",
+        "if (Test-Path Env:NODE_TEST_CONTEXT) { throw 'Nested test environment cleanup failed' }",
         `& ${quotePowerShell(process.execPath)} --test --test-reporter=${reporter} ${quotePowerShell(file)}`
     ].join("; ");
 }

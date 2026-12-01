@@ -45,7 +45,8 @@ function createPowerShellRun(script) {
     ].join("\r\n") + "\r\n";
 
     try {
-        // BOM is intentional for Windows PowerShell 5.1 UTF-8 detection.
+        // Keep script encoding explicitly UTF-8 with BOM.
+        // PowerShell 7 supports this encoding directly.
         fs.writeFileSync(scriptPath, "\uFEFF" + String(script ?? ""), "utf8");
         fs.writeFileSync(bootstrapPath, "\uFEFF" + bootstrapSource, "utf8");
     } catch (error) {

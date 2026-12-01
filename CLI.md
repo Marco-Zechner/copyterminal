@@ -2,6 +2,26 @@
 
 CopyTerminal can be launched from any directory using the global `copycli` command.
 
+## Requirements
+
+CopyTerminal requires Windows, Node.js, its npm dependencies and the stable PowerShell 7.6 LTS runtime.
+
+Install PowerShell using the official Windows MSI distribution. For example, from an external PowerShell window:
+
+```powershell
+winget install --id Microsoft.PowerShell --exact --source winget --installer-type wix
+```
+
+The installed runtime must be a stable PowerShell 7.6.x release.
+
+CopyTerminal discovers and validates the standard Program Files installation of pwsh.exe. Arbitrary project-local executables and PATH-based discovery are not supported.
+
+Shell, Agent process tools and live PowerShell diagnostics share the validated runtime. Execution headers report its version.
+
+Windows PowerShell 5.1 may remain installed but is not used as a fallback. CopyTerminal does not install or upgrade PowerShell automatically.
+
+Restart CopyTerminal after installing or upgrading the runtime.
+
 ## Installation
 
 Run once from the CopyTerminal project directory:

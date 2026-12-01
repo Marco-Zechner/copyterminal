@@ -1,6 +1,6 @@
 # 17A - Modern PowerShell runtime
 
-Status: Pending
+Status: Complete
 
 Dependencies: 16B, 17.
 
@@ -137,6 +137,59 @@ Notify the user of the new prerequisite and restart requirement.
 - Automatic prompt recognition.
 - Persistent shell sessions.
 - ConPTY or terminal emulator dependencies.
+
+## Implementation decisions and verification
+
+- Installed and validated PowerShell 7.6.10 Core using the official MSI distribution.
+- Runtime discovery is centralized in shell/runtime.js.
+- Supported releases are stable PowerShell 7.6.x installations in standard Program Files locations.
+- Successful runtime discovery is cached per process.
+- There is no legacy fallback and no additional npm dependency.
+- Shell, pwsh, exec, Git and live diagnostics share the selected executable.
+- The existing temporary-script bootstrap, explicit UTF-8 BOM, structured diagnostics and process lifecycle are retained.
+- Modern PowerShell ANSI-colored errors are preserved.
+- Compatibility probes verified native quotes, empty arguments, Unicode, exit codes, errors and modern language syntax.
+- Six nested Node test integration failures were traced to modern environment variable removal semantics.
+- The test fixture now removes NODE_TEST_CONTEXT explicitly and verifies its absence before launching nested tests.
+- No production environment variables were removed to accommodate the test harness.
+- 14 runtime discovery tests passed.
+- 16 modern execution and diagnostic tests passed.
+- 77 existing execution and cancellation regression tests passed.
+- 83 combined runtime and test result detection tests passed.
+- All 1,085 tests passed after correcting the nested test fixture.
+- Execution headers now include the active runtime version.
+- Runtime path and version are available through application information.
+
+## Limitations
+
+- Discovery is limited to standard MSI installation locations and stable 7.6.x releases.
+- Runtime validation uses a bounded synchronous version probe, which may briefly delay initial application operations.
+- Existing runtime information is cached until application restart.
+- Installed PowerShell modules are not guaranteed to be compatible with Windows PowerShell 5.1 modules.
+- Interactive input is deliberately unchanged and remains out of scope until task 17B.
+- Historical task documents retain their original implementation descriptions.
+
+## Final acceptance
+
+Completed on December 1, 2026.
+
+- All 14 modified or newly introduced JavaScript files passed syntax validation.
+- All 49 focused runtime, diagnostic and timeout tests passed.
+- All 32 Electron workspace checks passed.
+- The complete regression suite passed all 1,085 tests.
+- Git diff validation passed.
+- CopyTerminal was restarted with the migrated execution engine.
+- Manual Shell execution reported PowerShell 7.6.10 Core.
+- Manual Agent execution completed all six operations successfully.
+- Both execution headers reported the correct PowerShell version.
+- Modern null-coalescing and ternary expressions executed successfully.
+- Embedded native command quotation marks were preserved.
+- Unicode output was preserved.
+- Actual live parser behavior passed automated PowerShell 7 tests.
+- The updated SystemPrompt contains 7,935 physical characters and 7,837 normalized characters.
+- The user was instructed to install the updated SystemPrompt.
+
+Existing mock IPC warnings in the workspace test harness and Git line-ending warnings remain nonfatal.
 
 ## Commit
 

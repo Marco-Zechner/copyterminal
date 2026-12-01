@@ -1586,6 +1586,12 @@
             // any execution history or clearing the previous output.
             appInfo = await appInfoPromise;
 
+            // Retry discovery if the runtime was unavailable at startup.
+            // Successful runtime information remains cached.
+            if (appInfo.powerShell?.ok === false) {
+                appInfo = await window.copyTerminal.getAppInfo();
+            }
+
             if (!validatePreparedRun({ mode, source, cwd }, "preparation")) return;
 
             if (rootFolder.dataset.rootDirty === "true") {
@@ -1662,6 +1668,7 @@
                 "Mode: Shell",
                 `app-version: ${appInfo.version}`,
                 `app-process-started: ${appInfo.startedAt}`,
+                `powershell-version: ${appInfo.powerShell?.version ?? (appInfo.powerShell?.ok === false ? "unavailable" : "unknown")}`,
                 `Working directory: ${workingDirectory}`,
                 `Started: ${new Date(startedAt).toLocaleString()}`,
                 "========== RUN OUTPUT ==========",

@@ -84,7 +84,7 @@ Verify that all completed features work together and that existing functionality
 - Run all automated regression tests.
 - Run an end-to-end Agent smoke test.
 - Run a Shell smoke test.
-- Exercise actual Windows PowerShell processes.
+- Exercise actual PowerShell 7 processes.
 - Test temporary files and temporary Git repositories.
 - Verify cancellation and failure cases.
 - Check for regressions in existing UI behavior.

@@ -4,6 +4,7 @@ const { createTestResultCapture } = require("../test-results/capture");
 const fs = require("node:fs");
 const os = require("node:os");
 const { createPowerShellRun, attachPowerShellStreams } = require("./powershell");
+const { getPowerShellRuntime } = require("./runtime");
 
 const DEFAULT_CWD = os.homedir();
 
@@ -38,19 +39,30 @@ function run({ input, cwd, onOutput, onExit }) {
         return { ok: false, error: `Root folder does not exist: ${workingDirectory}` };
     }
 
-    const powerShellRun = createPowerShellRun(input);
+    let powerShellRun;
     let childProcess;
 
     try {
-        childProcess = spawn("powershell.exe", powerShellRun.args, {
+        const runtime = getPowerShellRuntime();
+
+        powerShellRun = createPowerShellRun(input);
+
+        childProcess = spawn(runtime.executable, powerShellRun.args, {
             cwd: workingDirectory,
             env: powerShellRun.env,
             windowsHide: true,
             stdio: ["pipe", "pipe", "pipe"]
         });
     } catch (error) {
-        powerShellRun.cleanup();
-        return { ok: false, error: error.message };
+        let message = error.message;
+
+        try {
+            powerShellRun?.cleanup();
+        } catch (cleanupError) {
+            message += `; cleanup failed: ${cleanupError.message}`;
+        }
+
+        return { ok: false, error: message };
     }
 
     child = childProcess;

@@ -221,7 +221,7 @@ test("Malformed or out-of-range diagnostic responses are rejected", () => {
     }
 });
 
-test("Actual Windows PowerShell accepts valid source and does not execute it", windowsOnly, async () => {
+test("Actual PowerShell 7 accepts valid source and does not execute it", windowsOnly, async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "copyterminal-diagnostic-test-"));
     const sentinel = path.join(directory, "must-not-exist.txt");
     const quotedPath = "'" + sentinel.replace(/'/g, "''") + "'";
@@ -248,7 +248,7 @@ test("Actual Windows PowerShell accepts valid source and does not execute it", w
     }
 });
 
-test("Actual Windows PowerShell reports an unexpected token at its exact UTF-16 offset", windowsOnly, async () => {
+test("Actual PowerShell 7 reports an unexpected token at its exact UTF-16 offset", windowsOnly, async () => {
     const service = createShellDiagnosticService();
 
     try {
@@ -271,7 +271,7 @@ test("Actual Windows PowerShell reports an unexpected token at its exact UTF-16 
     }
 });
 
-test("Actual Windows PowerShell reports incomplete source and clears corrected diagnostics", windowsOnly, async () => {
+test("Actual PowerShell 7 reports incomplete source and clears corrected diagnostics", windowsOnly, async () => {
     const service = createShellDiagnosticService();
 
     try {
