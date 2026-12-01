@@ -82,7 +82,13 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
         onOutput(`\r\n[Process warning] ${message}\r\n`, { stream: "agent", kind: "warning" });
     });
 
-    const streams = attachPowerShellStreams(childProcess, onOutput, testResultCapture.push);
+    let interaction = null;
+
+    const streams = attachPowerShellStreams(childProcess, onOutput, (text, source) => {
+        testResultCapture.push(text, source);
+        interaction?.output?.(text);
+    });
+
     let inputSetupError = null;
 
     childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent", kind: "error" }));
@@ -107,6 +113,8 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
         } finally {
             const exitCode = code === 0 && (diagnosticError || inputSetupError) ? 1 : code;
 
+            interaction?.close?.();
+
             const testResults = testResultCapture.finish({
                 exitCode,
                 signal,
@@ -127,8 +135,14 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
 
     try {
         if (typeof onInputReady === "function") {
-            activeInput = createProcessInput(childProcess);
-            onInputReady(activeInput.capability);
+            activeInput = createProcessInput(childProcess, {
+                onClosed: reason => interaction?.inputClosed?.(reason)
+            });
+
+            interaction = onInputReady(activeInput.capability, {
+                toolName: "shell",
+                cwd: workingDirectory
+            });
         } else {
             childProcess.stdin.end();
         }

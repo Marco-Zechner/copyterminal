@@ -4,7 +4,7 @@ function failure(error) {
     return { ok: false, error };
 }
 
-function createProcessInput(child) {
+function createProcessInput(child, { onClosed } = {}) {
     const stdin = child.stdin;
 
     if (!stdin) {
@@ -14,6 +14,14 @@ function createProcessInput(child) {
     let state = "open";
     let closedReason = null;
     let pending = null;
+
+    function notifyClosed() {
+        try {
+            onClosed?.(closedReason);
+        } catch (error) {
+            console.warn(`Unable to report process input closure: ${error.message}`);
+        }
+    }
 
     function invalidate(reason = "Process input is no longer available.") {
         if (state === "closed") return;
@@ -27,6 +35,8 @@ function createProcessInput(child) {
 
             operation.resolve(failure(reason));
         }
+
+        notifyClosed();
     }
 
     function unavailableReason() {
@@ -74,6 +84,7 @@ function createProcessInput(child) {
                 if (kind === "end") {
                     state = "closed";
                     closedReason = "Process input has been closed.";
+                    notifyClosed();
                 }
 
                 resolve({ ok: true });

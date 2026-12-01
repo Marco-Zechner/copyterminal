@@ -77,7 +77,12 @@ function createProcessTool(name) {
         active = record;
 
         return new Promise(resolve => {
-            const streams = attachPowerShellStreams(current, onOutput, context.onTestOutput);
+            let interaction = null;
+
+            const streams = attachPowerShellStreams(current, onOutput, (text, source) => {
+                context.onTestOutput?.(text, source);
+                interaction?.output?.(text);
+            });
             const abort = () => terminate(record);
 
             current.on("error", error => {
@@ -105,6 +110,7 @@ function createProcessTool(name) {
                 }
 
                 record.input?.invalidate();
+                interaction?.close?.();
 
                 if (active === record) active = null;
 
@@ -131,8 +137,11 @@ function createProcessTool(name) {
 
             try {
                 if (!record.cancelled && typeof context.onInputReady === "function") {
-                    record.input = createProcessInput(current);
-                    context.onInputReady(record.input.capability);
+                    record.input = createProcessInput(current, {
+                        onClosed: reason => interaction?.inputClosed?.(reason)
+                    });
+
+                    interaction = context.onInputReady(record.input.capability);
                 } else if (!record.cancelled) {
                     current.stdin.end();
                 }

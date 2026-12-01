@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="agent-grid.css">
 <link rel="stylesheet" href="duplicate-dialog.css">
 <link rel="stylesheet" href="live-diagnostics.css">
+<link rel="stylesheet" href="interactive-process.css">
     <script src="git-status.js"></script>
 </head>
 <body>
@@ -38,6 +39,11 @@
                 </div>
                 <button id="pasteButton">Paste</button>
                 <button id="runButton" class="primary">Run</button>
+                <label class="interactive-run-option" title="Keep stdin open for this run. Native interactive execution stops on unhandled PowerShell errors by default.">
+                    <input id="interactiveRunOption" type="checkbox">
+                    <span>Interactive</span>
+                </label>
+                <button id="interactionButton" type="button" aria-controls="interactiveProcessPanel" aria-expanded="false" disabled>Interaction</button>
                 <button id="stopButton" class="danger" disabled>Stop</button>
             </div>
             <div id="inputViewToggle" class="mode-toggle toolbar-input-view" role="group" aria-label="Input view" hidden>
@@ -295,6 +301,42 @@
         </aside>
     </main>
 
+    <section id="interactiveProcessPanel" class="interactive-process-panel" role="dialog" aria-modal="false" aria-labelledby="interactiveProcessTitle" hidden>
+        <div class="interactive-process-header">
+            <h2 id="interactiveProcessTitle">Interactive terminal</h2>
+            <button id="interactiveProcessHide" type="button" title="Hide without stopping execution">Hide</button>
+        </div>
+
+        <div id="interactiveProcessIdentity" class="interactive-process-identity"></div>
+        <div id="interactiveProcessRoot" class="interactive-process-root"></div>
+        <div id="interactiveProcessOmitted" class="interactive-process-omitted" hidden></div>
+
+        <form id="interactiveProcessForm" class="interactive-process-form">
+            <pre id="interactiveProcessOutput" class="interactive-process-output" tabindex="0" aria-label="Interactive process terminal"><span id="interactiveProcessTranscript"></span><input id="interactiveProcessInput" type="text" aria-label="Terminal input" autocomplete="off" spellcheck="false" maxlength="65536" disabled></pre>
+            <button id="interactiveProcessSend" type="submit" hidden disabled>Send</button>
+        </form>
+
+        <div class="interactive-process-actions">
+            <span id="interactiveProcessState" role="status" aria-live="polite">No active process</span>
+            <label class="interactive-echo-option" title="Disable before entering sensitive input or when the program already echoes its input.">
+                <input id="interactiveProcessEcho" type="checkbox" checked>
+                Echo input
+            </label>
+            <button id="interactiveProcessEOF" type="button" title="Permanently close this process's stdin" disabled>Send EOF</button>
+            <button id="interactiveProcessStop" type="button" class="danger" disabled>Stop execution</button>
+        </div>
+
+        <div id="interactiveProcessError" class="interactive-process-error" role="alert" hidden></div>
+
+        <div class="interactive-process-note">
+            Enter submits a line. Hide keeps the process running. Stop cancels the run. Section deadlines remain active.
+        </div>
+        <div class="interactive-process-note">
+            Local echo stays in this popup. Disable it for sensitive input; programs may still echo their own input.
+        </div>
+        <div id="interactiveProcessResize" class="interactive-process-resize" title="Drag to resize" aria-hidden="true"></div>
+    </section>
+
     <dialog id="duplicateExecutionDialog"
             aria-labelledby="duplicateExecutionTitle"
             aria-describedby="duplicateExecutionMessage">
@@ -383,6 +425,7 @@
     <script src="diagnostic-decoration.js"></script>
     <script src="menu-settings.js"></script>
     <script src="duplicate-dialog.js"></script>
+    <script src="interactive-process.js"></script>
     <script src="ui.js"></script>
     <script src="global-ignore.js"></script>
     <script src="allowed-roots.js"></script>

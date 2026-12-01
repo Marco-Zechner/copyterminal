@@ -11,8 +11,11 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     getAppInfo: () => ipcRenderer.invoke("app:info"),
     loadMenuSettings: () => ipcRenderer.invoke("menu-settings:load"),
     saveMenuSettings: patch => ipcRenderer.invoke("menu-settings:save", patch),
-    start: (mode, input, cwd) => ipcRenderer.invoke("terminal:start", { mode, input, cwd }),
+    start: (mode, input, cwd, nativeInteraction = false) => ipcRenderer.invoke("terminal:start", { mode, input, cwd, nativeInteraction }),
     stop: () => ipcRenderer.invoke("terminal:stop"),
+    sendInteractionInput: (id, value, echo = false) => ipcRenderer.invoke("terminal:interaction-operation", { id, action: "send", value, echo }),
+    endInteractionInput: id => ipcRenderer.invoke("terminal:interaction-operation", { id, action: "end" }),
+    stopInteraction: id => ipcRenderer.invoke("terminal:interaction-operation", { id, action: "stop" }),
     copy: text => ipcRenderer.invoke("copy-text", text),
     readClipboard: () => ipcRenderer.invoke("read-text"),
     parseAgentInput: input => ipcRenderer.invoke("agent:parse", input),
@@ -25,6 +28,12 @@ contextBridge.exposeInMainWorld("copyTerminal", {
         const listener = (_event, value) => callback(value);
         ipcRenderer.on("terminal:output", listener);
         return () => ipcRenderer.removeListener("terminal:output", listener);
+    },
+
+    onInteraction: callback => {
+        const listener = (_event, value) => callback(value);
+        ipcRenderer.on("terminal:interaction", listener);
+        return () => ipcRenderer.removeListener("terminal:interaction", listener);
     },
 
     onExit: callback => {

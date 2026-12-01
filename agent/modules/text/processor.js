@@ -373,10 +373,11 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             const identity = Object.freeze({
                                 sectionId: section.id,
                                 toolId: item.id,
-                                toolName: module.type
+                                toolName: module.type,
+                                cwd: rootFolder
                             });
 
-                            onInputReady(inputCapability, identity);
+                            return onInputReady(inputCapability, identity);
                         }
                         : undefined,
                     onTestOutput: (value, source) => {
@@ -568,6 +569,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         `app-version: ${appVersion}`,
         `app-process-started: ${appStartedAt}`,
         ...(powerShellVersion ? [`powershell-version: ${powerShellVersion}`] : []),
+        ...(nativeInteraction ? ["execution-transport: native-interactive"] : []),
         `Root folder: ${rootFolder}`,
         `Available tools: ${availableTools.join(", ") || "(none)"}`,
         "Available directives: section",

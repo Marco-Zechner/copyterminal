@@ -1,0 +1,214 @@
+.interactive-run-option,
+.interactive-echo-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.interactive-run-option input,
+.interactive-echo-option input {
+    margin: 0;
+    accent-color: #6094ef;
+}
+
+.interactive-run-option:has(input:disabled),
+.interactive-echo-option:has(input:disabled) {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.interactive-process-panel[hidden],
+.interactive-process-panel [hidden] {
+    display: none !important;
+}
+
+.interactive-process-panel {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    width: min(540px, calc(100vw - 32px));
+    height: min(480px, calc(100vh - 100px));
+    box-sizing: border-box;
+    padding: 14px;
+    padding-bottom: 20px;
+    overflow: auto;
+    border: 1px solid #485364;
+    border-radius: 9px;
+    background: #20242c;
+    color: #e0e5ed;
+    box-shadow: 0 12px 42px rgba(0, 0, 0, 0.5);
+    font-size: 12px;
+}
+
+.interactive-process-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+    cursor: move;
+    user-select: none;
+    touch-action: none;
+}
+
+.interactive-process-header h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.interactive-process-header button {
+    cursor: pointer;
+}
+
+.interactive-process-identity {
+    color: #b7c8e1;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.interactive-process-root {
+    color: #9ba8b9;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+.interactive-process-omitted {
+    color: #e5ba74;
+    font-size: 11px;
+}
+
+.interactive-process-form {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 65px;
+    min-width: 0;
+    margin: 0;
+}
+
+.interactive-process-output {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 10px;
+    overflow: auto;
+    border: 1px solid #343d49;
+    border-radius: 5px;
+    background: #111419;
+    color: #e0e5ed;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    cursor: text;
+}
+
+.interactive-process-output:focus-within {
+    border-color: #6094ef;
+}
+
+#interactiveProcessInput {
+    display: inline-block;
+    field-sizing: content;
+    width: auto;
+    min-width: 1ch;
+    max-width: 100%;
+    box-sizing: border-box;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    box-shadow: none;
+    background: transparent;
+    color: inherit;
+    caret-color: #e0e5ed;
+    font: inherit;
+    line-height: inherit;
+    vertical-align: baseline;
+}
+
+#interactiveProcessInput:focus {
+    outline: none;
+    border: 0;
+    box-shadow: none;
+}
+
+#interactiveProcessInput:disabled {
+    opacity: 0.7;
+}
+
+.interactive-process-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+#interactiveProcessState {
+    flex: 1;
+    min-width: 100px;
+    overflow-wrap: anywhere;
+    color: #b5c3d6;
+}
+
+.interactive-process-panel[data-state="open"] #interactiveProcessState {
+    color: #93c8a7;
+}
+
+.interactive-process-panel[data-state="closed"] #interactiveProcessState {
+    color: #b0b9c5;
+}
+
+.interactive-process-note {
+    color: #a0a9b7;
+    font-size: 11px;
+    line-height: 1.35;
+}
+
+.interactive-process-error {
+    color: #ffacac;
+    overflow-wrap: anywhere;
+}
+
+.interactive-process-resize {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    touch-action: none;
+    user-select: none;
+    background: repeating-linear-gradient(
+        -45deg,
+        transparent 0 3px,
+        #8997aa 3px 4px,
+        transparent 4px 6px
+    );
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.interactive-process-panel[data-moving="true"],
+.interactive-process-panel[data-moving="true"] * {
+    user-select: none;
+}
+
+#interactionButton[data-active="true"] {
+    border-color: #6ea2e8;
+    color: #bcd8ff;
+}

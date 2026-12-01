@@ -473,6 +473,7 @@
 
     function refreshRunControls() {
         runButton.disabled = state.isRunning || state.preparing || state.invalidated;
+        window.InteractiveProcess.setOptionDisabled(state.isRunning || state.preparing);
         toolsInputModeButton.disabled = state.mode !== "agent" || state.invalidated;
         gridInputModeButton.disabled = toolsInputModeButton.disabled;
     }
@@ -604,6 +605,9 @@
 
     function setRunning(running) {
         state.isRunning = running;
+
+        if (!running) window.InteractiveProcess.finishRun();
+
         rootFolder.readOnly = running;
         browseButton.disabled = running;
         refreshRunControls();
@@ -1532,12 +1536,13 @@
 
         let cwd = rootFolder.value.trim();
         const mode = state.mode;
+        const nativeInteraction = window.InteractiveProcess.isEnabled();
         const focusBeforeRun = document.activeElement;
         let payload, historyInput, inputSource, outputSource, appInfo;
         let confirmationShown = false;
 
         state.preparing = true;
-        runButton.disabled = true;
+        refreshRunControls();
 
         try {
             inputSource = mode === "agent" ? getEffectiveAgentParts() : getInputSource(mode);
@@ -1637,6 +1642,7 @@
             }
         }
 
+        window.InteractiveProcess.beginRun(nativeInteraction);
         setRunning(true);
 
         state.rawOutput = "";
@@ -1669,6 +1675,7 @@
                 `app-version: ${appInfo.version}`,
                 `app-process-started: ${appInfo.startedAt}`,
                 `powershell-version: ${appInfo.powerShell?.version ?? (appInfo.powerShell?.ok === false ? "unavailable" : "unknown")}`,
+                ...(nativeInteraction ? ["execution-transport: native-interactive"] : []),
                 `Working directory: ${workingDirectory}`,
                 `Started: ${new Date(startedAt).toLocaleString()}`,
                 "========== RUN OUTPUT ==========",
@@ -1681,7 +1688,7 @@
         setStatus("Running...", "running");
 
         try {
-            const result = await window.copyTerminal.start(mode, payload, cwd);
+            const result = await window.copyTerminal.start(mode, payload, cwd, nativeInteraction);
 
             if (!result.ok) {
                 appendStructuralOutput(`[Error] ${result.error}\r\n`);
@@ -1701,28 +1708,39 @@
         }
     });
 
-    stopButton.addEventListener("click", async () => {
-        if (!state.isRunning || state.stopRequested) return;
+    async function requestStop(interactionId = null) {
+        if (!state.isRunning || state.stopRequested) {
+            return { ok: false, error: "No stoppable execution is available." };
+        }
+
+        const historyId = state.displayedHistoryId;
 
         state.stopRequested = true;
         setStatus("Stopping...", "running");
 
         try {
-            const result = await window.copyTerminal.stop();
+            const result = interactionId
+                ? await window.copyTerminal.stopInteraction(interactionId)
+                : await window.copyTerminal.stop();
 
-            if (!state.isRunning) return;
-
-            if (!result.ok) {
+            if (state.isRunning && state.displayedHistoryId === historyId && !result.ok) {
                 state.stopRequested = false;
                 setStatus(result.error || "Stop failed", "error");
             }
-        } catch (error) {
-            if (!state.isRunning) return;
 
-            state.stopRequested = false;
-            setStatus(`Stop failed: ${error.message}`, "error");
+            return result;
+        } catch (error) {
+            if (state.isRunning && state.displayedHistoryId === historyId) {
+                state.stopRequested = false;
+                setStatus(`Stop failed: ${error.message}`, "error");
+            }
+
+            return { ok: false, error: error.message };
         }
-    });
+    }
+
+    stopButton.addEventListener("click", () => void requestStop());
+    window.InteractiveProcess.setStopHandler(requestStop);
 
     copyButton.addEventListener("click", async () => {
         const text = state.outputView === "raw" ? state.rawOutput : state.processedOutput;

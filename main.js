@@ -68,6 +68,7 @@ const modules = {
 let activeMode = null;
 let activeSender = null;
 let activeRunTracker = null;
+let activeInteraction = null;
 let finishingRun = false;
 
 const { createApplicationShutdown } = require("./application-shutdown");
@@ -105,6 +106,9 @@ function finish(mode, result) {
     const runTracker = activeRunTracker;
 
     finishingRun = true;
+
+    activeInteraction?.finish();
+    activeInteraction = null;
 
     void (async () => {
         let gitTracking = null;
@@ -271,6 +275,7 @@ ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
 const { diagnoseAgent } = require("./agent/diagnostics");
 const { createShellDiagnosticService } = require("./shell/diagnostics");
 const { getPowerShellRuntime } = require("./shell/runtime");
+const { createInteractionRun } = require("./shell/interaction-session");
 
 const shellDiagnostics = createShellDiagnosticService();
 
@@ -326,6 +331,12 @@ ipcMain.handle("terminal:start", (event, request) => {
 
     const mode = request?.mode;
 
+    if (request?.nativeInteraction !== undefined && typeof request.nativeInteraction !== "boolean") {
+        return { ok: false, error: "Invalid interactive execution option." };
+    }
+
+    const nativeInteraction = request?.nativeInteraction === true;
+
     if (!Object.prototype.hasOwnProperty.call(modules, mode)) {
         return { ok: false, error: "Unknown execution mode." };
     }
@@ -356,9 +367,33 @@ ipcMain.handle("terminal:start", (event, request) => {
     activeRunTracker = runTracker;
 
     try {
+        const sender = event.sender;
+
+        const interaction = nativeInteraction ? createInteractionRun({
+            owner: sender,
+            mode,
+            cwd: request.cwd,
+            publish: snapshot => {
+                if (activeInteraction === interaction && activeSender === sender && !sender.isDestroyed()) {
+                    sender.send("terminal:interaction", snapshot);
+                }
+            },
+            stop: () => {
+                if (activeInteraction !== interaction || activeSender !== sender || finishingRun || shutdown.isClosing()) {
+                    return { ok: false, error: "This interactive execution is no longer active." };
+                }
+
+                return modules[mode].stop();
+            }
+        }) : null;
+
+        activeInteraction = interaction;
+
         const result = modules[mode].run({
             input: request.input,
             cwd: request.cwd,
+            nativeInteraction,
+            onInputReady: interaction?.attach,
             appVersion: app.getVersion(),
             appStartedAt: APP_STARTED_AT,
             powerShellVersion: getPowerShellInfo().version ?? "unavailable",
@@ -388,6 +423,8 @@ ipcMain.handle("terminal:start", (event, request) => {
 
             if (activeMode === mode) {
                 activeMode = null;
+                activeInteraction?.finish();
+                activeInteraction = null;
                 activeSender = null;
                 activeRunTracker = null;
             }
@@ -403,12 +440,26 @@ ipcMain.handle("terminal:start", (event, request) => {
 
         if (activeMode === mode) {
             activeMode = null;
+            activeInteraction?.finish();
+            activeInteraction = null;
             activeSender = null;
             activeRunTracker = null;
         }
 
         return { ok: false, error: error.message };
     }
+});
+
+ipcMain.handle("terminal:interaction-operation", (event, request) => {
+    if (!activeMode || !activeInteraction || finishingRun || shutdown.isClosing()) {
+        return { ok: false, error: "No interactive process is available." };
+    }
+
+    if (event.sender !== activeSender) {
+        return { ok: false, error: "This window does not own the active execution." };
+    }
+
+    return activeInteraction.operate(event.sender, request);
 });
 
 ipcMain.handle("terminal:stop", event => {
