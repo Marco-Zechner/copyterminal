@@ -18,6 +18,7 @@
         };
 
         let shared = null;
+        let revision = 0;
 
         function validateMode(mode) {
             if (mode !== "shell" && mode !== "agent") {
@@ -34,9 +35,14 @@
             validateMode(mode);
 
             const next = copyPair(pair);
+            const previous = shared ?? independent[mode];
+
+            if (equalPairs(previous, next)) return;
 
             if (shared !== null) shared = next;
             else independent[mode] = next;
+
+            revision++;
         }
 
         function isShared() {
@@ -55,6 +61,8 @@
             }
 
             if (enabled === isShared()) return get(mode);
+
+            revision++;
 
             if (enabled) {
                 // Keep both independent values parked while sharing.
@@ -78,7 +86,10 @@
             return get(mode);
         }
 
-        return { get, set, isShared, hasConflict, setShared };
+        return {
+            get, set, isShared, hasConflict, setShared,
+            getRevision: () => revision
+        };
     }
 
     const api = { create };

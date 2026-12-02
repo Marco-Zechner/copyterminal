@@ -51,7 +51,7 @@
         }
 
         function rememberSelection(next, editor = dom.activeElement) {
-            if (next.mode !== "agent") {
+            if (next.mode !== "agent" && next.mode !== "hotfix") {
                 lastSelection = null;
                 return;
             }
@@ -186,7 +186,7 @@
                 workspace.style.setProperty("--workspace-gutter-width", gutterWidth);
             }
 
-            const language = next.mode === "agent" ? "agent" : "powershell";
+            const language = next.mode === "shell" ? "powershell" : next.mode;
 
             if (!document.text || !highlighter.withinLimits(document.text)) {
                 clear(next.editors);
@@ -217,7 +217,7 @@
                         snapshot: next,
                         document,
                         tokens,
-                        segments: next.mode === "agent"
+                        segments: next.mode === "agent" || next.mode === "hotfix"
                             ? partitionAgentTokens(tokens)
                             : null,
                         focused: null,

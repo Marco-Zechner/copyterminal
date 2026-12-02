@@ -9,10 +9,12 @@
     let approved = false;
 
     function displayMode(mode) {
-        return mode === "agent" ? "Agent" : "Shell";
+        return mode === "hotfix" ? "Hotfix" : mode === "agent" ? "Agent" : "Shell";
     }
 
-    function displayRoot(cwd) {
+    function displayRoot(cwd, mode) {
+        if (mode === "hotfix") return "Target: agent-input";
+
         return typeof cwd === "string" && cwd.length
             ? cwd : "(default working directory)";
     }
@@ -39,10 +41,10 @@
             const row = createElement("div", "duplicate-match");
             const heading = createElement("div", "duplicate-match-heading");
             const title = createElement("span", "duplicate-match-title",
-                `${displayMode(match.mode)} · Run #${match.id}`);
+                `${displayMode(match.mode)} · ${match.mode === "hotfix" ? "Fix" : "Run"} #${match.id}`);
             const status = createElement("span", "duplicate-match-status", match.status);
             const time = createElement("div", "duplicate-match-time", displayTime(match.startedAt));
-            const root = createElement("div", "duplicate-match-root", displayRoot(match.cwd));
+            const root = createElement("div", "duplicate-match-root", displayRoot(match.cwd, match.mode));
 
             row.dataset.historyId = String(match.id);
             status.dataset.state = match.status;
@@ -113,12 +115,31 @@
 
         const count = matches.length;
 
-        $("duplicateExecutionMessage").textContent =
-            `This exact ${displayMode(mode)} input has already been executed ${count} ${count === 1 ? "time" : "times"} in retained history.`;
+        const attempts = `${count} ${count === 1 ? "time" : "times"}`;
 
+        $("duplicateExecutionMessage").textContent = mode === "hotfix"
+            ? `These exact Hotfix instructions have already been attempted against the same Agent document ${attempts} in retained history.`
+            : `This exact ${displayMode(mode)} input has already been executed ${attempts} in retained history.`;
+
+        const hotfix = mode === "hotfix";
         const root = $("duplicateExecutionRoot");
 
-        root.textContent = displayRoot(cwd);
+        $("duplicateExecutionTitle").textContent = hotfix
+            ? "Duplicate Hotfix" : "Duplicate execution";
+
+        dialog.querySelector(".duplicate-current-root span").textContent = hotfix
+            ? "Document target" : "Current root folder";
+
+        dialog.querySelector(".duplicate-history-label").textContent = hotfix
+            ? "Matching previous correction attempts" : "Matching previous executions";
+
+        $("duplicateExecutionWarning").textContent = hotfix
+            ? "Applying the correction again may change the Agent document. Agent input will not be executed."
+            : "Running again may repeat file changes or other side effects.";
+
+        confirmButton.textContent = hotfix ? "Fix again" : "Run again";
+
+        root.textContent = displayRoot(cwd, mode);
         root.title = root.textContent;
 
         renderMatches(matches);

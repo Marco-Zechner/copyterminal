@@ -138,7 +138,7 @@
             }
 
             if (typeof next.source !== "string"
-                || !["agent", "shell"].includes(next.mode)) {
+                || !["agent", "shell", "hotfix"].includes(next.mode)) {
                 publish("unavailable", {
                     ok: false,
                     error: "Invalid diagnostic snapshot."

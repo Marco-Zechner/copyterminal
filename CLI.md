@@ -169,6 +169,38 @@ Ordinary Copy continues to copy text. Registered files are never automatically d
 
 For exact syntax and safeguards, use built-in Help for copy-file.
 
+## Agent input Hotfix mode
+
+The Hotfix workspace repairs the current Agent document without executing it or modifying project files. The copycli launcher requires no additional arguments.
+
+Paste a standalone Hotfix document, or append one after a complete Agent batch:
+
+    @hotfix-start
+    ~~:read path="agent-input"
+    @hotfix-end
+
+Combined paste separates the two documents and selects Hotfix mode. Use Agent Raw with empty input prefix and suffix for combined paste. Native combined paste requires complete editor selection. Malformed or ambiguous extraction leaves the existing documents unchanged.
+
+Explicit Paste replaces existing Hotfix instructions without confirmation. Replacing an existing Agent document through combined paste from Hotfix mode retains its separate confirmation.
+
+Supported tools are read, search, replace, overwrite-lines, patch, echo and help. The only document target is agent-input. Filesystem paths, process execution, Git and root management are unavailable.
+
+Fix executes against an isolated working copy. Subsequent reads and searches observe preceding successful edits. Any tool failure, timeout or cancellation prevents publication, even when section policies permit continued diagnostic execution.
+
+Successful publication requires the original Agent document and its revision to remain unchanged. Corrections must preserve Agent prefix and suffix content. Move affected fragments into Raw before repairing them. Corrections exceeding editor undo retention are rejected.
+
+Successful Fix, including read-only execution, clears Hotfix instructions and returns to Agent Raw. The corrected document is not automatically executed. Failed, cancelled and rejected corrections retain their instructions.
+
+Agent syntax validation is advisory. Successful textual repairs may leave syntax errors or explicit invalidation markers. Invalidation must be removed explicitly through a guarded correction.
+
+Successful document changes are applied as one canonical undo operation. Keyboard undo and redo restore the exact original and corrected source. Selection and scrolling are retained where possible.
+
+Hotfix has its own History entries and copyable Raw and Processed output. Loading History restores instructions, not the historical Agent target. Duplicate execution protection compares both the instructions and original target.
+
+Use Hotfix Help for supported tools and section behavior. Section deadlines are cumulative; expensive worker operations can be interrupted. Interactive timeout suspension is unavailable in Hotfix. Output limits affect visibility, not correction execution.
+
+Hotfix does not increment ordinary repository execution counters or change the selected root. Documents and History remain local to the application instance.
+
 ## Uninstalling the global command
 
 Run from any directory:

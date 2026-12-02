@@ -1,5 +1,5 @@
 window.AgentToolUI.replace = {
-    render(module) {
+    render(module, options = {}) {
         const element = document.createElement("div");
         element.className = "agent-module";
 
@@ -16,7 +16,8 @@ window.AgentToolUI.replace = {
 
         const pathInput = document.createElement("input");
         pathInput.className = "agent-tool-path";
-        pathInput.placeholder = "File path";
+        pathInput.placeholder = options.target ? "Document target" : "File path";
+        pathInput.readOnly = Boolean(options.target);
         pathInput.value = module.args.path ?? "";
 
         const countInput = document.createElement("input");
@@ -68,7 +69,7 @@ window.AgentToolUI.replace = {
         newArea.value = module.newContent;
 
         content.append(
-            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Path" }),
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: options.target ? "Document target" : "Path" }),
             pathInput,
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Count (default 1; 0 = all)" }),
             countInput,

@@ -1,6 +1,7 @@
 (() => {
     const container = document.getElementById("agentInputArea");
     let modules = [];
+    let protocolMode = "agent";
     let presentation = "tools";
     let selectedIndex = 0;
     let gridView = null;
@@ -107,9 +108,54 @@
         selectedIndex = 0;
         const empty = document.createElement("div");
         empty.className = "agent-empty";
-        empty.textContent = "Paste text containing @agent-start and @agent-end.";
+        empty.textContent = protocolMode === "hotfix"
+            ? "Paste text containing @hotfix-start and @hotfix-end."
+            : "Paste text containing @agent-start and @agent-end.";
         container.replaceChildren(empty);
         modules = [];
+    }
+
+    function setProtocolMode(mode) {
+        if (mode !== "agent" && mode !== "hotfix") {
+            throw new Error(`Unknown rendered protocol mode: ${mode}`);
+        }
+
+        if (mode === protocolMode) return false;
+
+        // Verify configuration before disposing the previous document.
+        if (mode === "hotfix" && !window.HotfixSchema) {
+            throw new Error("Hotfix rendering configuration is unavailable.");
+        }
+
+        protocolMode = mode;
+        showEmpty();
+
+        return true;
+    }
+
+    function assertSupportedModules(sourceModules) {
+        if (protocolMode !== "hotfix") return;
+
+        const { ARGUMENTS, TARGET } = window.HotfixSchema;
+
+        for (const module of sourceModules) {
+            if (module.type === "text" || module.type === "section") continue;
+
+            if (!Object.hasOwn(ARGUMENTS, module.type)) {
+                throw new Error(`Unsupported rendered Hotfix tool: ${module.type}`);
+            }
+
+            const allowed = ARGUMENTS[module.type];
+            const args = module.args ?? {};
+
+            if (Object.keys(args).some(key => !allowed.includes(key))) {
+                throw new Error(`Unsupported rendered Hotfix arguments for ${module.type}`);
+            }
+
+            if (allowed.includes("path") && args.path !== TARGET) {
+                throw new Error("Rendered Hotfix tools require the agent-input target.");
+            }
+        }
     }
 
     function createModuleRecord(module) {
@@ -140,7 +186,8 @@
                 rendered = window.AgentModuleUI.raw.render(module.value ?? "", "unknown");
                 getter = () => ({ type: "unknown", value: rendered.getValue() });
             } else {
-                rendered = toolUI.render(module);
+                rendered = toolUI.render(module, protocolMode === "hotfix"
+                    ? window.HotfixSchema.renderOptions : undefined);
                 getter = rendered.getModule;
             }
         }
@@ -150,7 +197,11 @@
         record.element = rendered.element;
         record.element.dataset.moduleType = module.type;
 
-        if (module.type === "text" && /(?:^|\r\n|\r|\n)[ \t]*@agent-(?:start|end)\b/.test(module.value ?? "")) {
+        const boundaryPattern = protocolMode === "hotfix"
+            ? /(?:^|\r\n|\r|\n)[ \t]*@hotfix-(?:start|end)\b/
+            : /(?:^|\r\n|\r|\n)[ \t]*@agent-(?:start|end)\b/;
+
+        if (module.type === "text" && boundaryPattern.test(module.value ?? "")) {
             record.element.dataset.containsBoundary = "true";
         }
 
@@ -193,6 +244,7 @@
     }
 
     function renderModules(sourceModules, selection = 0) {
+        assertSupportedModules(sourceModules);
         destroyGrid();
         disposeEditors();
 
@@ -306,6 +358,7 @@
         }
 
         const nextModules = Array.isArray(sourceModules) ? sourceModules : [];
+        assertSupportedModules(nextModules);
 
         // A reparse may shift every subsequent source range after a
         // single edit. Those range changes do not require new editors.
@@ -339,7 +392,14 @@
     }
 
     async function paste(rawInput) {
-        const parsed = await window.copyTerminal.parseAgentInput(rawInput);
+        const mode = protocolMode;
+        const parsed = await (mode === "hotfix"
+            ? window.copyTerminal.parseHotfixInput(rawInput)
+            : window.copyTerminal.parseAgentInput(rawInput));
+
+        if (mode !== protocolMode) {
+            return { ok: false, error: "Rendered protocol mode changed during parsing." };
+        }
 
         if (!parsed.ok) {
             const textarea = document.createElement("textarea");
@@ -409,6 +469,7 @@
     showEmpty();
     window.AgentUI = {
         paste, getInput, getChanges, clear, loadModules, rebaseModules,
+        setProtocolMode, getProtocolMode: () => protocolMode,
         setPresentation, selectModule, setModuleDiagnostics,
         revealModule, clearHistoryTarget,
         getOriginalModules: () => modules.map(record => record.original),

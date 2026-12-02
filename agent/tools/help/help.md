@@ -34,3 +34,9 @@ List registered Agent tools or retrieve authoritative Markdown documentation bun
 - Section error policies apply normally.
 
 Use an unrestricted output budget when retrieving complete documentation.
+
+## Hotfix mode
+
+Hotfix uses a separate restricted Help implementation. Select Hotfix mode to retrieve its document-specific tool documentation. Its only target is agent-input, and filesystem or process execution tools are unavailable.
+
+Agent section and compression documentation describes the shared output processing conventions. Unlike Agent execution, Hotfix discards all working-copy changes after any failure, cancellation or timeout. Hotfix has no interactive process controls.

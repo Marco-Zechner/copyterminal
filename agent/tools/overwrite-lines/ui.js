@@ -1,5 +1,5 @@
 window.AgentToolUI["overwrite-lines"] = {
-    render(module) {
+    render(module, options = {}) {
         const element = document.createElement("div");
         element.className = "agent-module";
 
@@ -35,7 +35,8 @@ window.AgentToolUI["overwrite-lines"] = {
             return field;
         }
 
-        const pathInput = input(module.args.path, "File path");
+        const pathInput = input(module.args.path, options.target ? "Document target" : "File path");
+        pathInput.readOnly = Boolean(options.target);
         const startInput = input(module.args.start ?? "0", "Start line (0-based)", "number");
         const endInput = input(module.args.endExclude ?? "0", "End exclude", "number");
         const hashInput = input(module.args.expectedHash, "64 hexadecimal characters");
@@ -75,7 +76,7 @@ window.AgentToolUI["overwrite-lines"] = {
         textarea.spellcheck = false;
 
         content.append(
-            label("Path"),
+            label(options.target ? "Document target" : "Path"),
             pathInput,
             label("Start (0-based)"),
             startInput,

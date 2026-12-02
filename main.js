@@ -63,7 +63,8 @@ let rootSession = null;
 
 const modules = {
     shell: require("./shell"),
-    agent: require("./agent")
+    agent: require("./agent"),
+    hotfix: require("./agent/hotfix")
 };
 
 let activeMode = null;
@@ -307,6 +308,8 @@ ipcMain.handle("app:info", () => ({
     powerShell: getPowerShellInfo()
 }));
 ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
+ipcMain.handle("hotfix:parse", (_event, input) => modules.hotfix.parse(input));
+ipcMain.handle("hotfix:extract", (_event, input) => modules.hotfix.extract(input));
 
 const { diagnoseAgent } = require("./agent/diagnostics");
 const { createShellDiagnosticService } = require("./shell/diagnostics");
@@ -358,6 +361,91 @@ ipcMain.handle("global-ignore:save", (_event, request) => {
     }
 });
 
+ipcMain.handle("hotfix:start", (event, request) => {
+    if (shutdown.isClosing()) {
+        return { ok: false, error: "CopyTerminal is closing." };
+    }
+
+    if (activeMode || finishingRun) {
+        return { ok: false, error: "A process is already running." };
+    }
+
+    if (fileClipboard.isBusy()) {
+        return { ok: false, error: "A clipboard operation is still in progress." };
+    }
+
+    if (typeof request?.input !== "string" ||
+        typeof request?.agentSource !== "string") {
+        return { ok: false, error: "Hotfix input and Agent source must be text." };
+    }
+
+    const sender = event.sender;
+
+    if (sender.isDestroyed()) {
+        return { ok: false, error: "The requesting window is unavailable." };
+    }
+
+    activeMode = "hotfix";
+    activeSender = sender;
+
+    function ownsExecution() {
+        return activeMode === "hotfix" && activeSender === sender;
+    }
+
+    function releaseRejectedExecution() {
+        if (ownsExecution()) {
+            activeMode = null;
+            activeSender = null;
+        }
+    }
+
+    try {
+        const accepted = modules.hotfix.start({
+            input: request.input,
+            agentSource: request.agentSource,
+
+            onOutput(value, metadata = {}) {
+                if (!ownsExecution() || sender.isDestroyed()) return;
+
+                sender.send("terminal:output", {
+                    ...metadata,
+                    text: String(value ?? ""),
+                    stream: metadata.stream ?? "agent"
+                });
+            },
+
+            onExit(result) {
+                if (!ownsExecution() || finishingRun) return;
+
+                finishingRun = true;
+
+                try {
+                    if (!sender.isDestroyed()) {
+                        sender.send("terminal:exit", {
+                            ...result,
+                            mode: "hotfix"
+                        });
+                    }
+                } catch (error) {
+                    console.warn(`Unable to deliver Hotfix result: ${error.message}`);
+                } finally {
+                    activeMode = null;
+                    activeSender = null;
+                    finishingRun = false;
+                    shutdown.settled();
+                }
+            }
+        });
+
+        if (!accepted.ok) releaseRejectedExecution();
+
+        return accepted;
+    } catch (error) {
+        releaseRejectedExecution();
+        return { ok: false, error: error.message };
+    }
+});
+
 ipcMain.handle("terminal:start", (event, request) => {
     if (shutdown.isClosing()) {
         return { ok: false, error: "CopyTerminal is closing." };
@@ -377,8 +465,8 @@ ipcMain.handle("terminal:start", (event, request) => {
 
     const nativeInteraction = request?.nativeInteraction !== false;
 
-    if (!Object.prototype.hasOwnProperty.call(modules, mode)) {
-        return { ok: false, error: "Unknown execution mode." };
+    if (mode !== "shell" && mode !== "agent") {
+        return { ok: false, error: "Unknown terminal execution mode." };
     }
 
     if (mode === "agent") {

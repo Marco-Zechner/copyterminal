@@ -57,6 +57,7 @@
         let disposed = false;
         let composing = false;
         let pendingEdit = null;
+        let canonicalUndo = false;
         let pastedText;
         const pathInput = options.pathInput ?? null;
         const managedHighlight = options.managedHighlight === true;
@@ -364,7 +365,10 @@
                 throw new TypeError("Editor value must be text.");
             }
 
+            const previousSource = getValue();
             const view = sourceState ? sourceState.setValue(value) : value;
+
+            if (value !== previousSource) canonicalUndo = false;
 
             if (textarea.value !== view) textarea.value = view;
 
@@ -374,11 +378,131 @@
             update();
         }
 
+        function capture() {
+            if (!sourceState || disposed) {
+                throw new Error("Editor does not support canonical document captures.");
+            }
+
+            getValue();
+
+            return sourceState.capture();
+        }
+
+        function matchesCapture(captured) {
+            if (!sourceState || disposed || composing) return false;
+
+            getValue();
+
+            return sourceState.matchesCapture(captured);
+        }
+
+        function currentViewport() {
+            return {
+                start: textarea.selectionStart,
+                end: textarea.selectionEnd,
+                direction: textarea.selectionDirection,
+                scrollTop: textarea.scrollTop,
+                scrollLeft: textarea.scrollLeft
+            };
+        }
+
+        function displayCanonicalSource(view, viewport, inputType) {
+            if (textarea.value !== view) textarea.value = view;
+
+            pendingEdit = null;
+            pastedText = undefined;
+
+            textarea.setSelectionRange(
+                Math.min(viewport.start, view.length),
+                Math.min(viewport.end, view.length),
+                viewport.direction
+            );
+
+            textarea.scrollTop = viewport.scrollTop;
+            textarea.scrollLeft = viewport.scrollLeft;
+
+            update();
+
+            // Notify the existing workspace, highlighting and diagnostic
+            // listeners without reconstructing the exact source from its view.
+            textarea.dispatchEvent(new InputEvent("input", {
+                bubbles: true,
+                inputType
+            }));
+        }
+
+        function applyExact(value, captured) {
+            if (!matchesCapture(captured)) {
+                return {
+                    ok: false,
+                    changed: false,
+                    error: "Editor document changed or is unavailable for publication."
+                };
+            }
+
+            const viewport = currentViewport();
+            const result = sourceState.applyExact(value, captured);
+
+            if (!result.ok || !result.changed) return result;
+
+            canonicalUndo = true;
+
+            displayCanonicalSource(result.view, viewport, "insertReplacementText");
+
+            return result;
+        }
+
+        function moveCanonicalHistory(direction) {
+            if (!canonicalUndo || !sourceState || disposed ||
+                composing || textarea.readOnly || textarea.disabled) {
+                return false;
+            }
+
+            getValue();
+
+            const viewport = currentViewport();
+            const result = direction === "undo" ? sourceState.undo() : sourceState.redo();
+
+            if (result.changed) {
+                displayCanonicalSource(result.view, viewport,
+                    direction === "undo" ? "historyUndo" : "historyRedo");
+            }
+
+            // Do not fall back to a potentially stale native undo stack,
+            // including when the canonical history boundary is reached.
+            return true;
+        }
+
+        function onKeyDown(event) {
+            if (!canonicalUndo || event.defaultPrevented ||
+                event.altKey || !(event.ctrlKey || event.metaKey) ||
+                event.isComposing || composing) return;
+
+            const key = event.key.toLowerCase();
+            let direction = null;
+
+            if (key === "z") direction = event.shiftKey ? "redo" : "undo";
+            else if (key === "y" && !event.shiftKey) direction = "redo";
+
+            if (direction && moveCanonicalHistory(direction)) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        }
+
         function onPaste(event) {
             pastedText = event.clipboardData?.getData("text/plain");
         }
 
         function onBeforeInput(event) {
+            if (canonicalUndo && event.cancelable &&
+                (event.inputType === "historyUndo" || event.inputType === "historyRedo")) {
+                if (moveCanonicalHistory(event.inputType === "historyUndo" ? "undo" : "redo")) {
+                    event.preventDefault();
+                    return;
+                }
+            }
+
             pendingEdit = {
                 inputType: event.inputType,
                 start: textarea.selectionStart,
@@ -402,7 +526,16 @@
             pendingEdit = null;
             pastedText = undefined;
 
-            sourceState?.accept(textarea.value, edit);
+            if (canonicalUndo && sourceState &&
+                (edit.inputType === "historyUndo" || edit.inputType === "historyRedo") &&
+                textarea.value !== sourceState.getView()) {
+                // Defensive fallback for native undo events that cannot be
+                // cancelled. Never adopt content from an obsolete native stack.
+                textarea.value = sourceState.getView();
+                moveCanonicalHistory(edit.inputType === "historyUndo" ? "undo" : "redo");
+            } else {
+                sourceState?.accept(textarea.value, edit);
+            }
 
             update();
         }
@@ -433,6 +566,7 @@
             projection = null;
 
             textarea.removeEventListener("input", onInput);
+            textarea.removeEventListener("keydown", onKeyDown);
             textarea.removeEventListener("scroll", syncScroll);
             textarea.removeEventListener("paste", onPaste);
             textarea.removeEventListener("beforeinput", onBeforeInput);
@@ -457,6 +591,7 @@
         textarea.addEventListener("compositionend", onCompositionEnd);
 
         if (sourceState) {
+            textarea.addEventListener("keydown", onKeyDown);
             textarea.addEventListener("paste", onPaste);
             textarea.addEventListener("beforeinput", onBeforeInput);
         }
@@ -474,6 +609,9 @@
         const editor = {
             wrapper, update, setLanguage, setProjection, setLineNumbers,
             getValue, setValue, dispose,
+            capture, matchesCapture, applyExact,
+            undo: () => moveCanonicalHistory("undo"),
+            redo: () => moveCanonicalHistory("redo"),
             setDiagnostics: (text, diagnostics) => diagnosticDecoration?.setDiagnostics(text, diagnostics)
         };
 
@@ -641,6 +779,34 @@
         else textarea.value = value;
     }
 
+    function requireEditor(textarea) {
+        const editor = editors.get(textarea);
+
+        if (!editor) throw new Error("Editor is not attached.");
+
+        return editor;
+    }
+
+    function capture(textarea) {
+        return requireEditor(textarea).capture();
+    }
+
+    function matchesCapture(textarea, captured) {
+        return editors.get(textarea)?.matchesCapture(captured) ?? false;
+    }
+
+    function applyExact(textarea, value, captured) {
+        return requireEditor(textarea).applyExact(value, captured);
+    }
+
+    function undo(textarea) {
+        return editors.get(textarea)?.undo() ?? false;
+    }
+
+    function redo(textarea) {
+        return editors.get(textarea)?.redo() ?? false;
+    }
+
     function setProjection(textarea, projection) {
         editors.get(textarea)?.setProjection(projection);
     }
@@ -655,6 +821,7 @@
 
     window.LineEditor = {
         attach, attachComparison, getContainer, refresh, setLanguage, setProjection, setLineNumbers,
-        detach, getValue, setValue, setDiagnostics
+        detach, getValue, setValue, setDiagnostics,
+        capture, matchesCapture, applyExact, undo, redo
     };
 })();

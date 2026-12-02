@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="duplicate-dialog.css">
 <link rel="stylesheet" href="live-diagnostics.css">
 <link rel="stylesheet" href="interactive-process.css">
+<link rel="stylesheet" href="hotfix.css">
     <script src="git-status.js"></script>
 </head>
 <body>
@@ -37,6 +38,7 @@
                 <div class="mode-toggle" role="group" aria-label="Execution mode">
                     <button id="shellMode" class="selected" aria-pressed="true">Shell</button>
                     <button id="agentMode" aria-pressed="false">Agent</button>
+                    <button id="hotfixMode" aria-pressed="false" title="Correct the Agent input without executing it">Hotfix</button>
                 </div>
                 <button id="pasteButton">Paste</button>
                 <button id="runButton" class="primary">Run</button>
@@ -221,6 +223,10 @@
                             <textarea wrap="off" id="agentRawInput" spellcheck="false" placeholder="Paste the Agent response here. Boundaries may also be in prefix and suffix..."></textarea>
                         </div>
 
+                        <div id="hotfixInputArea" class="editor-host" hidden>
+                            <textarea wrap="off" id="hotfixInput" spellcheck="false" aria-label="Hotfix instructions" placeholder="Paste Hotfix instructions here. Fix corrects the Agent input without executing it."></textarea>
+                        </div>
+
                         <div id="agentRenderedArea" class="editor-host" hidden>
                             <div id="agentInputArea" class="agent-input-list">
                                 <div class="agent-empty">Switch to Tools after entering valid Agent input.</div>
@@ -366,7 +372,7 @@
             <div class="duplicate-history-label">Matching previous executions</div>
             <div id="duplicateExecutionMatches" class="duplicate-matches"></div>
 
-            <p class="duplicate-dialog-note">
+            <p id="duplicateExecutionWarning" class="duplicate-dialog-note">
                 Running again may repeat file changes or other side effects.
             </p>
 
@@ -379,6 +385,7 @@
 
     <script src="../agent/protocol.js"></script>
     <script src="../agent/tools/registry.js"></script>
+    <script src="../agent/hotfix/schema.js"></script>
     <script src="../node_modules/prismjs/components/prism-core.min.js" data-manual></script>
     <script src="../node_modules/prismjs/components/prism-markup.min.js"></script>
     <script src="../node_modules/prismjs/components/prism-css.min.js"></script>
@@ -398,6 +405,7 @@
     <script src="syntax-highlight.js"></script>
     <script src="editor-source.js"></script>
     <script src="highlight-projection.js"></script>
+    <script src="hotfix-publication.js"></script>
     <script src="ansi-highlight.js"></script>
     <script src="output-highlight.js"></script>
     <script src="output-model.js"></script>
@@ -434,6 +442,7 @@
     <script src="workspace-layout.js"></script>
     <script src="agent-source.js"></script>
     <script src="agent-diagnostics.js"></script>
+    <script src="hotfix-diagnostics.js"></script>
     <script src="live-diagnostics.js"></script>
     <script src="wrong-mode.js"></script>
     <script src="diagnostic-projection.js"></script>

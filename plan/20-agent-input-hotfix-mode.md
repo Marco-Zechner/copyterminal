@@ -1,6 +1,6 @@
 # 20 - Agent input Hotfix mode
 
-Status: Pending
+Status: Complete
 
 Dependencies: 05, 06, 07, 08, 12, 12.5, 12.6, 12.7, 14, 15A, 15B, 15C, 15D, 15F, 15G, 18.
 
@@ -34,6 +34,8 @@ The resulting Agent document remains available in Agent mode for inspection and 
 
 Do not automatically execute the corrected Agent input.
 
+Successful Fix clears the Hotfix instructions and returns to Agent Raw. Failed, cancelled and rejected corrections retain their instructions. Successful and unsuccessful execution snapshots remain available in History.
+
 ## Protocol
 
 A Hotfix uses its own boundary markers:
@@ -66,7 +68,7 @@ Malformed, ambiguous, overlapping or incomplete envelopes must produce diagnosti
 
 Provide manual Hotfix access when automatic extraction cannot safely identify the intended documents.
 
-Define behavior when an existing nonempty Hotfix document would be replaced. Do not silently discard unsaved repair instructions.
+Explicit Paste or whole-document native paste authorizes replacement of existing Hotfix instructions without a confirmation dialog. Unsafe extraction preserves both documents.
 
 ## Invalidation marker
 
@@ -192,3 +194,27 @@ Update protocol documentation, Help, CLI documentation and SystemPrompt.
 The compact prompt will need further compression to accommodate the Hotfix protocol.
 
 Suggested commit: Add atomic Agent input Hotfix execution mode
+
+## Implemented design
+
+- Restricted virtual document tools with shared text algorithms and isolated worker execution.
+- Atomic revision-checked publication with mixed-line-ending preservation.
+- Cumulative section deadlines, immediate invocation output and complete execution outcomes.
+- Raw, Tools and Grid integration, advisory validation, clipboard extraction and target-aware duplicate protection.
+- Successful Fix returns to Agent Raw; explicit Paste replaces Hotfix instructions without confirmation.
+- Canonical keyboard undo and redo, bounded History and no automatic execution of repaired Agent input.
+
+## Verified limitations
+
+- Publication preserves prefix and suffix content and rejects unrepresentable or ambiguous fragment-boundary changes.
+- Oversized corrections exceeding undo retention are rejected.
+- Transient rendered instruction edits that are fully reverted are not independently revision-tracked.
+- Synchronous result-output processing is checked after returning; section-closing bookkeeping is outside the final deadline check.
+- Syntax validation is advisory and may be unavailable.
+
+## Verification results
+
+- 316 dedicated Hotfix tests passed.
+- Complete repository regression: 1649 tests passed before the final workflow adjustments.
+- All 69 workspace browser scenarios passed after the workflow adjustments.
+- Manual acceptance and updated successful-Fix/Paste behavior verified by the user.

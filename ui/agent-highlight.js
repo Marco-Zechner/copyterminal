@@ -197,6 +197,7 @@
 
             if (candidate.startsWith(INVOCATION_PREFIX) ||
                 candidate.startsWith("@agent-") ||
+                candidate.startsWith("@hotfix-") ||
                 candidate.startsWith("```")) {
                 value = candidate;
             }
@@ -224,7 +225,7 @@
         return /^`+$/.test(value) && value.length >= length;
     }
 
-    function detectTransport(lines) {
+    function detectTransport(lines, startMarker, endMarker) {
         let fence = null;
         let start = -1;
 
@@ -238,12 +239,12 @@
 
             const structural = structuralText(text);
 
-            if (structural === START_MARKER && start < 0) {
+            if (structural === startMarker && start < 0) {
                 start = i;
                 continue;
             }
 
-            if (structural === END_MARKER && start >= 0) {
+            if (structural === endMarker && start >= 0) {
                 if (lines.slice(start, i + 1).every(line => line.text.endsWith("\\"))) {
                     return { start, end: i };
                 }
@@ -475,9 +476,17 @@
         return walk(tokens);
     }
 
-    function tokenizeAgent(source, prism) {
+    function tokenizeAgent(source, prism, mode = "agent") {
+        if (mode !== "agent" && mode !== "hotfix") {
+            throw new Error(`Unknown syntax protocol: ${mode}`);
+        }
+
+        const hotfix = mode === "hotfix";
+        const startMarker = hotfix ? "@hotfix-start" : START_MARKER;
+        const endMarker = hotfix ? "@hotfix-end" : END_MARKER;
+
         const lines = splitLines(source);
-        const transport = detectTransport(lines);
+        const transport = detectTransport(lines, startMarker, endMarker);
         const output = [];
 
         let active = false;
@@ -550,10 +559,10 @@
                 continue;
             }
 
-            if (structural === START_MARKER || structural === END_MARKER) {
-                if (structural === START_MARKER && !finished) active = true;
+            if (structural === startMarker || structural === endMarker) {
+                if (structural === startMarker && !finished) active = true;
 
-                if (structural === END_MARKER) {
+                if (structural === endMarker) {
                     active = false;
                     finished = true;
                 }
@@ -613,7 +622,7 @@
         // currently inside it without treating its content as invocations.
         if (fence) flushPayload();
 
-        return markInvalidations(source, output);
+        return hotfix ? output : markInvalidations(source, output);
     }
 
     const api = {

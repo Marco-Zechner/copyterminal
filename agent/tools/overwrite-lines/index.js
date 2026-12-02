@@ -1,8 +1,9 @@
 const {
-    resolveFile, readTextSnapshot, normalizeLineEndings, assertEditableText,
-    validateExpectedHash, verifyExpectedHash, encodeText, atomicWriteFile, toolCall
+    resolveFile, readTextSnapshot, assertEditableText,
+    verifyExpectedHash, encodeText, atomicWriteFile, toolCall
 } = require("../file-utils");
 const { success, failure } = require("../tool-result");
+const { parseLineReplacement, prepareLineReplacement } = require("./text-operations");
 
 function run(args = {}, context = {}) {
     const expectedRange = args.expectedRange === true || args.expectedRange === "true";
@@ -17,32 +18,7 @@ function run(args = {}, context = {}) {
     try {
         checkpoint();
 
-        validateExpectedHash(args.expectedHash);
-
-        if (typeof args.content !== "string") throw new Error("Replacement content must be text.");
-
-        if (args.expectedRange !== undefined && ![true, false, "true", "false"].includes(args.expectedRange)) {
-            throw new Error("expectedRange must be true or false.");
-        }
-
-        if (expectedRange && typeof args.expectedContent !== "string") {
-            throw new Error("expectedRange=true requires an expected original content block.");
-        }
-
-        if (!expectedRange && args.expectedContent !== undefined) {
-            throw new Error("Expected original content requires expectedRange=true.");
-        }
-
-        const start = Number(args.start);
-        const end = Number(args.endExclude);
-
-        if (!Number.isSafeInteger(start) || start < 0) {
-            throw new Error("start must be a non-negative integer.");
-        }
-
-        if (!Number.isSafeInteger(end) || end < start) {
-            throw new Error("endExclude must be an integer greater than or equal to start.");
-        }
+        const { start, end } = parseLineReplacement(args);
 
         const file = resolveFile(args.path, context.cwd);
         const original = readTextSnapshot(file);
@@ -52,36 +28,7 @@ function run(args = {}, context = {}) {
         verifyExpectedHash(original, args.expectedHash);
         assertEditableText(original);
 
-        const lines = original.lines.slice();
-
-        if (start > lines.length || end > lines.length) {
-            throw new Error(`Range [${start}, ${end}) exceeds file length (${lines.length} lines).`);
-        }
-
-        if (args.startsWith !== undefined) {
-            const existing = lines[start];
-
-            if (existing === undefined || !existing.startsWith(args.startsWith)) {
-                throw new Error(`startsWith check failed at line ${start}.`);
-            }
-        }
-
-        if (expectedRange) {
-            const actual = lines.slice(start, end).join("\n");
-            const expected = normalizeLineEndings(args.expectedContent);
-
-            if (actual !== expected) {
-                throw new Error(`Expected original range mismatch at lines [${start}, ${end}). File was not modified.`);
-            }
-        }
-
-        const newLines = args.content.length ? normalizeLineEndings(args.content).split("\n") : [];
-
-        const updatedLines = [
-            ...lines.slice(0, start),
-            ...newLines,
-            ...lines.slice(end)
-        ];
+        const { newLines, updatedLines } = prepareLineReplacement(original, args, start, end, expectedRange);
 
         let updated = updatedLines.join(original.eol);
 

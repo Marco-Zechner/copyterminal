@@ -142,7 +142,7 @@
     }
 
     function recordFooterNavigation(entry, text, processedText, metadata) {
-        if (entry.mode !== "agent" || metadata.kind !== "structural"
+        if (!["agent", "hotfix"].includes(entry.mode) || metadata.kind !== "structural"
             || text !== processedText || !Array.isArray(metadata.navigationMarkers)) {
             return;
         }
@@ -175,7 +175,7 @@
     }
 
     function recordOwnedOutput(entry, text, processedText, owner) {
-        if (entry.mode !== "agent" || !owner
+        if (!["agent", "hotfix"].includes(entry.mode) || !owner
             || typeof owner.sectionId !== "string"
             || (owner.toolId !== null && typeof owner.toolId !== "string")) {
             return;
@@ -839,7 +839,10 @@
     }
 
     function inspectRawLine(entry, line) {
-        if (!line.trim()) return;
+        // Hotfix output can contain arbitrary Agent source, including
+        // literal PowerShell error records. Only structured lifecycle
+        // events determine the outcome of Hotfix tools.
+        if (entry.mode === "hotfix" || !line.trim()) return;
 
         try {
             const record = JSON.parse(line);
@@ -1048,7 +1051,7 @@
     }
 
     function appendSection(parent, section, depth = 0, entry = null) {
-        const navigable = entry?.mode === "agent" || entry?.mode === "shell";
+        const navigable = ["agent", "shell", "hotfix"].includes(entry?.mode);
 
         const row = document.createElement(navigable ? "button" : "div");
         row.className = `history-section-row status-${section.status}`;
@@ -1283,7 +1286,7 @@
             const toggle = document.createElement("button");
             toggle.className = "history-toggle";
             toggle.dataset.historyToggle = String(entry.id);
-            toggle.textContent = `${entry.mode === "agent" ? "Agent" : "Shell"} · ${new Date(entry.startedAt).toLocaleString()} · ${entry.status} · ${entry.expanded ? "Hide" : "Show"}`;
+            toggle.textContent = `${entry.mode === "hotfix" ? "Hotfix" : entry.mode === "agent" ? "Agent" : "Shell"} · ${new Date(entry.startedAt).toLocaleString()} · ${entry.status} · ${entry.expanded ? "Hide" : "Show"}`;
 
             toggle.title = toggle.textContent;
 
@@ -1298,6 +1301,48 @@
             if (entry.expanded) {
                 const details = document.createElement("div");
                 details.className = "history-details";
+
+                if (entry.mode === "hotfix") {
+                    const publication = document.createElement("div");
+                    publication.className = "history-summary history-hotfix-publication";
+
+                    if (entry.hotfixPublication) {
+                        const result = entry.hotfixPublication;
+
+                        publication.dataset.state = result.status;
+                        publication.textContent = `Execution: ${result.executionOk ? "successful" : "unsuccessful"} · Publication: ${result.status}`;
+                        publication.title = result.error || publication.textContent;
+
+                        const validation = result.agentValidation;
+
+                        if (validation) {
+                            publication.dataset.validation = validation.status;
+                            publication.textContent += ` · Agent validation: ${validation.status}`;
+
+                            if (validation.status === "unavailable") {
+                                publication.title += `\nValidation unavailable: ${validation.error}`;
+                            } else {
+                                publication.title += `\nAgent errors: ${validation.errors}`;
+                                publication.title += `\nAgent warnings: ${validation.warnings}`;
+
+                                if (validation.invalidated) {
+                                    publication.title += "\nAgent remains explicitly invalidated.";
+                                }
+
+                                if (validation.omitted) {
+                                    publication.title += `\nAdditional diagnostics: ${validation.omitted}`;
+                                }
+                            }
+                        }
+                    } else {
+                        publication.dataset.state = entry.status;
+                        publication.textContent = entry.status === "running"
+                            ? "Agent document correction in progress"
+                            : "Publication status unavailable";
+                    }
+
+                    details.append(publication);
+                }
 
                 if (entry.initialRoot) {
                     const roots = document.createElement("div");
@@ -1383,8 +1428,12 @@
         return true;
     }
 
-    function findDuplicates({ mode, source }) {
-        if (!["shell", "agent"].includes(mode) || typeof source !== "string" || !source.length) {
+    function findDuplicates({ mode, source, hotfixTargetSource = null }) {
+        if (!["shell", "agent", "hotfix"].includes(mode) || typeof source !== "string" || !source.length) {
+            return [];
+        }
+
+        if (mode === "hotfix" && typeof hotfixTargetSource !== "string") {
             return [];
         }
 
@@ -1393,7 +1442,8 @@
         return entries
             .filter(entry => entry.mode === mode
                 && entry.status !== "running"
-                && entry.effectiveSource === source)
+                && entry.effectiveSource === source
+                && (mode !== "hotfix" || entry.hotfixTargetSource === hotfixTargetSource))
             .map(entry => ({
                 id: entry.id,
                 mode: entry.mode,
@@ -1406,7 +1456,7 @@
             .reverse();
     }
 
-    function start({ mode, input, outputView, inputSource, outputSource, inputView = "raw", selectedModule = null, effectiveSource = null, cwd = null }) {
+    function start({ mode, input, outputView, inputSource, outputSource, inputView = "raw", selectedModule = null, effectiveSource = null, cwd = null, hotfixTargetSource = null }) {
         outputOwners.clear();
         selectedNavigation = null;
 
@@ -1416,12 +1466,17 @@
             input: clone(input),
             inputSource: clone(inputSource),
             effectiveSource: typeof effectiveSource === "string" ? effectiveSource : null,
+            ...(mode === "hotfix" ? {
+                hotfixTargetSource: typeof hotfixTargetSource === "string" ? hotfixTargetSource : null
+            } : {}),
             cwd: typeof cwd === "string" ? cwd : null,
             initialRoot: typeof cwd === "string" ? cwd : null,
             finalRoot: typeof cwd === "string" ? cwd : null,
             rootTransitions: [],
-            inputView: mode === "agent" && ["tools", "grid"].includes(inputView) ? inputView : "raw",
-            selectedModule: mode === "agent" && Number.isInteger(selectedModule) && selectedModule >= 0
+            inputView: (mode === "agent" || mode === "hotfix") &&
+                ["tools", "grid"].includes(inputView) ? inputView : "raw",
+            selectedModule: (mode === "agent" || mode === "hotfix") &&
+                Number.isInteger(selectedModule) && selectedModule >= 0
                 ? selectedModule : null,
             outputSource: clone(outputSource),
             rawOutput: "",
@@ -1465,7 +1520,7 @@
             entry.shellNavigationEnd = null;
         }
 
-        if (mode === "agent" && Array.isArray(input)) {
+        if (["agent", "hotfix"].includes(mode) && Array.isArray(input)) {
             const identity = window.AgentExecutionIdentity;
             let parent = null;
 
@@ -1592,7 +1647,7 @@
                         addSectionText(current.activeAgentTool, text);
                         feedLines(current, "nestedLineBuffer", text, true);
                     }
-                } else if (stream === "agent" && current.mode === "agent") {
+                } else if (stream === "agent" && ["agent", "hotfix"].includes(current.mode)) {
                     addSectionText(current.activeAgentSection, text);
                     addSectionText(current.activeAgentTool, text);
                 }
@@ -1763,7 +1818,7 @@
         return { sessions, omittedSessions };
     }
 
-    function finish({ code, signal, testResults, interactionArchive }) {
+    function finish({ code, signal, testResults, interactionArchive, hotfixPublication }) {
         if (!current) return;
 
         const entry = current;
@@ -1772,6 +1827,10 @@
 
         entry.code = code;
         entry.signal = signal;
+
+        if (entry.mode === "hotfix" && hotfixPublication) {
+            entry.hotfixPublication = clone(hotfixPublication);
+        }
 
         if (entry.mode === "shell" && testResults) {
             entry.testResults = clone(testResults);

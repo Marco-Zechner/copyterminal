@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { resolveFile, toolCall } = require("../file-utils");
 const { success } = require("../tool-result");
+const { createLineMatcher, scanMatchingLines } = require("./text-search");
 const { walkDirectory, lstatTraversalRoot, parseBoolean } = require("../directory-utils");
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -45,13 +46,7 @@ function run(args, context) {
         if (!Number.isInteger(maxFiles) || maxFiles < 1) throw new Error("maxFiles must be a positive integer.");
         if (!Number.isInteger(depth) || depth < 0) throw new Error("depth must be a non-negative integer.");
 
-        const regex = regexMode ? new RegExp(query, caseSensitive ? "u" : "iu") : null;
-        const normalizedQuery = caseSensitive ? query : query.toLowerCase();
-
-        function matches(line) {
-            if (regex) return regex.test(line);
-            return (caseSensitive ? line : line.toLowerCase()).includes(normalizedQuery);
-        }
+        const matches = createLineMatcher(query, regexMode, caseSensitive);
 
         const projectRoot = resolveFile(".", context.cwd);
         const root = resolveFile(args.path, context.cwd);
@@ -122,35 +117,12 @@ function run(args, context) {
             }
 
             const lines = buffer.toString("utf8").split(/\r\n|\r|\n/);
-            let foundInFile = 0;
-
             filesSearched++;
 
-            for (let i = 0; i < lines.length; i++) {
-                if (i % 256 === 0) checkpoint();
-
-                if (!matches(lines[i])) continue;
-
-                foundInFile++;
+            return scanMatchingLines(lines, matches, linesAround, remainingMatches, checkpoint, result => {
                 totalMatches++;
-
-                const from = Math.max(0, i - linesAround);
-                const to = Math.min(lines.length - 1, i + linesAround);
-
-                results.push({
-                    file: file.relative,
-                    line: i + 1,
-                    lines: lines.slice(from, to + 1),
-                    from: from + 1,
-                    matchIndex: i - from
-                });
-
-                if (foundInFile >= remainingMatches) break;
-            }
-
-            checkpoint();
-
-            return foundInFile;
+                results.push({ file: file.relative, ...result });
+            });
         }
 
         if (rootStats.isSymbolicLink()) {

@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const agent = require("../../agent");
+const hotfix = require("../../agent/hotfix");
+const hotfixRequests = [];
 
 const profile = process.env.COPYTERMINAL_EDITOR_TEST_PROFILE;
 
@@ -126,7 +128,15 @@ const diagnosticRequests = [];
 ipcMain.handle("diagnostics:agent", (_event, source) => {
     diagnosticRequests.push({ mode: "agent", source });
 
-    return diagnoseAgent(source);
+    const result = diagnoseAgent(source);
+
+    if (source.includes("HOTFIX_DELAY_VALIDATION")) {
+        const delay = source.includes("validation deadline") ? 6500 : 1500;
+
+        return new Promise(resolve => setTimeout(() => resolve(result), delay));
+    }
+
+    return result;
 });
 
 ipcMain.handle("diagnostics:shell", (_event, source) => {
@@ -168,6 +178,68 @@ ipcMain.handle("agent:parse", (_event, source) => {
     }
 
     return parsed;
+});
+
+ipcMain.handle("hotfix:parse", (_event, source) => hotfix.parse(source));
+ipcMain.handle("hotfix:extract", (_event, source) => hotfix.extract(source));
+
+ipcMain.handle("hotfix:start", (event, request) => {
+    hotfixRequests.push({ ...request });
+
+    const sender = event.sender;
+
+    return hotfix.start({
+        input: request.input,
+        agentSource: request.agentSource,
+
+        onOutput(value, metadata) {
+            if (sender.isDestroyed()) return;
+
+            sender.send("terminal:output", {
+                ...metadata,
+                text: String(value ?? ""),
+                stream: metadata?.stream ?? "agent"
+            });
+        },
+
+        onExit(result) {
+            function deliver() {
+                if (!sender.isDestroyed()) {
+                    sender.send("terminal:exit", { ...result, mode: "hotfix" });
+                }
+            }
+
+            // Only explicit concurrency fixtures delay publication.
+            // The execution service and proposal remain unmodified.
+            if (request.input.includes("~~:echo publication-window-stop-")) {
+                setTimeout(deliver, 1500);
+            } else if (request.input.includes("~~:echo publication-window-")) {
+                setTimeout(deliver, 750);
+            } else {
+                deliver();
+            }
+        }
+    });
+});
+
+const hotfixStopFailures = [];
+
+ipcMain.handle("terminal:stop", () => {
+    const input = hotfixRequests.at(-1)?.input ?? "";
+
+    if (!hotfix.isActive() && input.includes("~~:echo publication-window-stop-")) {
+        if (input.includes("~~:echo publication-window-stop-throw")) {
+            hotfixStopFailures.push("throw");
+            throw new Error("Simulated Stop IPC exception after worker settlement.");
+        }
+
+        if (input.includes("~~:echo publication-window-stop-reject")) {
+            hotfixStopFailures.push("reject");
+            return { ok: false, error: "Simulated settled worker Stop rejection." };
+        }
+    }
+
+    return hotfix.stop();
 });
 
 const copiedOutput = [];
@@ -5005,6 +5077,159 @@ app.whenReady().then(async () => {
         results.push(...clipboardResults);
 
         for (const result of clipboardResults) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const { verifyHotfixWorkspace } = require("./hotfix-workspace");
+
+        const ordinaryRunCount = runs.length;
+
+        const hotfixResults = await window.webContents.executeJavaScript(
+            `(${verifyHotfixWorkspace.toString()})()`
+        );
+
+        assert.equal(runs.length, ordinaryRunCount,
+            "Hotfix initiated an ordinary Shell or Agent execution");
+
+        assert.equal(hotfixRequests.length, 9,
+            "Unexpected number of Hotfix executions");
+
+        assert.match(hotfixRequests[4].input, /~~:exec Write-Output forbidden/);
+        assert.match(hotfixRequests[5].input, /~~:read path="agent-input"/);
+        assert.match(hotfixRequests[6].input, /publication-window-changed/);
+        assert.match(hotfixRequests[7].input, /publication-window-restored/);
+        assert.match(hotfixRequests[8].input, /regex=true/);
+
+        assert.equal(hotfixRequests[6].agentSource, hotfixRequests[7].agentSource,
+            "Concurrent modification fixtures did not start with the same exact target");
+
+        assert.equal(hotfix.isActive(), false,
+            "Hotfix worker remained active after browser verification");
+
+        const initialTarget = "@agent-start\r\n~~:echo old\n~~:echo keep\r\n@agent-end";
+
+        assert.equal(hotfixRequests[0].agentSource, initialTarget,
+            "Hotfix IPC changed original Agent source");
+
+        assert.equal(hotfixRequests[0].input, hotfixRequests[2].input,
+            "Repeated instructions changed before IPC");
+
+        assert.notEqual(hotfixRequests[0].agentSource, hotfixRequests[2].agentSource,
+            "Different Agent targets were not preserved");
+
+        assert.equal(hotfixRequests[3].agentSource,
+            "@agent-start\n~~:echo original\n@agent-end",
+            "Hotfix did not receive complete effective Agent source");
+
+        results.push(...hotfixResults);
+
+        for (const result of hotfixResults) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const { verifyHotfixClipboardWorkspace } = require("./hotfix-clipboard-workspace");
+
+        const clipboardAgent = "@agent-start\r\n~~:echo clipboard original\n@agent-end\r\n \r\n";
+        const clipboardCorrection = "@hotfix-start\r\n~~:read path=\"agent-input\"\n@hotfix-end\r";
+        const standaloneCorrection = "@hotfix-start\n~~:echo standalone clipboard\n@hotfix-end";
+        const combinedClipboard = clipboardAgent + clipboardCorrection;
+
+        const clipboardData = {
+            agent: clipboardAgent,
+            correction: clipboardCorrection,
+            standalone: standaloneCorrection,
+            combined: combinedClipboard
+        };
+
+        clipboard.push(
+            combinedClipboard,
+            standaloneCorrection,
+            standaloneCorrection,
+            combinedClipboard + "\nunexpected trailing source",
+            combinedClipboard
+        );
+
+        const extractionResults = await window.webContents.executeJavaScript(
+            `(${verifyHotfixClipboardWorkspace.toString()})(${JSON.stringify(clipboardData)})`
+        );
+
+        assert.equal(clipboard.length, 0,
+            "Not all clipboard extraction fixtures were consumed");
+
+        assert.equal(runs.length, ordinaryRunCount,
+            "Clipboard extraction initiated an ordinary execution");
+
+        assert.equal(hotfixRequests.length, 9,
+            "Clipboard extraction automatically initiated a Hotfix");
+
+        results.push(...extractionResults);
+
+        for (const result of extractionResults) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const { verifyHotfixRenderedWorkspace } = require("./hotfix-rendered-workspace");
+
+        const renderedResults = await window.webContents.executeJavaScript(
+            `(${verifyHotfixRenderedWorkspace.toString()})()`
+        );
+
+        assert.equal(runs.length, ordinaryRunCount,
+            "Rendered Hotfix initiated an ordinary execution");
+
+        assert.equal(hotfixRequests.length, 20,
+            "Unexpected rendered Hotfix execution count");
+
+        assert.match(hotfixRequests[15].input, /HOTFIX_DELAY_VALIDATION validation deadline/);
+        assert.match(hotfixRequests[16].input, /publication-window-stop-reject/);
+        assert.match(hotfixRequests[17].input, /publication-window-stop-throw/);
+
+        assert.deepEqual(hotfixStopFailures, ["reject", "throw"],
+            "Both settled-worker Stop failure paths must be exercised");
+
+        assert.equal(hotfixRequests[18].input, hotfixRequests[19].input,
+            "Approved duplicate did not execute identical instructions");
+
+        assert.equal(hotfixRequests[18].agentSource, hotfixRequests[19].agentSource,
+            "Approved duplicate did not retain the exact original target");
+
+        assert.match(hotfixRequests[13].input, /HOTFIX_DELAY_VALIDATION cancel finalization/);
+        assert.match(hotfixRequests[14].input, /HOTFIX_DELAY_VALIDATION stale finalization/);
+
+        for (const label of ["cancel finalization", "stale finalization", "validation deadline"]) {
+            const proposed = `@agent-start\r\n~~:echo HOTFIX_DELAY_VALIDATION ${label}\n@agent-end`;
+
+            assert.ok(diagnosticRequests.some(request =>
+                request.mode === "agent" && request.source === proposed),
+                `Missing exact proposal validation request: ${label}`);
+        }
+
+        assert.match(hotfixRequests[11].input, /@agent-end-broken/);
+
+        assert.equal(hotfixRequests[11].agentSource,
+            "@agent-start\r\n~~:echo partial original\n@agent-end");
+
+        assert.ok(hotfixRequests[12].agentSource.endsWith("@~~:" + "invalid"),
+            "Invalidation repair did not receive the original invalidated document");
+
+        assert.match(hotfixRequests[9].input, /~~:echo tools edited/);
+        assert.doesNotMatch(hotfixRequests[9].input, /~~:echo tools initial/);
+
+        assert.match(hotfixRequests[10].input, /~~:echo grid edited/);
+        assert.doesNotMatch(hotfixRequests[10].input, /~~:echo grid initial/);
+
+        assert.equal(hotfixRequests[9].agentSource,
+            "@agent-start\r\n~~:echo tools original\n@agent-end");
+
+        assert.equal(hotfixRequests[10].agentSource,
+            "@agent-start\r\n~~:echo grid original\n@agent-end");
+
+        assert.equal(hotfix.isActive(), false,
+            "Rendered Hotfix left an active execution");
+
+        results.push(...renderedResults);
+
+        for (const result of renderedResults) {
             fs.writeSync(1, `PASS: ${result}\n`);
         }
 

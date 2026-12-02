@@ -4,6 +4,9 @@
     const inputPrefix = $("inputPrefix");
     const shellInput = $("inputText");
     const agentRawInput = $("agentRawInput");
+    const hotfixInput = $("hotfixInput");
+    const hotfixInputArea = $("hotfixInputArea");
+    const hotfixModeButton = $("hotfixMode");
     const inputSuffix = $("inputSuffix");
     const beforeOutput = $("beforeOutput");
     const output = $("outputText");
@@ -257,11 +260,12 @@
 
     const inputFragments = window.FragmentState.create();
     const outputFragments = window.FragmentState.create();
+    let hotfixOutputFragments = { prefix: "", suffix: "" };
 
     const appInfoPromise = window.copyTerminal.getAppInfo().catch(() => ({ version: "unknown", startedAt: "unknown" }));
 
     const sourceEditors = new Set([
-        inputPrefix, shellInput, agentRawInput, inputSuffix
+        inputPrefix, shellInput, agentRawInput, hotfixInput, inputSuffix
     ]);
 
     document.querySelectorAll("textarea").forEach(textarea => {
@@ -303,7 +307,7 @@
     function getInputEditors(mode = state.mode) {
         return {
             prefix: inputPrefix,
-            raw: mode === "agent" ? agentRawInput : shellInput,
+            raw: mode === "hotfix" ? hotfixInput : mode === "agent" ? agentRawInput : shellInput,
             suffix: inputSuffix
         };
     }
@@ -318,7 +322,7 @@
         const mode = state.mode;
 
         try {
-            const parts = mode === "agent" ? getEffectiveAgentParts() : getInputSource(mode);
+            const parts = getEffectiveProtocolParts(mode);
 
             return { mode, source: combineParts(parts) };
         } catch (error) {
@@ -334,12 +338,12 @@
         let projected = new Map();
 
         if (validation?.phase === "complete"
-            && validation.snapshot.mode === "agent"
-            && state.mode === "agent"
+            && validation.snapshot.mode === state.mode
+            && usesRenderedProtocol()
             && state.inputView !== "raw"
             && validation.result.diagnostics.length) {
             try {
-                const originalParts = getInputSource("agent");
+                const originalParts = getInputSource(state.mode);
                 const changes = window.AgentUI.getChanges();
                 const effectiveParts = changes.length
                     ? window.AgentSource.applyChanges(originalParts, changes)
@@ -452,9 +456,17 @@
 
     const liveDiagnostics = window.LiveDiagnostics.create({
         getSnapshot: getDiagnosticSnapshot,
-        validate: (mode, source) => mode === "agent"
-            ? window.copyTerminal.diagnoseAgent(source)
-            : window.copyTerminal.diagnoseShell(source),
+        validate(mode, source) {
+            if (mode === "hotfix") {
+                return window.HotfixDiagnostics.diagnose(
+                    source, window.copyTerminal.parseHotfixInput
+                );
+            }
+
+            return mode === "agent"
+                ? window.copyTerminal.diagnoseAgent(source)
+                : window.copyTerminal.diagnoseShell(source);
+        },
         render: renderDiagnosticSummary
     });
 
@@ -474,9 +486,11 @@
     $("agentInputArea").addEventListener("change", refreshEditedAgentInput);
 
     function refreshRunControls() {
+        const usingHotfix = state.mode === "hotfix";
+
         runButton.disabled = state.isRunning || state.preparing || state.invalidated || fileCopyBusy;
-        window.InteractiveProcess.setOptionDisabled(state.isRunning || state.preparing);
-        toolsInputModeButton.disabled = state.mode !== "agent" || state.invalidated;
+        window.InteractiveProcess.setOptionDisabled(usingHotfix || state.isRunning || state.preparing);
+        toolsInputModeButton.disabled = !usesRenderedProtocol() || state.invalidated;
         gridInputModeButton.disabled = toolsInputModeButton.disabled;
     }
 
@@ -640,17 +654,37 @@
     }
 
     function saveActiveFragments() {
+        if (state.mode === "hotfix") {
+            hotfixOutputFragments = readPair(beforeOutput, afterOutput);
+            return;
+        }
+
         inputFragments.set(state.mode, readPair(inputPrefix, inputSuffix));
         outputFragments.set(state.mode, readPair(beforeOutput, afterOutput));
     }
 
     function loadActiveFragments() {
+        if (state.mode === "hotfix") {
+            writePair({ prefix: "", suffix: "" }, inputPrefix, inputSuffix);
+            writePair(hotfixOutputFragments, beforeOutput, afterOutput);
+            return;
+        }
+
         writePair(inputFragments.get(state.mode), inputPrefix, inputSuffix);
         writePair(outputFragments.get(state.mode), beforeOutput, afterOutput);
     }
 
     function getInputSource(mode = state.mode) {
-        const fragments = mode === state.mode || inputFragments.isShared()
+        if (mode === "hotfix") {
+            return {
+                prefix: "",
+                raw: window.LineEditor.getValue(hotfixInput),
+                suffix: ""
+            };
+        }
+
+        const fragments = state.mode !== "hotfix" &&
+            (mode === state.mode || inputFragments.isShared())
             ? readPair(inputPrefix, inputSuffix)
             : inputFragments.get(mode);
 
@@ -661,7 +695,14 @@
     }
 
     function getOutputSource(mode = state.mode) {
-        return mode === state.mode || outputFragments.isShared()
+        if (mode === "hotfix") {
+            return state.mode === "hotfix"
+                ? readPair(beforeOutput, afterOutput)
+                : { ...hotfixOutputFragments };
+        }
+
+        return state.mode !== "hotfix" &&
+            (mode === state.mode || outputFragments.isShared())
             ? readPair(beforeOutput, afterOutput)
             : outputFragments.get(mode);
     }
@@ -670,14 +711,14 @@
         shareInputFragments.checked = inputFragments.isShared();
         shareOutputFragments.checked = outputFragments.isShared();
 
-        shareInputFragments.disabled = state.isRunning ||
+        shareInputFragments.disabled = state.mode === "hotfix" || state.isRunning ||
             (state.mode === "agent" && state.inputView !== "raw");
 
-        shareOutputFragments.disabled = state.isRunning;
+        shareOutputFragments.disabled = state.mode === "hotfix" || state.isRunning;
     }
 
     function changeFragmentSharing(kind, enabled) {
-        if (state.isRunning || state.preparing || state.viewBusy ||
+        if (state.mode === "hotfix" || state.isRunning || state.preparing || state.viewBusy ||
             (kind === "input" && state.mode === "agent" && state.inputView !== "raw")) {
             refreshSharingControls();
             return false;
@@ -722,23 +763,70 @@
     function getShellCombinedInput() { return combineParts(getInputSource("shell")); }
     function getAgentRawSource() { return combineParts(getInputSource("agent")); }
 
-    function getEffectiveAgentParts() {
-        const parts = getInputSource("agent");
+    let activeHotfix = null;
 
-        if (state.mode !== "agent" || state.inputView === "raw") return parts;
+    const hotfixPublication = window.HotfixPublication.createCoordinator({
+        getParts: () => getInputSource("agent"),
+
+        captureRevision() {
+            return Object.freeze({
+                raw: window.LineEditor.capture(agentRawInput),
+                fragments: inputFragments.getRevision()
+            });
+        },
+
+        matchesRevision(revision) {
+            return state.mode === "hotfix" &&
+                inputFragments.getRevision() === revision.fragments &&
+                window.LineEditor.matchesCapture(agentRawInput, revision.raw);
+        },
+
+        applyRaw(source, revision) {
+            return window.LineEditor.applyExact(agentRawInput, source, revision.raw);
+        }
+    });
+
+    function usesRenderedProtocol(mode = state.mode) {
+        return mode === "agent" || mode === "hotfix";
+    }
+
+    function getEffectiveProtocolParts(mode = state.mode) {
+        const parts = getInputSource(mode);
+
+        if (!usesRenderedProtocol(mode) || state.mode !== mode ||
+            state.inputView === "raw") return parts;
+
+        if (window.AgentUI.getProtocolMode() !== mode) {
+            throw new Error("Rendered document belongs to another protocol.");
+        }
 
         const changes = window.AgentUI.getChanges();
 
         return changes.length ? window.AgentSource.applyChanges(parts, changes) : parts;
     }
 
+    function getEffectiveAgentParts() {
+        return getEffectiveProtocolParts("agent");
+    }
+
     function applySourceParts(parts, mode = state.mode) {
+        if (mode === "hotfix") {
+            if (parts.prefix || parts.suffix) {
+                throw new Error("Hotfix instructions do not support input fragments.");
+            }
+
+            window.LineEditor.setValue(hotfixInput, parts.raw ?? "");
+            refreshInputState();
+            return;
+        }
+
         const pair = { prefix: parts.prefix ?? "", suffix: parts.suffix ?? "" };
 
         inputFragments.set(mode, pair);
         window.LineEditor.setValue(getInputEditors(mode).raw, parts.raw ?? "");
 
-        if (mode === state.mode || inputFragments.isShared()) {
+        if (state.mode !== "hotfix" &&
+            (mode === state.mode || inputFragments.isShared())) {
             writePair(pair, inputPrefix, inputSuffix);
         }
 
@@ -748,18 +836,15 @@
     // Changes are applied to original source spans, never to a regenerated document.
     // Prefix/raw/suffix are independent editors: cross-editor changes must be made in Raw.
     function syncRenderedInput() {
-        if (state.mode !== "agent" || state.inputView === "raw") return;
+        if (!usesRenderedProtocol() || state.inputView === "raw") return;
 
-        const changes = window.AgentUI.getChanges();
-        const parts = changes.length
-            ? window.AgentSource.applyChanges(getInputSource("agent"), changes)
-            : null;
+        const mode = state.mode;
+        const parts = getEffectiveProtocolParts(mode);
 
         // Finish the view transition before writing synchronized source.
         // refreshInputState must not apply the same rendered changes twice.
         showInputView("raw");
-
-        if (parts) applySourceParts(parts, "agent");
+        applySourceParts(parts, mode);
     }
 
     function refreshOutputNumbering() {
@@ -1035,7 +1120,7 @@
 
     async function setInputView(view) {
         if (!["raw", "tools", "grid"].includes(view)) return false;
-        if (state.mode !== "agent" || state.viewBusy || state.preparing || state.isRunning) return false;
+        if (!usesRenderedProtocol() || state.viewBusy || state.preparing || state.isRunning) return false;
         if (view !== "raw" && state.invalidated) return false;
         if (state.inputView === view) return true;
 
@@ -1063,16 +1148,27 @@
                 return true;
             }
 
-            const source = getAgentRawSource();
-            const parsed = await window.copyTerminal.parseAgentInput(source);
+            const mode = state.mode;
+            const source = combineParts(getInputSource(mode));
+            const parsed = await (mode === "hotfix"
+                ? window.copyTerminal.parseHotfixInput(source)
+                : window.copyTerminal.parseAgentInput(source));
 
-            if (state.mode !== "agent" || source !== getAgentRawSource()) return false;
-
-            if (!parsed.ok) {
-                reportAgentParseError(parsed, source, view === "grid" ? "Grid" : "Tools");
+            if (state.mode !== mode || source !== combineParts(getInputSource(mode))) {
                 return false;
             }
 
+            if (!parsed.ok) {
+                if (mode === "hotfix") {
+                    setStatus(`Hotfix syntax error: ${parsed.error}. Correct the instructions in Raw.`, "error");
+                } else {
+                    reportAgentParseError(parsed, source, view === "grid" ? "Grid" : "Tools");
+                }
+
+                return false;
+            }
+
+            window.AgentUI.setProtocolMode(mode);
             window.AgentUI.rebaseModules(parsed.modules, view);
             showInputView(view);
 
@@ -1086,24 +1182,31 @@
     }
 
     function updateInputLayout() {
-        const usingRendered = state.mode === "agent" && state.inputView !== "raw";
+        const usingRendered = usesRenderedProtocol() && state.inputView !== "raw";
         const usingAgentRaw = state.mode === "agent" && state.inputView === "raw";
+        const usingHotfix = state.mode === "hotfix";
 
+        hotfixInputArea.hidden = !usingHotfix || usingRendered;
         shellInputArea.hidden = state.mode !== "shell";
         agentRawInputArea.hidden = !usingAgentRaw;
         agentRenderedArea.hidden = !usingRendered;
         $("inputDocument").classList.toggle("rendered-document", usingRendered);
 
-        inputPrefixBlock.hidden = usingRendered;
-        inputPrefixSplitter.hidden = usingRendered;
-        inputSuffixBlock.hidden = usingRendered;
-        inputSuffixSplitter.hidden = usingRendered;
+        inputPrefixBlock.hidden = usingRendered || usingHotfix;
+        inputPrefixSplitter.hidden = usingRendered || usingHotfix;
+        inputSuffixBlock.hidden = usingRendered || usingHotfix;
+        inputSuffixSplitter.hidden = usingRendered || usingHotfix;
 
         refreshRunControls();
-        $("inputViewToggle").hidden = state.mode !== "agent";
+        $("inputViewToggle").hidden = !usesRenderedProtocol();
         $("globalIgnorePanel").hidden = state.mode !== "agent";
 
-        if (state.mode === "shell") {
+        if (usingHotfix) {
+            inputCenterTitle.textContent = usingRendered
+                ? state.inputView === "grid" ? "Hotfix Grid" : "Hotfix Tools"
+                : "Hotfix instructions";
+            menuModeHint.textContent = "Hotfix corrects the saved Agent document without executing it. Successful Fix clears the instructions and returns to Agent Raw. Failed corrections remain available for editing.";
+        } else if (state.mode === "shell") {
             inputCenterTitle.textContent = "Raw input";
             menuModeHint.textContent = "Shell joins nonempty input regions with a newline when needed.";
         } else if (usingRendered) {
@@ -1119,19 +1222,26 @@
         menuModeHint.title = menuModeHint.textContent;
         refreshSharingControls();
 
-        ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, inputSuffix);
+        ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, hotfixInput, inputSuffix);
         window.WorkspaceLayout.refresh();
 
         refreshInputState();
     }
 
     function setMode(newMode) {
+        if (!["shell", "agent", "hotfix"].includes(newMode)) return false;
         if (state.viewBusy || state.preparing || state.isRunning) return false;
-        if (state.mode === "agent" && state.inputView !== "raw" && newMode !== "agent") {
+        if (usesRenderedProtocol() && state.inputView !== "raw" && newMode !== state.mode) {
             try { syncRenderedInput(); } catch (error) { setStatus(error.message, "error"); return false; }
         }
+
         if (state.mode !== newMode) {
             clearHistoryNavigation();
+
+            if (usesRenderedProtocol(newMode)) {
+                window.AgentUI.setProtocolMode(newMode);
+            }
+
             saveActiveFragments();
             state.mode = newMode;
             loadActiveFragments();
@@ -1141,8 +1251,14 @@
         agentModeButton.classList.toggle("selected", newMode === "agent");
         shellModeButton.setAttribute("aria-pressed", String(newMode === "shell"));
         agentModeButton.setAttribute("aria-pressed", String(newMode === "agent"));
+        hotfixModeButton.classList.toggle("selected", newMode === "hotfix");
+        hotfixModeButton.setAttribute("aria-pressed", String(newMode === "hotfix"));
 
-        if (newMode === "shell") {
+        document.body.dataset.executionMode = newMode;
+        runButton.textContent = newMode === "hotfix" ? "Fix" : "Run";
+        runButton.classList.toggle("hotfix-action", newMode === "hotfix");
+
+        if (!usesRenderedProtocol(newMode)) {
             state.inputView = "raw";
         }
 
@@ -1170,8 +1286,7 @@
         let source = null;
 
         try {
-            parts = state.mode === "agent"
-                ? getEffectiveAgentParts() : getInputSource();
+            parts = getEffectiveProtocolParts();
 
             source = combineParts(parts);
         } catch {
@@ -1221,14 +1336,14 @@
                     ], { fallback: target.fallback }) || inputSelected;
                 }
             }
-        } else if (target && state.mode === "agent") {
+        } else if (target && usesRenderedProtocol()) {
             // Only reuse an existing rendered module when its original
             // parser coordinates agree with the historical invocation.
             const original = window.AgentUI.getOriginalModules()[target.moduleIndex];
 
             if (original?.sourceStart === target.range.start
                 && original?.sourceEnd === target.range.end
-                && combineParts(getInputSource("agent")) === source) {
+                && combineParts(getInputSource(state.mode)) === source) {
                 if (window.WorkspaceLayout.revealPanel("inputPanel")) {
                     inputSelected = window.AgentUI.revealModule(target.moduleIndex, {
                         fallback: target.fallback
@@ -1276,7 +1391,7 @@
 
         showInputView("raw");
 
-        if (entry.mode === "agent") {
+        if (usesRenderedProtocol(entry.mode)) {
             window.AgentUI.clear();
         }
 
@@ -1285,14 +1400,19 @@
 
         // History stores the exact source and its corresponding parsed modules.
         // Restore them together instead of reusing unrelated live form state.
-        if (entry.mode === "agent" && !state.invalidated && entry.inputSource
+        if (usesRenderedProtocol(entry.mode) && !state.invalidated && entry.inputSource
             && Array.isArray(entry.input) && ["tools", "grid"].includes(entry.inputView)) {
             window.AgentUI.loadModules(entry.input, entry.inputView, entry.selectedModule ?? 0);
             showInputView(entry.inputView);
         }
 
         if (entry.outputSource) {
-            outputFragments.set(entry.mode, entry.outputSource);
+            if (entry.mode === "hotfix") {
+                hotfixOutputFragments = { ...entry.outputSource };
+            } else {
+                outputFragments.set(entry.mode, entry.outputSource);
+            }
+
             writePair(entry.outputSource, beforeOutput, afterOutput);
         }
 
@@ -1343,7 +1463,14 @@
         appendOutput(text, stream, processedText, value);
     });
 
-    window.copyTerminal.onExit(({ code, signal, gitTracking, testResults, interactionArchive, fileRegistration }) => {
+    window.copyTerminal.onExit(result => {
+        if (result.mode === "hotfix") {
+            if (activeHotfix) finishHotfix(result);
+            return;
+        }
+
+        const { code, signal, gitTracking, testResults, interactionArchive, fileRegistration } = result;
+
         finishShellRun({ code, signal, gitTracking });
 
         void gitStatusController?.refresh();
@@ -1384,6 +1511,7 @@
 
     shellModeButton.addEventListener("click", () => setMode("shell"));
     agentModeButton.addEventListener("click", () => setMode("agent"));
+    hotfixModeButton.addEventListener("click", () => setMode("hotfix"));
     toolsInputModeButton.addEventListener("click", () => void setInputView("tools"));
     gridInputModeButton.addEventListener("click", () => void setInputView("grid"));
     rawInputModeButton.addEventListener("click", () => void setInputView("raw"));
@@ -1472,15 +1600,231 @@
         }
     });
 
+    function captureProtocolPaste() {
+        return {
+            mode: state.mode,
+            view: state.inputView,
+            agent: window.LineEditor.capture(agentRawInput),
+            hotfix: window.LineEditor.capture(hotfixInput),
+            prefix: window.LineEditor.capture(inputPrefix),
+            suffix: window.LineEditor.capture(inputSuffix),
+            fragments: inputFragments.getRevision()
+        };
+    }
+
+    function matchesProtocolPaste(captured) {
+        return !state.isRunning && !state.preparing && !state.viewBusy &&
+            state.mode === captured.mode &&
+            state.inputView === captured.view &&
+            inputFragments.getRevision() === captured.fragments &&
+            window.LineEditor.matchesCapture(agentRawInput, captured.agent) &&
+            window.LineEditor.matchesCapture(hotfixInput, captured.hotfix) &&
+            window.LineEditor.matchesCapture(inputPrefix, captured.prefix) &&
+            window.LineEditor.matchesCapture(inputSuffix, captured.suffix);
+    }
+
+    async function pasteProtocolSource(text, captured, options = {}) {
+        const stillCurrent = () => matchesProtocolPaste(captured) &&
+            (!options.matchesSelection || options.matchesSelection());
+
+        const extracted = await window.copyTerminal.extractHotfixInput(text);
+
+        if (!stillCurrent()) {
+            setStatus("Workspace changed during clipboard extraction. Paste again.", "error");
+            return true;
+        }
+
+        if (!extracted.ok) {
+            setStatus(`Hotfix extraction failed: ${extracted.error}. Clipboard source was not applied.`, "error");
+            return true;
+        }
+
+        if (extracted.kind === "none") return false;
+
+        const combined = extracted.kind === "combined";
+
+        if (state.mode === "agent" && state.inputView !== "raw") {
+            setStatus("Return to Agent Raw before extracting a Hotfix document. Existing rendered edits were retained.", "error");
+            return true;
+        }
+
+        if (options.wholeDocument === false &&
+            (combined || state.mode === "hotfix")) {
+            setStatus("Select the entire editor before pasting a complete protocol document.", "error");
+            return true;
+        }
+
+        if ((!combined && extracted.kind !== "standalone") ||
+            typeof extracted.hotfixSource !== "string" ||
+            (combined && (typeof extracted.agentSource !== "string" ||
+                extracted.agentSource + extracted.hotfixSource !== text)) ||
+            (!combined && extracted.hotfixSource !== text)) {
+            throw new Error("Invalid Hotfix extraction response.");
+        }
+
+        if (combined) {
+            const parts = getInputSource("agent");
+
+            if (parts.prefix || parts.suffix) {
+                setStatus("Combined Hotfix paste requires empty Agent prefix and suffix. Preserve or move those fragments before retrying.", "error");
+                return true;
+            }
+
+
+            if (state.mode === "hotfix" && parts.raw &&
+                parts.raw !== extracted.agentSource &&
+                !window.confirm("Replace the existing Agent document with the Agent portion of this clipboard batch?")) {
+                setStatus("Paste cancelled");
+                return true;
+            }
+        }
+
+
+        if (!stillCurrent()) {
+            setStatus("Workspace changed during clipboard confirmation. Paste again.", "error");
+            return true;
+        }
+
+        // Switching away from a rendered Agent view must synchronize its
+        // outstanding edits successfully before replacing any document.
+        if (!setMode("hotfix")) {
+            setStatus("Unable to select Hotfix mode. Existing documents were retained.", "error");
+            return true;
+        }
+
+        if (combined) {
+            window.LineEditor.setValue(agentRawInput, extracted.agentSource);
+            window.AgentUI.clear();
+        }
+
+        window.LineEditor.setValue(hotfixInput, extracted.hotfixSource);
+
+        clearHistoryNavigation();
+        refreshInputState();
+
+        setStatus(combined
+            ? "Agent and Hotfix documents extracted. Press Fix to apply the correction."
+            : "Hotfix instructions pasted. Press Fix to apply the correction.",
+            "success");
+
+        return true;
+    }
+
+    function mayContainHotfixBoundary(text) {
+        return /(?:^|[\r\n])[ \t]*\\?@hotfix-/i.test(text);
+    }
+
+    function handleNativeProtocolPaste(event) {
+        const editor = event.currentTarget;
+
+        if (event.defaultPrevented || !event.cancelable ||
+            editor.readOnly || editor.disabled) return;
+
+        if ((editor === agentRawInput &&
+                (state.mode !== "agent" || state.inputView !== "raw")) ||
+            (editor === hotfixInput && state.mode !== "hotfix")) return;
+
+        const text = event.clipboardData?.getData("text/plain");
+
+        // Leave ordinary clipboard insertion entirely to the native editor.
+        if (typeof text !== "string" || !mayContainHotfixBoundary(text)) return;
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        if (state.isRunning || state.preparing || state.viewBusy) return;
+
+        const captured = captureProtocolPaste();
+        const original = editor === agentRawInput ? captured.agent : captured.hotfix;
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        const direction = editor.selectionDirection;
+        const view = editor.value;
+
+        const matchesSelection = () => editor.selectionStart === start &&
+            editor.selectionEnd === end &&
+            editor.selectionDirection === direction;
+
+        void (async () => {
+            try {
+                const handled = await pasteProtocolSource(text, captured, {
+                    wholeDocument: start === 0 && end === view.length,
+                    matchesSelection
+                });
+
+                if (handled) return;
+
+                if (!matchesProtocolPaste(captured) || !matchesSelection()) {
+                    setStatus("Editor changed during clipboard inspection. Paste again.", "error");
+                    return;
+                }
+
+                // The authoritative parser found no protocol document.
+                // Insert literal content at the original native selection.
+                const insertedView = window.EditorSource.normalizeEditorText(text);
+                const nextView = view.slice(0, start) + insertedView + view.slice(end);
+
+                const nextSource = window.EditorSource.reconcileSource(
+                    original.source, nextView, { start, end, insertedText: text }
+                );
+
+                const applied = window.LineEditor.applyExact(editor, nextSource, original);
+
+                if (!applied.ok) throw new Error(applied.error || "Clipboard insertion rejected.");
+
+                const caret = start + insertedView.length;
+                editor.setSelectionRange(caret, caret);
+
+                clearHistoryNavigation();
+                refreshInputState();
+                setStatus("Pasted", "success");
+            } catch (error) {
+                setStatus(`Paste failed: ${error?.message ?? error}`, "error");
+            }
+        })();
+    }
+
+    // Capture before LineEditor records native paste metadata. Ordinary
+    // pastes continue through LineEditor's existing paste/input handlers.
+    agentRawInput.addEventListener("paste", handleNativeProtocolPaste, true);
+    hotfixInput.addEventListener("paste", handleNativeProtocolPaste, true);
+
     pasteButton.addEventListener("click", async () => {
         if (state.viewBusy || state.preparing || state.isRunning) return;
+
+        if (state.mode === "hotfix" && state.inputView !== "raw") {
+            setStatus("Return to Hotfix Raw before pasting. Existing rendered edits were retained.", "error");
+            return;
+        }
+
         try {
+            const initialMode = state.mode;
+            const captured = initialMode === "shell" ? null : captureProtocolPaste();
             const text = await window.copyTerminal.readClipboard();
 
             if (state.preparing || state.isRunning || state.viewBusy) return;
 
+            if (state.mode !== initialMode || (captured && !matchesProtocolPaste(captured))) {
+                setStatus("Workspace changed while reading the clipboard. Paste again.", "error");
+                return;
+            }
+
             if (!text) {
                 setStatus("Clipboard is empty");
+                return;
+            }
+
+            if (captured && await pasteProtocolSource(text, captured)) return;
+
+            if (captured && !matchesProtocolPaste(captured)) {
+                setStatus("Workspace changed during clipboard inspection. Paste again.", "error");
+                return;
+            }
+
+            if (state.mode === "hotfix") {
+                window.LineEditor.setValue(hotfixInput, text);
+                refreshInputState();
+                setStatus("Pasted into Hotfix", "success");
                 return;
             }
 
@@ -1521,8 +1865,8 @@
         return true;
     }
 
-    async function confirmDuplicateExecution({ mode, source, cwd }) {
-        const matches = window.RunHistory.findDuplicates({ mode, source });
+    async function confirmDuplicateExecution({ mode, source, cwd, hotfixTargetSource = null }) {
+        const matches = window.RunHistory.findDuplicates({ mode, source, hotfixTargetSource });
 
         if (!matches.length) return true;
 
@@ -1537,7 +1881,345 @@
         }
     }
 
+    async function validateHotfixProposal(source) {
+        try {
+            const result = window.LiveDiagnostics.normalizeResult(
+                await window.copyTerminal.diagnoseAgent(source), source.length
+            );
+
+            if (!result.ok) {
+                return { status: "unavailable", error: result.error };
+            }
+
+            const errors = result.diagnostics.filter(item => item.severity === "error").length;
+            const warnings = result.diagnostics.length - errors;
+            const invalidated = window.AgentProtocol.findInvalidation(source) !== null;
+
+            return {
+                status: invalidated || errors ? "invalid"
+                    : warnings || result.omitted ? "warnings" : "valid",
+                errors, warnings, invalidated,
+                omitted: result.omitted,
+                diagnostics: result.diagnostics
+            };
+        } catch (error) {
+            return {
+                status: "unavailable",
+                error: error?.message ?? String(error)
+            };
+        }
+    }
+
+    function formatHotfixValidation(validation) {
+        if (!validation) return [];
+
+        const lines = [`Agent validation: ${validation.status}`];
+
+        if (validation.status === "unavailable") {
+            lines.push(`Validation unavailable: ${String(validation.error).slice(0, 1000)}`);
+            return lines;
+        }
+
+        lines.push(`Agent syntax errors: ${validation.errors}`);
+        lines.push(`Agent syntax warnings: ${validation.warnings}`);
+        lines.push(`Agent invalidated: ${validation.invalidated ? "yes" : "no"}`);
+
+        for (const diagnostic of validation.diagnostics.slice(0, 10)) {
+            const message = diagnostic.message.replace(/\r\n|\r|\n/g, " ").slice(0, 1000);
+
+            lines.push(
+                `  ${diagnostic.severity}: ${message} (source offsets ${diagnostic.start}-${diagnostic.end})`
+            );
+        }
+
+        const remaining = Math.max(0, validation.diagnostics.length - 10) + validation.omitted;
+
+        if (remaining) lines.push(`Additional diagnostics: ${remaining}`);
+
+        return lines;
+    }
+
+    async function awaitHotfixValidation(run, source) {
+        let timer = null;
+
+        const cancelled = new Promise(resolve => {
+            run.cancelValidation = () => resolve(null);
+        });
+
+        const deadline = new Promise(resolve => {
+            timer = setTimeout(() => resolve({
+                status: "unavailable",
+                error: "Agent validation exceeded its 5000 ms deadline."
+            }), 5000);
+        });
+
+        try {
+            return await Promise.race([
+                validateHotfixProposal(source),
+                cancelled,
+                deadline
+            ]);
+        } finally {
+            clearTimeout(timer);
+            run.cancelValidation = null;
+        }
+    }
+
+    async function finishHotfix(result) {
+        const run = activeHotfix;
+
+        if (!run || run.finishing) return;
+
+        run.finishing = true;
+
+        // Validate the exact candidate before the synchronous publication
+        // point. Syntax diagnostics are advisory, not publication guards.
+        let validation = null;
+
+        if (!state.stopRequested && result.cancelled !== true &&
+            result.ok && result.code === 0 &&
+            result.changed === true &&
+            typeof result.proposedSource === "string" &&
+            hotfixPublication.matchesCapture(run.target)) {
+            setStatus("Validating Agent correction...", "running");
+            validation = await awaitHotfixValidation(run, result.proposedSource);
+        }
+
+        activeHotfix = null;
+
+        // Cancellation and target identity are checked again after the
+        // asynchronous diagnostic request, before any editor modification.
+        const stopped = state.stopRequested || result.cancelled === true;
+        let publication = {
+            executionOk: result.ok === true,
+            status: "not-applied",
+            changed: false
+        };
+
+        try {
+            if (stopped) {
+                publication.error = "Hotfix stopped. Agent document was not modified.";
+            } else if (!result.ok || result.code !== 0) {
+                publication.error = result.error || "Hotfix execution failed.";
+            } else if (!hotfixPublication.matchesCapture(run.target)) {
+                publication.status = "rejected";
+                publication.error = "Agent document changed during Hotfix. Document was not modified.";
+            } else if (result.changed === false && !Object.hasOwn(result, "proposedSource")) {
+                publication.status = "unchanged";
+            } else if (result.changed === true && typeof result.proposedSource === "string") {
+                const applied = hotfixPublication.publish(run.target, result.proposedSource);
+
+                if (applied.ok && applied.changed) {
+                    publication.status = "applied";
+                    publication.changed = true;
+                    publication.agentValidation = validation;
+                } else {
+                    publication.status = "rejected";
+                    publication.error = applied.error || "Invalid unchanged correction proposal.";
+                }
+            } else {
+                publication.status = "rejected";
+                publication.error = "Invalid Hotfix proposal response.";
+            }
+        } catch (error) {
+            publication.status = "publication-error";
+            publication.error = `Unable to complete publication: ${error.message}. Inspect the Agent document.`;
+        }
+
+        const success = publication.status === "applied" ||
+            publication.status === "unchanged";
+
+        const message = publication.status === "applied"
+            ? "Agent document corrected. Nothing was executed."
+            : publication.status === "unchanged"
+                ? "Hotfix completed. Agent document unchanged."
+                : publication.error || "Hotfix failed.";
+
+        const validationMessage = publication.agentValidation?.status === "invalid"
+            ? " Agent document still contains errors or is invalidated."
+            : publication.agentValidation?.status === "warnings"
+                ? " Agent validation reported warnings."
+                : publication.agentValidation?.status === "unavailable"
+                    ? " Agent validation unavailable."
+                    : "";
+
+        appendStructuralOutput([
+            "",
+            "========== HOTFIX PUBLICATION ==========",
+            `Execution: ${publication.executionOk ? "successful" : "unsuccessful"}`,
+            `Publication: ${publication.status}`,
+            ...formatHotfixValidation(publication.agentValidation),
+            message,
+            ""
+        ].join("\r\n"));
+
+        finishRunOutput();
+
+        window.RunHistory.finish({
+            code: stopped ? null : success ? 0 : 1,
+            signal: stopped ? "stopped" : result.signal ?? null,
+            hotfixPublication: publication
+        });
+
+        state.stopRequested = false;
+        setRunning(false);
+
+        if (success) {
+            // History already owns the executed instruction snapshot.
+            // Leave rendered mode before clearing so mode switching
+            // cannot serialize the completed instructions back into Raw.
+            showInputView("raw");
+            window.AgentUI.clear();
+            window.LineEditor.setValue(hotfixInput, "");
+            setMode("agent");
+        }
+
+        setStatus(message + validationMessage, stopped ? "" : success ? "success" : "error");
+    }
+
+    async function startHotfix() {
+        if (state.mode !== "hotfix" || state.isRunning || state.preparing ||
+            state.viewBusy || fileCopyBusy || activeHotfix) return;
+
+        let instructions, target, parsed;
+        let inputSource, outputSource;
+        let executionSource;
+        const initialView = state.inputView;
+
+        state.preparing = true;
+        refreshRunControls();
+
+        try {
+            // Capture both physical Raw source and effective rendered
+            // instructions. Do not mutate either document during parsing.
+            instructions = window.LineEditor.capture(hotfixInput);
+            inputSource = getEffectiveProtocolParts("hotfix");
+            executionSource = combineParts(inputSource);
+            target = hotfixPublication.capture();
+
+            if (!executionSource.trim()) {
+                setStatus("Hotfix instructions are empty", "error");
+                return;
+            }
+
+            parsed = await window.copyTerminal.parseHotfixInput(executionSource);
+
+            if (!await confirmDuplicateExecution({
+                mode: "hotfix",
+                source: executionSource,
+                cwd: null,
+                hotfixTargetSource: target.source
+            })) {
+                setStatus("Duplicate Hotfix cancelled");
+                return;
+            }
+
+            if (state.mode !== "hotfix" ||
+                state.inputView !== initialView ||
+                !window.LineEditor.matchesCapture(hotfixInput, instructions) ||
+                !hotfixPublication.matchesCapture(target) ||
+                combineParts(getEffectiveProtocolParts("hotfix")) !== executionSource) {
+                setStatus("Hotfix instructions or Agent document changed. Press Fix again.", "error");
+                return;
+            }
+
+            if (initialView !== "raw") {
+                if (parsed.ok) {
+                    // Rebase existing forms to the exact approved source.
+                    // Unchanged module editors can retain their identity.
+                    window.AgentUI.rebaseModules(parsed.modules, initialView);
+                    applySourceParts(inputSource, "hotfix");
+                } else {
+                    // A serializable but malformed instruction document
+                    // must remain available for correction in Raw.
+                    syncRenderedInput();
+                }
+            }
+
+            instructions = window.LineEditor.capture(hotfixInput);
+
+            if (instructions.source !== executionSource ||
+                combineParts(getEffectiveProtocolParts("hotfix")) !== executionSource ||
+                !hotfixPublication.matchesCapture(target)) {
+                setStatus("Hotfix source changed during synchronization. Press Fix again.", "error");
+                return;
+            }
+
+            inputSource = getInputSource("hotfix");
+            outputSource = getOutputSource("hotfix");
+        } catch (error) {
+            setStatus(`Unable to prepare Hotfix: ${error.message}`, "error");
+            return;
+        } finally {
+            state.preparing = false;
+            refreshRunControls();
+        }
+
+        // Invalid instructions also receive their own execution record
+        // and copyable backend diagnostics. The restricted backend
+        // independently rejects malformed instructions before dispatch.
+        activeHotfix = { target, instructions };
+
+        state.stopRequested = false;
+        setRunning(true);
+
+        state.rawOutput = "";
+        state.processedOutput = "";
+        state.shellRun = null;
+
+        window.OutputModel.resetMetadata(state);
+        renderOutput();
+        clearHistoryNavigation();
+
+        state.displayedHistoryId = window.RunHistory.start({
+            mode: "hotfix",
+            input: parsed.ok ? parsed.modules : instructions.source,
+            inputSource,
+            effectiveSource: instructions.source,
+            hotfixTargetSource: target.source,
+            outputSource,
+            outputView: state.outputView,
+            inputView: state.inputView,
+            selectedModule: state.inputView !== "raw"
+                ? window.AgentUI.getSelection() : null,
+            cwd: null
+        });
+
+        state.runOutputSuffix = outputSource.suffix;
+        appendOutput(outputSource.prefix);
+
+        setStatus("Applying Hotfix...", "running");
+
+        try {
+            const accepted = await window.copyTerminal.startHotfix(
+                instructions.source, target.source
+            );
+
+            if (!accepted.ok && activeHotfix?.target === target) {
+                finishHotfix({
+                    ok: false,
+                    code: 1,
+                    error: accepted.error,
+                    signal: "start-failed"
+                });
+            }
+        } catch (error) {
+            if (activeHotfix?.target === target) {
+                finishHotfix({
+                    ok: false,
+                    code: 1,
+                    error: error.message,
+                    signal: "start-error"
+                });
+            }
+        }
+    }
+
     runButton.addEventListener("click", async () => {
+        if (state.mode === "hotfix") {
+            await startHotfix();
+            return;
+        }
         if (pendingManualRootSave && !(await pendingManualRootSave)) return;
 
         if (state.isRunning || state.preparing || state.viewBusy || state.invalidated) return;
@@ -1722,9 +2404,17 @@
         }
 
         const historyId = state.displayedHistoryId;
+        const hotfixRun = state.mode === "hotfix" ? activeHotfix : null;
 
         state.stopRequested = true;
         setStatus("Stopping...", "running");
+
+        // The backend has already returned its proposal. Cancellation now
+        // belongs to the renderer, not to the settled execution worker.
+        if (hotfixRun?.finishing) {
+            hotfixRun.cancelValidation?.();
+            return { ok: true };
+        }
 
         try {
             const result = interactionId
@@ -1732,15 +2422,27 @@
                 : await window.copyTerminal.stop();
 
             if (state.isRunning && state.displayedHistoryId === historyId && !result.ok) {
-                state.stopRequested = false;
-                setStatus(result.error || "Stop failed", "error");
+                if (hotfixRun && activeHotfix === hotfixRun) {
+                    // A worker can settle before its exit event reaches us.
+                    // Never revoke the user's intent to discard its proposal.
+                    hotfixRun.cancelValidation?.();
+                    setStatus("Stopping Hotfix; publication cancelled.", "running");
+                } else {
+                    state.stopRequested = false;
+                    setStatus(result.error || "Stop failed", "error");
+                }
             }
 
             return result;
         } catch (error) {
             if (state.isRunning && state.displayedHistoryId === historyId) {
-                state.stopRequested = false;
-                setStatus(`Stop failed: ${error.message}`, "error");
+                if (hotfixRun && activeHotfix === hotfixRun) {
+                    hotfixRun.cancelValidation?.();
+                    setStatus("Stopping Hotfix; publication cancelled.", "running");
+                } else {
+                    state.stopRequested = false;
+                    setStatus(`Stop failed: ${error.message}`, "error");
+                }
             }
 
             return { ok: false, error: error.message };
@@ -1851,7 +2553,12 @@
 
         const emptyPair = { prefix: "", suffix: "" };
 
-        outputFragments.set(state.mode, emptyPair);
+        if (state.mode === "hotfix") {
+            hotfixOutputFragments = { ...emptyPair };
+        } else {
+            outputFragments.set(state.mode, emptyPair);
+        }
+
         writePair(emptyPair, beforeOutput, afterOutput);
         state.displayedHistoryId = null;
         refreshFileCopy();
@@ -1860,10 +2567,10 @@
         state.rawOutput = "";
         state.processedOutput = "";
         window.OutputModel.resetMetadata(state);
-        window.AgentUI.clear();
+        if (usesRenderedProtocol()) window.AgentUI.clear();
         showInputView("raw");
         renderOutput();
-        ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, inputSuffix, beforeOutput, afterOutput, output);
+        ensureLineEditorRefresh(inputPrefix, shellInput, agentRawInput, hotfixInput, inputSuffix, beforeOutput, afterOutput, output);
         setStatus("Current mode input and output cleared");
     });
 

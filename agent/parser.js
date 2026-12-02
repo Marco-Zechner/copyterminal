@@ -41,6 +41,7 @@ function structuralText(text) {
 
         if (candidate.startsWith(INVOCATION_PREFIX) ||
             candidate.startsWith("@agent-") ||
+            candidate.startsWith("@hotfix-") ||
             candidate.startsWith("```")) {
             value = candidate;
         }
@@ -81,7 +82,7 @@ function closingFence(text, length) {
 }
 
 // Boundaries inside fenced examples or tool payloads are literal content.
-function findBoundary(lines, start) {
+function findBoundary(lines, start, boundaryMarker = marker) {
     let fence = 0;
 
     for (let i = start; i < lines.length; i++) {
@@ -92,7 +93,7 @@ function findBoundary(lines, start) {
             continue;
         }
 
-        const boundary = marker(text);
+        const boundary = boundaryMarker(text);
 
         if (boundary) return { index: i, type: boundary };
 
@@ -370,7 +371,7 @@ function parseFence(lines, index, end, transportEscaped, endOffset) {
         lines[openingIndex].start, undefined, lines[openingIndex].end);
 }
 
-function parseBody(source, lines, first, end, transportEscaped, toolNames) {
+function parseBody(source, lines, first, end, transportEscaped, toolNames, boundaryMarker, label) {
     const modules = [];
     let unknownStart = null;
 
@@ -398,8 +399,8 @@ function parseBody(source, lines, first, end, transportEscaped, toolNames) {
         const line = lines[i];
         const text = decodedLine(line, transportEscaped);
 
-        if (marker(text)) {
-            syntaxError("Unexpected Agent boundary marker.", line.start);
+        if (boundaryMarker(text)) {
+            syntaxError(`Unexpected ${label} boundary marker.`, line.start);
         }
 
         // Standalone fenced examples are non-executable unknown content.
@@ -472,32 +473,175 @@ function parseBody(source, lines, first, end, transportEscaped, toolNames) {
     return modules;
 }
 
-function parse(source, toolNames) {
+const HOTFIX_START = "@hotfix-" + "start";
+const HOTFIX_END = "@hotfix-" + "end";
+
+function hotfixMarker(text) {
+    let value = structuralText(text);
+
+    if (value.endsWith("\\")) value = value.slice(0, -1).trimEnd();
+
+    if (value === HOTFIX_START) return "start";
+    if (value === HOTFIX_END) return "end";
+
+    return null;
+}
+
+function extractHotfix(source) {
+    if (typeof source !== "string") {
+        return { ok: false, error: "Input must be text." };
+    }
+
+    const lines = splitLines(source);
+    const boundaries = [];
+    let fence = 0;
+    let openingIndex = -1;
+    let hiddenHotfix = false;
+
+    for (let i = 0; i < lines.length; i++) {
+        const text = lines[i].text;
+
+        if (fence) {
+            if (closingFence(text, fence)) {
+                fence = 0;
+                openingIndex = -1;
+                hiddenHotfix = false;
+            } else if (hotfixMarker(text)) {
+                hiddenHotfix = true;
+            }
+
+            continue;
+        }
+
+        const agent = marker(text);
+        const hotfix = hotfixMarker(text);
+
+        if (agent || hotfix) {
+            boundaries.push({
+                kind: agent ? "agent" : "hotfix",
+                type: agent || hotfix,
+                index: i
+            });
+            continue;
+        }
+
+        const opening = openingFence(text);
+
+        if (opening) {
+            fence = opening;
+            openingIndex = i;
+        }
+    }
+
+    function fail(message, index = lines.length) {
+        const startOffset = lines[index]?.start ?? source.length;
+        const endOffset = lines[index]?.end ?? startOffset;
+
+        return {
+            ok: false,
+            code: "HOTFIX_EXTRACTION",
+            error: message,
+            line: index + 1,
+            column: 1,
+            startOffset,
+            endOffset,
+            cleanedInput: source
+        };
+    }
+
+    const hotfixBoundaries = boundaries.filter(item => item.kind === "hotfix");
+
+    if (!hotfixBoundaries.length) {
+        if (fence && hiddenHotfix) {
+            return fail("Unclosed code fence makes Hotfix extraction ambiguous. Repair the input or use Hotfix mode manually.", openingIndex);
+        }
+
+        return { ok: true, kind: "none" };
+    }
+
+    if (fence) {
+        return fail("Unclosed code fence prevents safe Hotfix extraction.", openingIndex);
+    }
+
+    const signature = boundaries.map(item => `${item.kind}:${item.type}`).join(",");
+
+    const standalone = signature === "hotfix:start,hotfix:end";
+    const combined = signature === "agent:start,agent:end,hotfix:start,hotfix:end";
+
+    if (!standalone && !combined) {
+        return fail(
+            "Expected one complete Hotfix envelope, optionally following one complete Agent envelope. Overlapping, duplicate or incomplete boundaries are not allowed.",
+            hotfixBoundaries[0].index
+        );
+    }
+
+    const opening = lines[hotfixBoundaries[0].index];
+    const closing = lines[hotfixBoundaries[1].index];
+
+    if (source.slice(closing.next).trim()) {
+        return fail("Unexpected content after the Hotfix closing marker.", hotfixBoundaries[1].index + 1);
+    }
+
+    if (standalone) {
+        if (source.slice(0, opening.start).trim()) {
+            return fail("Unexpected content before the standalone Hotfix opening marker.", 0);
+        }
+
+        return {
+            ok: true,
+            kind: "standalone",
+            hotfixSource: source
+        };
+    }
+
+    return {
+        ok: true,
+        kind: "combined",
+        agentSource: source.slice(0, opening.start),
+        hotfixSource: source.slice(opening.start)
+    };
+}
+
+function parseEnvelope(source, toolNames, { startMarker, endMarker, boundaryMarker, label, checkInvalidation }) {
     if (typeof source !== "string") {
         return { ok: false, error: "Invalid input.", line: 1, column: 1 };
     }
 
     try {
-        const invalidation = findInvalidation(source);
+        const invalidation = checkInvalidation ? findInvalidation(source) : null;
 
         if (invalidation !== null) {
             syntaxError(`Agent batch explicitly invalidated by ${INVALID_MARKER}. No tools executed.`,
                 invalidation, "AGENT_INVALIDATED", invalidation + INVALID_MARKER.length);
         }
 
-        const lines = splitLines(source);
-        const start = findBoundary(lines, 0);
+        if (checkInvalidation) {
+            const extraction = extractHotfix(source);
 
-        if (!start) syntaxError(`Missing ${START_MARKER} marker.`, source.length);
+            if (!extraction.ok) {
+                syntaxError(extraction.error, extraction.startOffset,
+                    extraction.code, extraction.endOffset);
+            }
 
-        if (start.type !== "start") {
-            syntaxError(`${END_MARKER} appears before ${START_MARKER}.`, lines[start.index].start);
+            if (extraction.kind !== "none") {
+                syntaxError("Hotfix instructions must be handled in Hotfix mode. No Agent tools executed.",
+                    0, "AGENT_HOTFIX_PRESENT", source.length);
+            }
         }
 
-        const end = findBoundary(lines, start.index + 1);
+        const lines = splitLines(source);
+        const start = findBoundary(lines, 0, boundaryMarker);
+
+        if (!start) syntaxError(`Missing ${startMarker} marker.`, source.length);
+
+        if (start.type !== "start") {
+            syntaxError(`${endMarker} appears before ${startMarker}.`, lines[start.index].start);
+        }
+
+        const end = findBoundary(lines, start.index + 1, boundaryMarker);
 
         if (end?.type === "start") {
-            syntaxError(`Duplicate ${START_MARKER} marker.`, lines[end.index].start);
+            syntaxError(`Duplicate ${startMarker} marker.`, lines[end.index].start);
         }
 
         // Parse the body even when a closing marker was not found so malformed
@@ -506,16 +650,16 @@ function parse(source, toolNames) {
             ? detectTransport(lines, start.index, end.index)
             : false;
 
-        const body = parseBody(source, lines, start.index + 1, end?.index ?? lines.length, transportEscaped, toolNames);
+        const body = parseBody(source, lines, start.index + 1, end?.index ?? lines.length, transportEscaped, toolNames, boundaryMarker, label);
 
         if (!end) {
-            syntaxError(`Missing ${END_MARKER} marker.`, source.length);
+            syntaxError(`Missing ${endMarker} marker.`, source.length);
         }
 
-        const extra = findBoundary(lines, end.index + 1);
+        const extra = findBoundary(lines, end.index + 1, boundaryMarker);
 
         if (extra) {
-            syntaxError(`Duplicate Agent boundary marker.`, lines[extra.index].start);
+            syntaxError(`Duplicate ${label} boundary marker.`, lines[extra.index].start);
         }
 
         const firstOffset = lines[start.index].next;
@@ -560,4 +704,22 @@ function parse(source, toolNames) {
     }
 }
 
-module.exports = { parse };
+function parse(source, toolNames) {
+    return parseEnvelope(source, toolNames, {
+        startMarker: START_MARKER, endMarker: END_MARKER,
+        boundaryMarker: marker, label: "Agent", checkInvalidation: true
+    });
+}
+
+const HOTFIX_TOOLS = new Set([
+    "read", "search", "replace", "overwrite-lines", "patch", "echo", "help"
+]);
+
+function parseHotfix(source) {
+    return parseEnvelope(source, HOTFIX_TOOLS, {
+        startMarker: HOTFIX_START, endMarker: HOTFIX_END,
+        boundaryMarker: hotfixMarker, label: "Hotfix", checkInvalidation: false
+    });
+}
+
+module.exports = { parse, parseHotfix, extractHotfix };

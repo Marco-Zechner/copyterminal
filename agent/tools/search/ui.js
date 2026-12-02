@@ -1,5 +1,5 @@
 window.AgentToolUI.search = {
-    render(module) {
+    render(module, options = {}) {
         const element = document.createElement("div");
         element.className = "agent-module";
 
@@ -32,7 +32,9 @@ window.AgentToolUI.search = {
         }
 
         const queryInput = input(module.args.query ?? "", "Search text or regex...");
-        const pathInput = input(module.args.path ?? "", "Directory or file path");
+        const documentOnly = options.mode === "hotfix";
+        const pathInput = input(module.args.path ?? "", documentOnly ? "Document target" : "Directory or file path");
+        pathInput.readOnly = documentOnly;
         const regexInput = input("", "Treat query as regular expression", "checkbox");
         regexInput.checked = module.args.regex === true || module.args.regex === "true";
 
@@ -56,19 +58,19 @@ window.AgentToolUI.search = {
         content.append(
             label("Query"),
             queryInput,
-            label("Path"),
+            label(documentOnly ? "Document target" : "Path"),
             pathInput,
             checkboxLabel("Regex", regexInput),
             checkboxLabel("Case-sensitive", caseInput),
-            checkboxLabel("Include ignored files", allInput),
+            ...(!documentOnly ? [checkboxLabel("Include ignored files", allInput)] : []),
             label("Lines around match"),
             aroundInput,
             label("Maximum displayed matches"),
             entriesInput,
-            label("Maximum files searched"),
-            filesInput,
-            label("Maximum directory depth"),
-            depthInput
+            ...(!documentOnly ? [
+                label("Maximum files searched"), filesInput,
+                label("Maximum directory depth"), depthInput
+            ] : [])
         );
 
         element.append(header, content);
@@ -93,12 +95,15 @@ window.AgentToolUI.search = {
                 args: {
                     query: queryInput.value,
                     path: pathInput.value,
-                    regex: regexInput.checked, all: allInput.checked,
+                    regex: regexInput.checked,
                     caseSensitive: caseInput.checked,
                     linesAround: aroundInput.value,
                     maxEntries: entriesInput.value,
-                    maxFiles: filesInput.value,
-                    depth: depthInput.value
+                    ...(!documentOnly ? {
+                        all: allInput.checked,
+                        maxFiles: filesInput.value,
+                        depth: depthInput.value
+                    } : {})
                 },
                 value: ""
             })

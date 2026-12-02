@@ -39,16 +39,16 @@
     function tokenize(text, language, prism) {
         if (!language || !withinLimits(text)) return null;
 
-        if (language === "agent" || language === "git") {
+        if (language === "agent" || language === "hotfix" || language === "git") {
             const highlighter = typeof module !== "undefined" && module.exports
                 ? require("./agent-highlight")
                 : window.AgentHighlight;
 
             if (!highlighter) return null;
 
-            return language === "agent"
-                ? highlighter.tokenizeAgent(text, prism)
-                : highlighter.tokenizeGit(text);
+            return language === "git"
+                ? highlighter.tokenizeGit(text)
+                : highlighter.tokenizeAgent(text, prism, language);
         }
 
         const languages = prism?.languages;

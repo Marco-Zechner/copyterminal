@@ -44,6 +44,8 @@
     function createState(initialSource = "") {
         let history = [snapshot(initialSource)];
         let index = 0;
+        let revision = 0;
+        const captures = new WeakSet();
 
         function current() {
             return history[index];
@@ -52,12 +54,14 @@
         function reset(source) {
             history = [snapshot(source)];
             index = 0;
+            revision++;
         }
 
         function remember(source) {
             history.splice(index + 1);
             history.push(snapshot(source));
             index = history.length - 1;
+            revision++;
 
             let chars = history.reduce((total, entry) =>
                 total + entry.source.length + entry.view.length, 0);
@@ -91,6 +95,7 @@
                     i += direction) {
                     if (history[i].view === next) {
                         index = i;
+                        revision++;
                         return current().source;
                     }
                 }
@@ -115,10 +120,89 @@
             return current().view;
         }
 
+        function capture() {
+            const captured = Object.freeze({
+                source: current().source,
+                revision
+            });
+
+            captures.add(captured);
+
+            return captured;
+        }
+
+        function matchesCapture(captured) {
+            return captures.has(captured) &&
+                captured.revision === revision &&
+                captured.source === current().source;
+        }
+
+        function applyExact(source, captured) {
+            if (typeof source !== "string") {
+                throw new TypeError("Editor source must be text.");
+            }
+
+            if (!matchesCapture(captured)) {
+                return {
+                    ok: false,
+                    changed: false,
+                    error: "Editor document changed since the captured revision."
+                };
+            }
+
+            const changed = source !== current().source;
+
+            if (changed) {
+                const previous = current();
+                const next = snapshot(source);
+                const requiredChars = previous.source.length + previous.view.length +
+                    next.source.length + next.view.length;
+
+                if (requiredChars > HISTORY_LIMITS.maxChars) {
+                    return {
+                        ok: false,
+                        changed: false,
+                        error: "Correction exceeds the editor undo retention budget. Document was not modified."
+                    };
+                }
+
+                remember(source);
+            }
+
+            return {
+                ok: true,
+                changed,
+                source: current().source,
+                view: current().view,
+                revision
+            };
+        }
+
+        function moveHistory(direction) {
+            const next = index + direction;
+
+            if (next < 0 || next >= history.length) {
+                return { changed: false, ...capture(), view: current().view };
+            }
+
+            index = next;
+            revision++;
+
+            return { changed: true, ...capture(), view: current().view };
+        }
+
         return {
             getValue: () => current().source,
             getView: () => current().view,
+            getRevision: () => revision,
             getHistorySize: () => history.length,
+            canUndo: () => index > 0,
+            canRedo: () => index < history.length - 1,
+            capture,
+            matchesCapture,
+            applyExact,
+            undo: () => moveHistory(-1),
+            redo: () => moveHistory(1),
             setValue,
             accept
         };

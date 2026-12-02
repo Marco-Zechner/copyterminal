@@ -73,7 +73,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 ## Phase 7 - Additional workflow improvements
 
 - [x] 19 - File clipboard and attachment transfer
-- [ ] 20 - Agent input Hotfix mode
+- [x] 20 - Agent input Hotfix mode
 - [ ] 21 - Workspace find and replace
 
 Tasks 19 through 21 extend the original specification with additional user-requested workflows.
@@ -103,7 +103,6 @@ Task 18 remains the integration checkpoint for the original implementation. Repe
 - Default stdin behavior for interaction-capable executions.
 - Interactive timeout suspension and individual tool cancellation policies.
 
-- Hotfix extraction, virtual text execution and atomic document update semantics (20).
 - Find-and-replace scope, highlighting and advanced matching options (21).
 
 ConPTY implementation is deferred following Task 17F. Reopen the investigation if a concrete required workflow cannot be supported by redirected streams.

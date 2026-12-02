@@ -1,5 +1,5 @@
 window.AgentToolUI.patch = {
-    render(module) {
+    render(module, options = {}) {
         const element = document.createElement("div");
         element.className = "agent-module agent-text-module";
 
@@ -30,7 +30,8 @@ window.AgentToolUI.patch = {
             });
         }
 
-        const pathInput = input(module.args.path, "File path...");
+        const pathInput = input(module.args.path, options.target ? "Document target" : "File path...");
+        pathInput.readOnly = Boolean(options.target);
         const hashInput = input(module.args.expectedHash, "64 hexadecimal characters");
 
         const dryRunLabel = document.createElement("label");
@@ -50,7 +51,7 @@ window.AgentToolUI.patch = {
         textarea.spellcheck = false;
 
         content.append(
-            label("Path"), pathInput,
+            label(options.target ? "Document target" : "Path"), pathInput,
             label("Expected SHA-256 (optional)"), hashInput,
             dryRunLabel,
             label("Unified diff"), textarea

@@ -1,5 +1,5 @@
 ﻿window.AgentToolUI.read = {
-    render(module) {
+    render(module, options = {}) {
         const element = document.createElement("div");
         element.className = "agent-module agent-text-module";
 
@@ -13,7 +13,7 @@
         const pathInput = document.createElement("input");
         pathInput.className = "agent-tool-path";
         pathInput.value = module.args.path ?? "";
-        pathInput.placeholder = "File path...";
+        pathInput.placeholder = options.target ? "Document target" : "File path..."; pathInput.readOnly = Boolean(options.target);
 
         const startInput = document.createElement("input");
         startInput.className = "agent-tool-path";
@@ -30,7 +30,7 @@
         linesInput.placeholder = "Lines (optional)";
 
         content.append(
-            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Path" }),
+            Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: options.target ? "Document target" : "Path" }),
             pathInput,
             Object.assign(document.createElement("div"), { className: "agent-module-title", textContent: "Start (0-based)" }),
             startInput,

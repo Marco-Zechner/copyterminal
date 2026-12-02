@@ -1,0 +1,20 @@
+#runButton.hotfix-action {
+    background: #d7ad45;
+    border-color: #efc96b;
+    color: #201a0e;
+    font-weight: 600;
+}
+
+#runButton.hotfix-action:hover:not(:disabled) {
+    background: #edc35c;
+}
+
+#hotfixMode.selected {
+    background: #d7ad45;
+    color: #201a0e;
+}
+
+body[data-execution-mode="hotfix"] .interactive-run-option,
+body[data-execution-mode="hotfix"] #interactionButton {
+    display: none;
+}
