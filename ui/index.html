@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CopyTerminal</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="file-clipboard.css">
 <link rel="stylesheet" href="workspace-layout.css">
 <link rel="stylesheet" href="syntax-highlight.css">
 <link rel="stylesheet" href="output-highlight.css">
@@ -57,6 +58,7 @@
             <div class="toolbar-group toolbar-output-actions">
                 <div id="outputCount">0 chars · 0 lines</div>
                 <button id="copyButton">Copy</button>
+                <button id="copyFileButton" type="button" disabled title="No registered file in the displayed execution.">Copy file</button>
                 <div class="mode-toggle" role="group" aria-label="Output view">
                     <button id="processedOutputMode" class="selected" aria-pressed="true">Processed</button>
                     <button id="rawOutputMode" aria-pressed="false">Raw</button>
@@ -411,6 +413,7 @@
     <script src="../agent/tools/echo/ui.js"></script>
     <script src="../agent/tools/write/ui.js"></script>
     <script src="../agent/tools/read/ui.js"></script>
+    <script src="../agent/tools/copy-file/ui.js"></script>
     <script src="../agent/tools/delete/ui.js"></script>
     <script src="../agent/tools/replace/ui.js"></script>
     <script src="../agent/tools/overwrite-lines/ui.js"></script>

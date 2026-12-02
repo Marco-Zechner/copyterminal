@@ -69,6 +69,7 @@ function getToolArguments(module) {
         case "verify-root":
         case "switch-root":
         case "allowed-roots":
+        case "copy-file":
             return module.args;
         default:
             return module.value;
@@ -79,7 +80,7 @@ function yieldExecution() {
     return new Promise(resolve => setTimeout(resolve, 1));
 }
 
-function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, nativeInteraction = false }) {
+function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, onFileRegistered, nativeInteraction = false }) {
     if (nativeInteraction && typeof onInputReady !== "function") {
         return { ok: false, error: "Native interactive execution requires an input handler." };
     }
@@ -334,6 +335,10 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
             if (!state.stopped && !checkDeadline(section)) {
                 const rootCapabilities = {};
 
+                if (module.type === "copy-file" && typeof onFileRegistered !== "function") {
+                    throw new Error("File registration is unavailable in this execution environment.");
+                }
+
                 if (module.type === "switch-root" && typeof rootAuthorization?.resolveSwitch === "function") {
                     rootCapabilities.resolveRootSwitch = value => rootAuthorization.resolveSwitch(value);
                 }
@@ -499,6 +504,18 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             previousRoot,
                             root: rootFolder
                         });
+                    }
+
+                    if (module.type === "copy-file" && result.ok) {
+                        if (!result.fileReference || typeof result.fileReference !== "object") {
+                            throw new Error("Invalid file registration result.");
+                        }
+
+                        checkpoint();
+
+                        // Registration is an internal execution capability,
+                        // not a textual output event subject to output budgets.
+                        onFileRegistered(result.fileReference);
                     }
 
                     if (result.output !== undefined) {

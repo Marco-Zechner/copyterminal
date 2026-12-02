@@ -1,4 +1,5 @@
-const { app, BrowserWindow, dialog, ipcMain, clipboard } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, clipboard, ClipboardItem } = require("electron");
+const { createFileClipboard } = require("./file-clipboard");
 const path = require("node:path");
 const {
     createInstanceProfile, sweepAbandonedProfiles, launchProfileCleanup
@@ -34,7 +35,7 @@ app.commandLine.appendSwitch("enable-features", enabledFeatures.join(","));
 const { createGlobalIgnoreConfig } = require("./agent/tools/global-ignore-config");
 const { createRunTracker, isReadOnlyAgentRun, configureTrackingStore, getTracking } = require("./agent/modules/text/git-tracking");
 const { createRootConfig } = require("./root-config");
-const { createAllowedRootsConfig, createRootAuthorization } = require("./allowed-roots");
+const { createAllowedRootsConfig, createRootAuthorization, verifyRoot } = require("./allowed-roots");
 const { createRootSession } = require("./root-session");
 const { createRootPermissionActions } = require("./root-permission-actions");
 
@@ -69,7 +70,34 @@ let activeMode = null;
 let activeSender = null;
 let activeRunTracker = null;
 let activeInteraction = null;
+let activeFileRun = null;
 let finishingRun = false;
+
+const fileClipboard = createFileClipboard({
+    clipboard,
+    ClipboardItem,
+    authorize(reference) {
+        // The currently selected execution root remains usable without
+        // implicitly granting permission to switch back to it later.
+        try {
+            verifyRoot(rootSession.load().path, reference.root);
+            return;
+        } catch {
+            // Historical roots must still have a current authorization.
+        }
+
+        rootAuthorization.resolveSwitch(reference.root);
+    },
+    assertCopyAllowed(owner) {
+        if (!owner || owner.isDestroyed()) {
+            throw new Error("The window owning this registration is unavailable.");
+        }
+
+        if (activeMode || finishingRun || shutdown.isClosing()) {
+            throw new Error("File copying requires an idle application.");
+        }
+    }
+});
 
 const { createApplicationShutdown } = require("./application-shutdown");
 
@@ -110,6 +138,9 @@ function finish(mode, result) {
     const interactionArchive = activeInteraction?.finish();
     activeInteraction = null;
 
+    const fileRegistration = fileClipboard.finish(activeFileRun);
+    activeFileRun = null;
+
     void (async () => {
         let gitTracking = null;
 
@@ -121,7 +152,7 @@ function finish(mode, result) {
 
         try {
             if (sender && !sender.isDestroyed()) {
-                sender.send("terminal:exit", { ...result, gitTracking, interactionArchive });
+                sender.send("terminal:exit", { ...result, gitTracking, interactionArchive, fileRegistration });
             }
         } catch (error) {
             console.warn(`Unable to deliver execution result: ${error.message}`);
@@ -251,9 +282,14 @@ ipcMain.handle("allowed-roots:remove", (_event, request) => {
     }
 });
 
-ipcMain.handle("copy-text", (_event, value) => {
-    clipboard.writeText(typeof value === "string" ? value : "");
-    return { ok: true };
+ipcMain.handle("copy-text", (_event, value) => fileClipboard.copyText(value));
+
+ipcMain.handle("copy-file", async (event, id) => {
+    try {
+        return await fileClipboard.copyFile(event.sender, id);
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
 });
 
 ipcMain.handle("read-text", () => clipboard.readText());
@@ -329,6 +365,10 @@ ipcMain.handle("terminal:start", (event, request) => {
 
     if (activeMode) return { ok: false, error: "A process is already running." };
 
+    if (fileClipboard.isBusy()) {
+        return { ok: false, error: "A clipboard operation is still in progress." };
+    }
+
     const mode = request?.mode;
 
     if (request?.nativeInteraction !== undefined && typeof request.nativeInteraction !== "boolean") {
@@ -368,6 +408,9 @@ ipcMain.handle("terminal:start", (event, request) => {
 
     try {
         const sender = event.sender;
+        const fileRun = fileClipboard.begin(sender);
+
+        activeFileRun = fileRun;
 
         const interaction = nativeInteraction ? createInteractionRun({
             owner: sender,
@@ -400,6 +443,15 @@ ipcMain.handle("terminal:start", (event, request) => {
             getGitTracking: () => runTracker.get(),
             prepareGitTracking: mode === "agent" ? () => runTracker.waitForVisits() : undefined,
             rootAuthorization: mode === "agent" ? executionRootAuthorization : undefined,
+            onFileRegistered: mode === "agent" ? reference => {
+                if (activeFileRun !== fileRun || activeSender !== sender
+                    || activeMode !== mode || finishingRun || shutdown.isClosing()
+                    || sender.isDestroyed()) {
+                    throw new Error("This execution can no longer register files.");
+                }
+
+                fileClipboard.register(fileRun, reference);
+            } : undefined,
             onOutput: (value, metadata = {}) => {
                 if (activeMode !== mode) return;
 
@@ -425,6 +477,8 @@ ipcMain.handle("terminal:start", (event, request) => {
                 activeMode = null;
                 activeInteraction?.finish();
                 activeInteraction = null;
+                fileClipboard.discard(activeFileRun);
+                activeFileRun = null;
                 activeSender = null;
                 activeRunTracker = null;
             }
@@ -442,6 +496,8 @@ ipcMain.handle("terminal:start", (event, request) => {
             activeMode = null;
             activeInteraction?.finish();
             activeInteraction = null;
+            fileClipboard.discard(activeFileRun);
+            activeFileRun = null;
             activeSender = null;
             activeRunTracker = null;
         }

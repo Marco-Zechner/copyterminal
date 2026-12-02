@@ -72,7 +72,7 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 
 ## Phase 7 - Additional workflow improvements
 
-- [ ] 19 - File clipboard and attachment transfer
+- [x] 19 - File clipboard and attachment transfer
 - [ ] 20 - Agent input Hotfix mode
 - [ ] 21 - Workspace find and replace
 
@@ -102,7 +102,7 @@ Task 18 remains the integration checkpoint for the original implementation. Repe
 - Runtime-specific behavior differences during PowerShell 7 migration.
 - Default stdin behavior for interaction-capable executions.
 - Interactive timeout suspension and individual tool cancellation policies.
-- Native Windows file clipboard integration and receiving-application compatibility (19).
+
 - Hotfix extraction, virtual text execution and atomic document update semantics (20).
 - Find-and-replace scope, highlighting and advanced matching options (21).
 

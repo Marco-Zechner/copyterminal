@@ -171,6 +171,23 @@ ipcMain.handle("agent:parse", (_event, source) => {
 });
 
 const copiedOutput = [];
+const copiedFiles = [];
+
+ipcMain.handle("copy-file", async (_event, id) => {
+    copiedFiles.push(id);
+
+    await new Promise(resolve => setTimeout(resolve, 250));
+
+    if (id === "clipboard-test-failure") {
+        return { ok: false, error: "File changed or was replaced. Register the file again." };
+    }
+
+    if (!["clipboard-test-first", "clipboard-test-second"].includes(id)) {
+        return { ok: false, error: "Unexpected registration identifier." };
+    }
+
+    return { ok: true };
+});
 
 ipcMain.handle("copy-text", (_event, text) => {
     copiedOutput.push(text);
@@ -4969,6 +4986,25 @@ app.whenReady().then(async () => {
         results.push("all Menu preferences restore from disk after renderer recreation");
 
         for (const result of results) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const { verifyFileClipboardWorkspace } = require("./file-clipboard-workspace");
+
+        const clipboardResults = await window.webContents.executeJavaScript(
+            `(${verifyFileClipboardWorkspace.toString()})()`
+        );
+
+        assert.deepEqual(copiedFiles, [
+            "clipboard-test-first",
+            "clipboard-test-second",
+            "clipboard-test-failure",
+            "clipboard-test-first"
+        ]);
+
+        results.push(...clipboardResults);
+
+        for (const result of clipboardResults) {
             fs.writeSync(1, `PASS: ${result}\n`);
         }
 

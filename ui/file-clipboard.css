@@ -1,0 +1,30 @@
+#copyFileButton {
+    min-width: 0;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#copyFileButton[data-state="ready"] {
+    background: #d4ae45;
+    border-color: #e6c45b;
+    color: #201b10;
+    font-weight: 600;
+}
+
+#copyFileButton[data-state="ready"]:not(:disabled):hover {
+    background: #e6c45b;
+}
+
+#copyFileButton[data-state="ready"]:focus-visible {
+    outline: 2px solid #f5d477;
+    outline-offset: 2px;
+}
+
+#copyFileButton[data-state="copying"] {
+    background: #79642c;
+    border-color: #a68b3d;
+    color: #fff4d2;
+    opacity: 0.85;
+}

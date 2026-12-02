@@ -13,6 +13,8 @@
     const stopButton = $("stopButton");
     const pasteButton = $("pasteButton");
     const copyButton = $("copyButton");
+    const copyFileButton = $("copyFileButton");
+    let fileCopyBusy = false;
     const clearButton = $("clearButton");
     const browseButton = $("browseButton");
     const shellModeButton = $("shellMode");
@@ -472,7 +474,7 @@
     $("agentInputArea").addEventListener("change", refreshEditedAgentInput);
 
     function refreshRunControls() {
-        runButton.disabled = state.isRunning || state.preparing || state.invalidated;
+        runButton.disabled = state.isRunning || state.preparing || state.invalidated || fileCopyBusy;
         window.InteractiveProcess.setOptionDisabled(state.isRunning || state.preparing);
         toolsInputModeButton.disabled = state.mode !== "agent" || state.invalidated;
         gridInputModeButton.disabled = toolsInputModeButton.disabled;
@@ -587,6 +589,7 @@
         const diagnostic = window.AgentDiagnostics.formatParseError(result, source, action);
 
         state.displayedHistoryId = null;
+        refreshFileCopy();
         clearHistoryNavigation();
 
         state.rawOutput = diagnostic;
@@ -605,6 +608,7 @@
 
     function setRunning(running) {
         state.isRunning = running;
+        refreshFileCopy();
 
         if (!running) window.InteractiveProcess.finishRun();
 
@@ -1293,6 +1297,7 @@
         }
 
         state.displayedHistoryId = entry.id;
+        refreshFileCopy();
         clearHistoryNavigation();
 
         state.rawOutput = entry.rawOutput ?? "";
@@ -1338,11 +1343,12 @@
         appendOutput(text, stream, processedText, value);
     });
 
-    window.copyTerminal.onExit(({ code, signal, gitTracking, testResults, interactionArchive }) => {
+    window.copyTerminal.onExit(({ code, signal, gitTracking, testResults, interactionArchive, fileRegistration }) => {
         finishShellRun({ code, signal, gitTracking });
 
         void gitStatusController?.refresh();
         finishRunOutput();
+        window.RunHistory.setFileRegistration(fileRegistration);
         window.RunHistory.finish({
             code, signal: state.stopRequested ? "stopped" : signal, testResults, interactionArchive
         });
@@ -1744,6 +1750,85 @@
     stopButton.addEventListener("click", () => void requestStop());
     window.InteractiveProcess.setStopHandler(requestStop);
 
+    function getDisplayedFileRegistration() {
+        if (state.isRunning || state.displayedHistoryId === null) return null;
+
+        return window.RunHistory.getFileRegistration(state.displayedHistoryId);
+    }
+
+    function refreshFileCopy() {
+        const registration = getDisplayedFileRegistration();
+
+        copyFileButton.disabled = fileCopyBusy || !registration;
+
+        if (!registration) {
+            copyFileButton.textContent = "Copy file";
+            copyFileButton.title = "No registered file in the displayed execution.";
+            copyFileButton.setAttribute("aria-label", "Copy registered file");
+            delete copyFileButton.dataset.state;
+            return;
+        }
+
+        copyFileButton.dataset.state = fileCopyBusy ? "copying" : "ready";
+        copyFileButton.textContent = fileCopyBusy
+            ? "Copying file..."
+            : `Copy file · ${registration.name}`;
+
+        copyFileButton.title = [
+            registration.name,
+            registration.path,
+            `${registration.size.toLocaleString()} bytes`,
+            "Validate and copy the native file reference. Then paste into the receiving application."
+        ].join("\n");
+
+        copyFileButton.setAttribute("aria-label", fileCopyBusy
+            ? `Copying ${registration.name}`
+            : `Copy file ${registration.name}`);
+    }
+
+    copyFileButton.addEventListener("click", async () => {
+        if (fileCopyBusy || state.isRunning || state.preparing || state.viewBusy) return;
+
+        const registration = getDisplayedFileRegistration();
+
+        if (!registration) return;
+
+        const historyId = state.displayedHistoryId;
+
+        function isStillDisplayed() {
+            return state.displayedHistoryId === historyId
+                && getDisplayedFileRegistration()?.id === registration.id;
+        }
+
+        fileCopyBusy = true;
+        refreshRunControls();
+        refreshFileCopy();
+
+        setStatus(`Validating and copying ${registration.name}...`, "running");
+
+        try {
+            const result = await window.copyTerminal.copyFile(registration.id);
+
+            if (!result?.ok) {
+                throw new Error(result?.error || "Native file copying failed.");
+            }
+
+            if (isStillDisplayed()) {
+                setStatus(`File copied · ${registration.name} · Paste with Ctrl+V`, "success");
+            }
+        } catch (error) {
+            if (isStillDisplayed()) {
+                setStatus(`Copy file failed: ${error.message}`, "error");
+            }
+        } finally {
+            fileCopyBusy = false;
+            refreshRunControls();
+            refreshFileCopy();
+        }
+    });
+
+    refreshFileCopy();
+
     copyButton.addEventListener("click", async () => {
         const text = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
 
@@ -1769,6 +1854,7 @@
         outputFragments.set(state.mode, emptyPair);
         writePair(emptyPair, beforeOutput, afterOutput);
         state.displayedHistoryId = null;
+        refreshFileCopy();
         clearHistoryNavigation();
 
         state.rawOutput = "";

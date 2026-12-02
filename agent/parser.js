@@ -318,6 +318,12 @@ function parseHeader(line, transportEscaped, toolNames) {
 
     const args = parseArguments(raw, offset);
 
+    if (type === "copy-file" && (Object.keys(args).length !== 1
+        || typeof args.path !== "string" || !args.path.trim())) {
+        syntaxError("copy-file requires exactly one nonempty path argument.",
+            offset, undefined, offset + raw.length);
+    }
+
     if (type === "section") {
         try {
             normalizeSectionConfig(args);

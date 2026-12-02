@@ -1522,6 +1522,43 @@
         return entry.id;
     }
 
+    function setFileRegistration(registration) {
+        if (!current || current.mode !== "agent") return false;
+
+        current.fileRegistration = null;
+
+        if (!registration || typeof registration.id !== "string" || !registration.id
+            || typeof registration.name !== "string" || !registration.name
+            || typeof registration.path !== "string" || !registration.path
+            || !Number.isSafeInteger(registration.size) || registration.size < 0
+            || typeof registration.sha256 !== "string"
+            || !/^[a-f0-9]{64}$/i.test(registration.sha256)) {
+            return false;
+        }
+
+        // History retains display metadata only. File identity, ownership
+        // and copying authorization remain in the main process.
+        current.fileRegistration = Object.freeze({
+            id: registration.id,
+            name: registration.name,
+            path: registration.path,
+            size: registration.size,
+            sha256: registration.sha256
+        });
+
+        return true;
+    }
+
+    function getFileRegistration(entryId) {
+        const entry = entries.find(item => item.id === entryId);
+
+        if (!entry || entry.mode !== "agent" || entry.status === "running") {
+            return null;
+        }
+
+        return entry.fileRegistration ?? null;
+    }
+
     function appendOutput(text, stream = "ui", processedText = text, metadata = null) {
         if (!current || (!text && !processedText)) return;
 
@@ -1848,6 +1885,8 @@
     }
 
     window.RunHistory = {
+        setFileRegistration,
+        getFileRegistration,
         getOutputTarget,
         init(callback, navigationCallback = null) {
             onLoad = callback;

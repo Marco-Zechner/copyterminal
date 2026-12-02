@@ -143,6 +143,32 @@ Agent tools cannot grant additional authorization through the root management in
 
 For exact syntax and behavior, use the built-in Help for verify-root, switch-root, allowed-roots and section.
 
+## Native file clipboard transfer
+
+Agent batches can register an existing file for native Windows clipboard transfer:
+
+    ~~:copy-file path="artifacts/screenshots.zip"
+
+Create archives using ordinary PowerShell tools before registering them. ZIP archives, images, text files and other regular files are supported.
+
+Registration does not create an archive, change the clipboard or upload anything. After execution completes, click the highlighted Copy file button beside the ordinary Copy button, then paste into a receiving application using Ctrl+V.
+
+The latest successful registration in an execution wins. A failed registration does not replace an earlier successful reference. Registration availability is independent of Processed output limits.
+
+Each application instance retains its own registrations within the five-run History lifecycle. Loading a historical execution restores its file reference, not a stored copy of the file. References are not persisted across application restarts.
+
+Files must be within the execution root at registration time. Missing files, directories, symbolic links, junctions and alternate data streams are rejected. Switching roots does not retarget previously registered paths.
+
+CopyTerminal rechecks authorization, file identity and SHA-256 contents before copying. Loading History does not grant additional root permissions. Missing, changed, replaced or no-longer-authorized files cannot be copied.
+
+The receiving application opens the referenced file independently, so changes after clipboard validation remain possible. Keep registered artifacts available and unchanged until the receiving application has consumed them.
+
+CopyTerminal uses Electron's native clipboard API without an additional native helper. ZIP and PNG transfer have been verified with Windows Explorer and the tested ChatGPT client. Other receiving applications may behave differently.
+
+Ordinary Copy continues to copy text. Registered files are never automatically deleted.
+
+For exact syntax and safeguards, use built-in Help for copy-file.
+
 ## Uninstalling the global command
 
 Run from any directory:
