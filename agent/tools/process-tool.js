@@ -117,7 +117,7 @@ function createProcessTool(name) {
 
                 if (active === record) active = null;
 
-                onOutput(`[${name} exit ${code ?? processSignal ?? "unknown"}]\r\n`, { kind: "structural" });
+                onOutput(`${interactionOutput.exitSeparator()}[${name} exit ${code ?? processSignal ?? "unknown"}]\r\n`, { kind: "structural" });
 
                 const error = record.cancelled
                     ? `${name} was cancelled.`
@@ -145,7 +145,21 @@ function createProcessTool(name) {
                         onLineSubmitted: interactionOutput.lineSubmitted
                     });
 
-                    interaction = context.onInputReady(record.input.capability);
+                    const capability = Object.freeze({
+                        ...record.input.capability,
+                        terminate: () => {
+                            if (active !== record || record.cancelled ||
+                                current.exitCode !== null || current.signalCode !== null) {
+                                return { ok: false, error: "This process can no longer be terminated." };
+                            }
+
+                            terminate(record);
+
+                            return { ok: true };
+                        }
+                    });
+
+                    interaction = context.onInputReady(capability);
                 } else if (!record.cancelled) {
                     current.stdin.end();
                 }

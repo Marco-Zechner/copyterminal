@@ -21,6 +21,11 @@
     const sendButton = $("interactiveProcessSend");
     const eofButton = $("interactiveProcessEOF");
     const stopButton = $("interactiveProcessStop");
+    const terminateButton = $("interactiveProcessTerminate");
+    const deadlinePanel = $("interactiveProcessDeadline");
+    const deadlineStatus = $("interactiveDeadlineStatus");
+    const deadlineAllowance = $("interactiveDeadlineAllowance");
+    const deadlineButton = $("interactiveDeadlineToggle");
     const status = $("interactiveProcessState");
     const errorLabel = $("interactiveProcessError");
 
@@ -31,11 +36,84 @@
     let hiddenByUser = false;
     let pending = null;
     let stopping = false;
+    let terminationPendingId = null;
+    let deadlineRequest = null;
     let actionError = "";
     let stopHandler = id => api.stopInteraction(id);
 
+    function isTerminating() {
+        return !!current?.active &&
+            (current.terminationRequested === true || terminationPendingId === current.id);
+    }
+
     function canSend() {
-        return !!current?.active && current.inputOpen && !pending && !stopping;
+        return !!current?.active && current.inputOpen && !pending && !stopping && !isTerminating();
+    }
+
+    function canTerminate() {
+        return !!current?.active && current.mode === "agent" &&
+            current.canTerminate === true && !stopping && !isTerminating();
+    }
+
+    function deadlineAvailable() {
+        return !!current?.active && current.mode === "agent" &&
+            current.inputOpen && current.deadline?.finite === true &&
+            !stopping && !isTerminating();
+    }
+
+    function deadlineActionPending() {
+        return !!deadlineRequest && deadlineRequest.action !== "deadline-state";
+    }
+
+    function canAdjustDeadline() {
+        if (!deadlineAvailable() || pending || deadlineActionPending()) return false;
+
+        const deadline = current.deadline;
+
+        return deadline.remainingMs > 0 &&
+            (deadline.paused || deadline.pauseRemainingMs > 0);
+    }
+
+    function formatDuration(ms) {
+        if (!Number.isFinite(ms)) return "--:--";
+
+        const seconds = Math.max(0, Math.ceil(ms / 1000));
+        const minutes = Math.floor(seconds / 60);
+        const hours = Math.floor(minutes / 60);
+        const part = value => String(value).padStart(2, "0");
+
+        return hours > 0
+            ? `${hours}:${part(minutes % 60)}:${part(seconds % 60)}`
+            : `${part(minutes)}:${part(seconds % 60)}`;
+    }
+
+    function renderDeadline() {
+        const available = deadlineAvailable();
+
+        deadlinePanel.hidden = !available;
+        deadlineButton.disabled = !canAdjustDeadline();
+
+        if (!available) {
+            deadlineStatus.textContent = "";
+            deadlineAllowance.textContent = "";
+            deadlineButton.textContent = "Pause timeout";
+            delete deadlinePanel.dataset.paused;
+            return;
+        }
+
+        const deadline = current.deadline;
+
+        deadlinePanel.dataset.paused = String(deadline.paused);
+
+        deadlineStatus.textContent = deadline.paused
+            ? `Timeout paused · ${formatDuration(deadline.remainingMs)} remaining`
+            : `Timeout · ${formatDuration(deadline.remainingMs)} remaining`;
+
+        deadlineAllowance.textContent = `Pause allowance: ${formatDuration(deadline.pauseRemainingMs)}`;
+
+        deadlineButton.textContent = deadline.paused
+            ? "Resume timeout"
+            : "Pause timeout";
     }
 
     function render() {
@@ -57,6 +135,11 @@
         sendButton.disabled = !canSend();
         eofButton.disabled = !canSend();
         stopButton.disabled = !active || stopping;
+
+        terminateButton.hidden = current?.mode !== "agent";
+        terminateButton.disabled = !canTerminate();
+
+        renderDeadline();
 
         panel.dataset.state = inputOpen ? "open" : "closed";
 
@@ -112,6 +195,8 @@
             status.textContent = "Process finished";
         } else if (stopping) {
             status.textContent = "Stopping execution...";
+        } else if (isTerminating()) {
+            status.textContent = "Terminating tool...";
         } else if (!inputOpen) {
             status.textContent = current.inputClosedReason || "Stdin closed";
         } else if (pending === "send") {
@@ -254,6 +339,8 @@
         render();
         output.scrollTop = output.scrollHeight;
 
+        void requestDeadline("deadline-state");
+
         if (!input.disabled) input.focus({ preventScroll: true });
         else hideButton.focus({ preventScroll: true });
     }
@@ -275,6 +362,8 @@
     function beginRun(enabled) {
         stopMovement();
 
+        deadlineRequest = null;
+        terminationPendingId = null;
         current = null;
         accepting = enabled === true;
         hiddenByUser = false;
@@ -288,6 +377,8 @@
 
     function finishRun() {
         accepting = false;
+        deadlineRequest = null;
+        terminationPendingId = null;
 
         const wasActive = !!current?.active;
 
@@ -329,6 +420,8 @@
             current = snapshot;
             pending = null;
             stopping = false;
+            deadlineRequest = null;
+            terminationPendingId = null;
             hiddenByUser = false;
             actionError = "";
             input.value = "";
@@ -353,6 +446,8 @@
         if (!current.active) {
             pending = null;
             stopping = false;
+            deadlineRequest = null;
+            terminationPendingId = null;
 
             // Keep the final transcript, but return the workspace to the user.
             // Hiding also releases active drag/resize operations.
@@ -441,7 +536,127 @@
         }
     }
 
-    opener.addEventListener("click", show);
+    async function requestDeadline(action) {
+        const reading = action === "deadline-state";
+
+        if (reading) {
+            if (panel.hidden || !deadlineAvailable() || deadlineRequest) return;
+        } else {
+            if (!canAdjustDeadline()) return;
+        }
+
+        // An explicit action supersedes an outstanding read. Its reply
+        // must not overwrite the state of this action or a later process.
+        const request = { id: current.id, action };
+
+        deadlineRequest = request;
+
+        if (!reading) {
+            actionError = "";
+            render();
+        }
+
+        function isCurrentRequest() {
+            return deadlineRequest === request &&
+                current?.id === request.id && deadlineAvailable();
+        }
+
+        try {
+            const operation = reading
+                ? api.getInteractionDeadline
+                : action === "pause-deadline"
+                    ? api.pauseInteractionDeadline
+                    : api.resumeInteractionDeadline;
+
+            const result = await operation(request.id);
+
+            if (!isCurrentRequest()) return;
+
+            if (!result?.ok || result.deadline?.finite !== true) {
+                throw new Error(result?.error || "Unable to update section timeout.");
+            }
+
+            current = { ...current, deadline: result.deadline };
+        } catch (error) {
+            if (isCurrentRequest() && !reading) {
+                actionError = error.message || String(error);
+            }
+        } finally {
+            if (deadlineRequest === request) {
+                deadlineRequest = null;
+
+                if (current?.id === request.id && current.active) {
+                    render();
+                }
+            }
+        }
+    }
+
+    deadlineButton.addEventListener("click", () => {
+        if (!canAdjustDeadline()) return;
+
+        void requestDeadline(current.deadline.paused
+            ? "resume-deadline"
+            : "pause-deadline");
+    });
+
+    // No transcript polling, and no deadline IPC while the popup is hidden.
+    // The main process remains responsible for enforcing the actual clock.
+    window.setInterval(() => void requestDeadline("deadline-state"), 500);
+
+    async function terminateTool() {
+        if (!canTerminate()) return;
+
+        const id = current.id;
+
+        terminationPendingId = id;
+        actionError = "";
+        render();
+
+        try {
+            const result = await api.terminateInteraction(id);
+
+            if (current?.id !== id || !current.active) return;
+
+            if (!result?.ok) {
+                throw new Error(result?.error || "Tool termination failed.");
+            }
+
+            // The request is accepted, but the original tool still owns
+            // execution until its process tree and cleanup have settled.
+            current = {
+                ...current,
+                terminationRequested: true,
+                canTerminate: false,
+                inputOpen: false
+            };
+
+            input.value = "";
+        } catch (error) {
+            if (current?.id !== id || !current.active) return;
+
+            actionError = error.message || String(error);
+        } finally {
+            if (terminationPendingId === id) {
+                terminationPendingId = null;
+            }
+
+            if (current?.id === id && current.active) {
+                render();
+            }
+        }
+    }
+
+    terminateButton.addEventListener("click", () => void terminateTool());
+
+    opener.addEventListener("click", () => {
+        if (current?.active) {
+            // Viewing is advisory and must never block opening the popup.
+            void api.viewInteraction(current.id).catch(() => {});
+        }
+
+        show();
+    });
     hideButton.addEventListener("click", hide);
 
     panel.addEventListener("keydown", event => {

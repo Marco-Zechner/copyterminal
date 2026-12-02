@@ -319,6 +319,14 @@
             <button id="interactiveProcessSend" type="submit" hidden disabled>Send</button>
         </form>
 
+        <div id="interactiveProcessDeadline" class="interactive-process-deadline" hidden>
+            <div class="interactive-deadline-details">
+                <span id="interactiveDeadlineStatus"></span>
+                <span id="interactiveDeadlineAllowance"></span>
+            </div>
+            <button id="interactiveDeadlineToggle" type="button" title="Pause the section timeout countdown, not the running process" disabled>Pause timeout</button>
+        </div>
+
         <div class="interactive-process-actions">
             <span id="interactiveProcessState" role="status" aria-live="polite">No active process</span>
             <label class="interactive-echo-option" title="Include submitted input in the terminal and Processed output, including History and copied logs. Disable before entering sensitive input.">
@@ -326,13 +334,14 @@
                 Echo &amp; record input
             </label>
             <button id="interactiveProcessEOF" type="button" title="Permanently close this process's stdin" disabled>Send EOF</button>
-            <button id="interactiveProcessStop" type="button" class="danger" disabled>Stop execution</button>
+            <button id="interactiveProcessTerminate" type="button" title="Terminate the current Agent tool and follow its section error policy" disabled hidden>Terminate tool</button>
+            <button id="interactiveProcessStop" type="button" class="danger" title="Cancel the entire execution regardless of section error policy" disabled>Stop run</button>
         </div>
 
         <div id="interactiveProcessError" class="interactive-process-error" role="alert" hidden></div>
 
         <div class="interactive-process-note">
-            Enter submits a line. Hide keeps the process running. Stop cancels the run. Section deadlines remain active.
+            Enter submits a line. Hide keeps the process running. Terminate tool follows the section error policy. Stop run cancels the entire execution. Timeout suspension is explicit and bounded.
         </div>
         <div class="interactive-process-note">
             Recorded input appears in the terminal, Processed output and History. Disable recording before entering sensitive input. Programs may still echo their own input.

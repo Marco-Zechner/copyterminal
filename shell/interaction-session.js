@@ -3,6 +3,7 @@ const { MAX_INPUT_BYTES } = require("./process-input");
 const { createPromptDetector } = require("./prompt-detector");
 
 const MAX_TRANSCRIPT_CHARS = 64 * 1024;
+const MAX_ARCHIVED_SESSIONS = 16;
 const UPDATE_INTERVAL_MS = 50;
 
 function failure(error) {
@@ -12,6 +13,62 @@ function failure(error) {
 function createInteractionRun({ owner, mode, cwd, publish, stop }) {
     let current = null;
     let finished = false;
+
+    const archivedSessions = [];
+    let omittedSessions = 0;
+
+    function getArchive() {
+        return Object.freeze({
+            sessions: Object.freeze([...archivedSessions]),
+            omittedSessions
+        });
+    }
+
+    function archiveSession(session) {
+        if (!session.engaged && !session.promptReason) return;
+
+        if (archivedSessions.length >= MAX_ARCHIVED_SESSIONS) {
+            archivedSessions.shift();
+            omittedSessions++;
+        }
+
+        // Retain transcript data only. Never retain process capabilities,
+        // pending operations, timers, or references to a live session.
+        archivedSessions.push(Object.freeze({
+            id: session.id,
+            mode,
+            identity: session.identity,
+            transcript: session.transcript,
+            omittedChars: session.omittedChars,
+            promptReason: session.promptReason,
+            terminationRequested: session.terminationRequested,
+            inputClosedReason: session.inputClosedReason
+        }));
+    }
+
+    function getDeadlineState(session) {
+        if (mode !== "agent" || !session.active || !session.inputOpen ||
+            session.terminationRequested ||
+            typeof session.capability.getDeadlineState !== "function" ||
+            typeof session.capability.pauseDeadline !== "function" ||
+            typeof session.capability.resumeDeadline !== "function") return null;
+
+        const deadline = session.capability.getDeadlineState();
+
+        return deadline?.finite === true ? deadline : null;
+    }
+
+    function resumeSessionDeadline(session) {
+        // Closing input or the session must release a suspension even
+        // when closure originates outside an explicit renderer operation.
+        try {
+            if (session.capability.getDeadlineState?.()?.paused === true) {
+                session.capability.resumeDeadline?.();
+            }
+        } catch (error) {
+            console.warn(`Unable to resume interaction deadline: ${error.message}`);
+        }
+    }
 
     function snapshot(session, type) {
         return {
@@ -23,6 +80,11 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
             active: session.active,
             inputOpen: session.inputOpen,
             inputClosedReason: session.inputClosedReason,
+            canTerminate: mode === "agent" && session.active &&
+                !session.terminationRequested &&
+                typeof session.capability.terminate === "function",
+            terminationRequested: session.terminationRequested,
+            deadline: getDeadlineState(session),
             promptReason: session.promptReason,
             transcript: session.transcript,
             omittedChars: session.omittedChars
@@ -93,6 +155,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
         session.detector.dispose();
         session.inputClosedReason = String(reason || "Process input is closed.");
 
+        resumeSessionDeadline(session);
         update(session);
     }
 
@@ -109,6 +172,8 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
         // Invalidate ownership before publishing the final snapshot.
         current = null;
 
+        resumeSessionDeadline(session);
+        archiveSession(session);
         deliver(session, "close");
     }
 
@@ -132,7 +197,9 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
             active: true,
             inputOpen: true,
             inputClosedReason: null,
+            engaged: false,
             inputPending: false,
+            terminationRequested: false,
             promptReason: null,
             detector: null,
             transcript: "",
@@ -179,16 +246,82 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
         }
 
         try {
+            if (request.action === "view") {
+                // Manual access is relevant even when the program's
+                // prompt was not recognized or no input was submitted.
+                session.engaged = true;
+                return { ok: true };
+            }
+
             if (request.action === "stop") {
+                session.engaged = true;
                 return await stop();
             }
 
-            if (request.action !== "send" && request.action !== "end") {
+            if (request.action === "terminate") {
+                if (mode !== "agent" || typeof session.capability.terminate !== "function") {
+                    return failure("Individual tool termination is unavailable.");
+                }
+
+                if (session.terminationRequested) {
+                    return failure("Tool termination is already pending.");
+                }
+
+                const result = session.capability.terminate();
+
+                if (result?.ok === true) {
+                    session.engaged = true;
+                    session.terminationRequested = true;
+                    session.detector.dispose();
+                    closeInput(session, "Interactive tool termination requested.");
+                    update(session);
+                }
+
+                return result;
+            }
+
+            if (session.terminationRequested) {
+                return failure("This interactive tool is being terminated.");
+            }
+
+            const deadlineOperation = ["deadline-state", "pause-deadline", "resume-deadline"]
+                .includes(request.action);
+
+            if (request.action !== "send" && request.action !== "end" && !deadlineOperation) {
                 return failure("Unknown interactive process operation.");
             }
 
             if (!session.inputOpen) {
                 return failure(session.inputClosedReason || "Process input is closed.");
+            }
+
+            if (deadlineOperation) {
+                const deadline = getDeadlineState(session);
+
+                if (!deadline) {
+                    return failure("Section timeout controls are unavailable.");
+                }
+
+                // Reading the clock does not affect execution or reset
+                // the suspension allowance.
+                if (request.action === "deadline-state") {
+                    return { ok: true, deadline };
+                }
+
+                if (session.inputPending) {
+                    return failure("A process input operation is already pending.");
+                }
+
+                const result = request.action === "pause-deadline"
+                    ? session.capability.pauseDeadline()
+                    : session.capability.resumeDeadline();
+
+                if (result?.ok === true) {
+                    session.engaged = true;
+                    update(session);
+                }
+
+                return result;
             }
 
             if (session.inputPending) {
@@ -210,6 +343,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
                     return failure("Invalid local echo option.");
                 }
 
+                session.engaged = true;
                 session.inputPending = true;
                 session.detector.reset();
 
@@ -236,6 +370,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
                 }
             }
 
+            session.engaged = true;
             session.inputPending = true;
             session.detector.reset();
 
@@ -256,11 +391,13 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
     }
 
     function finish() {
-        if (finished) return;
+        if (!finished) {
+            finished = true;
 
-        finished = true;
+            if (current) closeSession(current);
+        }
 
-        if (current) closeSession(current);
+        return getArchive();
     }
 
     return Object.freeze({ attach, operate, finish });
@@ -269,5 +406,6 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
 module.exports = {
     createInteractionRun,
     MAX_TRANSCRIPT_CHARS,
+    MAX_ARCHIVED_SESSIONS,
     UPDATE_INTERVAL_MS
 };

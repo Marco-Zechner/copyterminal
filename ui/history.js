@@ -1092,6 +1092,10 @@
         appendTestResults(parent, section.testResults, section.id, section.title,
             navigable ? entry : null);
 
+        if (entry?.mode === "agent") {
+            appendInteractionTranscripts(parent, entry, section, depth);
+        }
+
         const outputStats = section.outputStats;
 
         if (outputStats && (outputStats.omittedChars || outputStats.truncatedLines)) {
@@ -1135,7 +1139,127 @@
         }
     }
 
+    let transcriptViewer = null;
+
+    function showInteractionTranscript(entry, session, origin = null) {
+        if (!entries.includes(entry) || entry.status === "running") return;
+        if (!entry.interactionArchive?.sessions.includes(session)) return;
+
+        transcriptViewer?.dialog.close();
+
+        const dialog = document.createElement("dialog");
+        dialog.className = "history-transcript-viewer";
+        dialog.setAttribute("aria-label", "Historical interaction transcript");
+
+        const header = document.createElement("div");
+        header.className = "history-transcript-header";
+
+        const title = document.createElement("strong");
+        title.className = "history-transcript-title";
+        title.textContent = "Interaction transcript · Read-only";
+
+        const close = document.createElement("button");
+        close.type = "button";
+        close.textContent = "Close";
+        close.addEventListener("click", () => dialog.close());
+
+        header.append(title, close);
+
+        const identity = document.createElement("div");
+        identity.className = "history-transcript-identity";
+        identity.textContent = [
+            origin?.title ?? "Shell execution",
+            `Status: ${origin?.status ?? entry.status}`,
+            `Root: ${session.identity.cwd}`,
+            new Date(entry.startedAt).toLocaleString()
+        ].join("\n");
+
+        const notice = document.createElement("div");
+        notice.className = "history-transcript-notice";
+        notice.textContent = session.omittedChars > 0
+            ? `${session.omittedChars.toLocaleString()} earlier transcript characters omitted.`
+            : "Recorded interaction · Independent of the section output budget.";
+
+        const output = document.createElement("pre");
+        output.className = "history-transcript-output";
+        output.tabIndex = 0;
+        output.textContent = session.transcript;
+
+        const actions = document.createElement("div");
+        actions.className = "history-transcript-actions";
+
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.textContent = "Copy transcript";
+        copy.disabled = !session.transcript.length;
+
+        copy.addEventListener("click", async () => {
+            try {
+                await window.copyTerminal.copy(session.transcript);
+                copy.textContent = "Copied";
+            } catch {
+                copy.textContent = "Copy failed";
+            }
+        });
+
+        actions.append(copy);
+        dialog.append(header, identity, notice, output, actions);
+
+        dialog.addEventListener("keydown", event => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                dialog.close();
+            }
+        });
+
+        dialog.addEventListener("close", () => {
+            if (transcriptViewer?.dialog === dialog) transcriptViewer = null;
+            dialog.remove();
+        });
+
+        document.body.append(dialog);
+
+        transcriptViewer = { dialog, entry };
+
+        // This is a separate read-only viewer, not the live terminal.
+        // Do not change execution mode, selected root or input ownership.
+        dialog.show();
+    }
+
+    function appendInteractionTranscripts(parent, entry, origin = null, depth = 0) {
+        if (!entry?.interactionArchive || entry.status === "running") return;
+
+        const sessions = entry.interactionArchive.sessions.filter(session =>
+            entry.mode === "shell"
+                ? origin === null
+                : origin !== null && session.identity.toolId === origin.id);
+
+        for (const session of sessions) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "history-transcript-button";
+            button.dataset.historyTranscript = session.id;
+            button.dataset.historyTranscriptOrigin = origin?.id ?? "shell";
+
+            const length = session.transcript.length.toLocaleString();
+            button.textContent = `Transcript · ${length} chars${session.omittedChars ? " · truncated" : ""}`;
+            button.title = "View recorded interaction without loading the run.";
+
+            indentHistoryRow(button, depth);
+
+            button.addEventListener("click", () => {
+                showInteractionTranscript(entry, session, origin);
+            });
+
+            parent.append(button);
+        }
+    }
+
     function render() {
+        if (transcriptViewer && !entries.includes(transcriptViewer.entry)) {
+            transcriptViewer.dialog.close();
+        }
+
         list.replaceChildren();
 
         if (!entries.length) {
@@ -1208,6 +1332,15 @@
                 if (entry.mode === "shell") {
                     appendTestResults(details, entry.testResults, entry.shellNavigation.id,
                         "Shell execution", entry);
+
+                    appendInteractionTranscripts(details, entry);
+                }
+
+                if (entry.interactionArchive?.omittedSessions > 0) {
+                    const omitted = document.createElement("div");
+                    omitted.className = "history-summary history-transcript-omission";
+                    omitted.textContent = `${entry.interactionArchive.omittedSessions.toLocaleString()} interaction transcripts omitted`;
+                    details.append(omitted);
                 }
 
                 const summary = document.createElement(entry.mode === "shell" ? "button" : "div");
@@ -1534,10 +1667,71 @@
         render();
     }
 
-    function finish({ code, signal, testResults }) {
+    function retainInteractionArchive(entry, archive) {
+        const sessions = [];
+        const seen = new Set();
+
+        const supplied = Array.isArray(archive?.sessions) ? archive.sessions : [];
+        let omittedSessions = knownTestCount(archive?.omittedSessions) ? archive.omittedSessions : 0;
+
+        omittedSessions += Math.max(0, supplied.length - 16);
+
+        for (const session of supplied.slice(-16)) {
+            const identity = session?.identity;
+
+            if (!session || session.mode !== entry.mode ||
+                typeof session.id !== "string" || !session.id ||
+                seen.has(session.id) ||
+                typeof session.transcript !== "string" ||
+                session.transcript.length > 65536 ||
+                !knownTestCount(session.omittedChars) ||
+                !identity || typeof identity.cwd !== "string") {
+                omittedSessions++;
+                continue;
+            }
+
+            if (entry.mode === "agent") {
+                const section = entry.sections.find(item => item.id === identity.sectionId);
+                const tool = section?.children.find(item => item.id === identity.toolId);
+
+                if (!tool || !["pwsh", "exec"].includes(identity.toolName) ||
+                    entry.input?.[tool.moduleIndex]?.type !== identity.toolName) {
+                    omittedSessions++;
+                    continue;
+                }
+            } else if (identity.toolName !== "shell") {
+                omittedSessions++;
+                continue;
+            }
+
+            seen.add(session.id);
+
+            // Explicitly copy transcript data only. Even a malformed
+            // archive must not introduce live process state into History.
+            sessions.push({
+                id: session.id,
+                mode: session.mode,
+                identity: {
+                    sectionId: identity.sectionId ?? null,
+                    toolId: identity.toolId ?? null,
+                    toolName: identity.toolName,
+                    cwd: identity.cwd
+                },
+                transcript: session.transcript,
+                omittedChars: session.omittedChars,
+                terminationRequested: session.terminationRequested === true
+            });
+        }
+
+        return { sessions, omittedSessions };
+    }
+
+    function finish({ code, signal, testResults, interactionArchive }) {
         if (!current) return;
 
         const entry = current;
+
+        entry.interactionArchive = retainInteractionArchive(entry, interactionArchive);
 
         entry.code = code;
         entry.signal = signal;

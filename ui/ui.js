@@ -1338,12 +1338,14 @@
         appendOutput(text, stream, processedText, value);
     });
 
-    window.copyTerminal.onExit(({ code, signal, gitTracking, testResults }) => {
+    window.copyTerminal.onExit(({ code, signal, gitTracking, testResults, interactionArchive }) => {
         finishShellRun({ code, signal, gitTracking });
 
         void gitStatusController?.refresh();
         finishRunOutput();
-        window.RunHistory.finish({ code, signal: state.stopRequested ? "stopped" : signal, testResults });
+        window.RunHistory.finish({
+            code, signal: state.stopRequested ? "stopped" : signal, testResults, interactionArchive
+        });
 
         // History finalizes partial Shell lines and execution states
         // after finishRunOutput has flushed the visible text.

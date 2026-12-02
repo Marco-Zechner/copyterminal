@@ -338,6 +338,21 @@ Task 18 remains the final integration and regression task.
 
 These are proposed follow-up tasks. Task 17 itself remains a research and design task.
 
+## Implemented lifecycle decisions
+
+Tasks 17A through 17E implemented the redirected-stream approach using PowerShell 7.6 LTS. The following implementation decisions supersede conflicting provisional recommendations in the original design:
+
+- Auto is the default input policy. Non-interactive remains an explicit override.
+- Prompt recognition is heuristic. It never automatically submits input, cancels execution or suspends a deadline.
+- Echo & record input defaults to enabled. Recorded answers appear in the interactive transcript and Processed output, but not as synthetic input in Raw output. Users can disable recording before sensitive input.
+- Terminate tool cancels only the active Agent process tool. After termination settles, its section error policy determines continuation. Individual termination contributes an interrupted tool and a nonzero batch result.
+- Stop run cancels the entire execution regardless of section policy.
+- Finite Agent deadlines can be explicitly suspended. Suspension preserves execution time, consumes a cumulative 15-minute allowance per section and automatically expires. Input closure, termination and tool completion release suspension; hiding the popup does not.
+- History retains up to 16 relevant interaction transcripts per run, each bounded to 65,536 UTF-16 code units. Archived transcripts are read-only and independent of normal output budgets and live process capabilities.
+- The implementation remains pipe-based. ConPTY and persistent terminal sessions have not been introduced.
+
+Task 17E records the implementation, automated regression results and manual acceptance evidence in 17E-interactive-execution-lifecycle.md.
+
 ## 13. Recommendation
 
 Migrate to modern PowerShell independently, then prototype interactive communication using existing process pipes.

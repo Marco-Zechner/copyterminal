@@ -55,6 +55,155 @@ function fixture(t) {
     };
 }
 
+function deadlineFixture(t, timeout = 1000) {
+    const f = fixture(t);
+    const { createSectionDeadline } = require("../agent/section-deadline");
+
+    let time = 0;
+
+    const clock = createSectionDeadline(timeout, {
+        now: () => time,
+        maxPauseMs: 500
+    });
+
+    const capability = {
+        ...f.capability,
+        getDeadlineState: clock.snapshot,
+        pauseDeadline() {
+            return clock.pause()
+                ? { ok: true, deadline: clock.snapshot() }
+                : { ok: false, error: "Cannot pause" };
+        },
+        resumeDeadline() {
+            return clock.resume()
+                ? { ok: true, deadline: clock.snapshot() }
+                : { ok: false, error: "Cannot resume" };
+        },
+        terminate: () => ({ ok: true })
+    };
+
+    return {
+        ...f,
+        clock,
+        capability,
+        advance: ms => { time += ms; }
+    };
+}
+
+test("Deadline operations require the original session and sender", async t => {
+    const f = deadlineFixture(t);
+    const s = f.attach({}, f.capability);
+
+    assert.equal(f.events.at(-1).deadline.finite, true);
+
+    for (const action of ["deadline-state", "pause-deadline", "resume-deadline"]) {
+        assert.equal((await f.run.operate({}, { id: s.id, action })).ok, false);
+        assert.equal((await f.run.operate(f.owner, { id: "wrong", action })).ok, false);
+    }
+
+    assert.equal(f.clock.snapshot().paused, false);
+
+    const paused = await s.operate("pause-deadline");
+
+    assert.equal(paused.ok, true);
+    assert.equal(paused.deadline.paused, true);
+    assert.equal(f.events.at(-1).deadline.paused, true);
+
+    f.advance(200);
+
+    const read = await s.operate("deadline-state");
+
+    assert.deepEqual(read.deadline, {
+        finite: true,
+        paused: true,
+        remainingMs: 1000,
+        pauseRemainingMs: 300
+    });
+
+    assert.equal((await s.operate("pause-deadline")).ok, false);
+    assert.equal((await s.operate("resume-deadline")).ok, true);
+    assert.equal(f.clock.snapshot().paused, false);
+    assert.equal(f.clock.snapshot().pauseRemainingMs, 300);
+});
+
+test("Deadline reads report automatic resumption when the allowance expires", async t => {
+    const f = deadlineFixture(t);
+    const s = f.attach({}, f.capability);
+
+    assert.equal((await s.operate("pause-deadline")).ok, true);
+
+    f.advance(700);
+
+    const result = await s.operate("deadline-state");
+
+    assert.deepEqual(result.deadline, {
+        finite: true,
+        paused: false,
+        remainingMs: 800,
+        pauseRemainingMs: 0
+    });
+
+    assert.equal((await s.operate("pause-deadline")).ok, false);
+});
+
+test("Unlimited sessions do not expose timeout controls", async t => {
+    const f = deadlineFixture(t, null);
+    const s = f.attach({}, f.capability);
+
+    assert.equal(f.events.at(-1).deadline, null);
+
+    for (const action of ["deadline-state", "pause-deadline", "resume-deadline"]) {
+        assert.equal((await s.operate(action)).ok, false);
+    }
+
+    assert.equal((await s.operate("send", "answer\r\n")).ok, true);
+});
+
+test("Sessions without deadline capabilities do not expose timeout controls", async t => {
+    const f = fixture(t);
+    const s = f.attach();
+
+    assert.equal(f.events.at(-1).deadline, null);
+    assert.equal((await s.operate("deadline-state")).ok, false);
+    assert.equal((await s.operate("pause-deadline")).ok, false);
+});
+
+for (const closure of ["external", "end", "terminate", "close", "finish"]) {
+    test(`Deadline suspension is released by ${closure} closure`, async t => {
+        const f = deadlineFixture(t);
+        const s = f.attach({}, f.capability);
+
+        assert.equal((await s.operate("pause-deadline")).ok, true);
+
+        f.advance(100);
+
+        if (closure === "external") {
+            s.observer.inputClosed("Input pipe closed.");
+        } else if (closure === "close") {
+            s.observer.close();
+        } else if (closure === "finish") {
+            f.run.finish();
+        } else {
+            assert.equal((await s.operate(closure)).ok, true);
+        }
+
+        assert.equal(f.clock.snapshot().paused, false);
+        assert.equal(f.clock.snapshot().pauseRemainingMs, 400);
+        assert.equal(f.events.at(-1).deadline, null);
+        assert.equal((await s.operate("pause-deadline")).ok, false);
+
+        if (closure === "close") {
+            const next = f.attach({}, f.capability);
+
+            assert.equal((await s.operate("pause-deadline")).ok, false);
+            assert.equal((await s.operate("resume-deadline")).ok, false);
+            assert.equal((await next.operate("pause-deadline")).ok, true);
+
+            next.observer.close();
+        }
+    });
+}
+
 test("Interactive sessions publish original execution identity without exposing capabilities", t => {
     const f = fixture(t);
 

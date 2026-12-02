@@ -107,7 +107,7 @@ function finish(mode, result) {
 
     finishingRun = true;
 
-    activeInteraction?.finish();
+    const interactionArchive = activeInteraction?.finish();
     activeInteraction = null;
 
     void (async () => {
@@ -121,7 +121,7 @@ function finish(mode, result) {
 
         try {
             if (sender && !sender.isDestroyed()) {
-                sender.send("terminal:exit", { ...result, gitTracking });
+                sender.send("terminal:exit", { ...result, gitTracking, interactionArchive });
             }
         } catch (error) {
             console.warn(`Unable to deliver execution result: ${error.message}`);

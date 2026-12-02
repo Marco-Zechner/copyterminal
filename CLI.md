@@ -24,7 +24,7 @@ The workspace defaults to the Auto input policy. Shell and Agent pwsh/exec proce
 
 Likely input prompts automatically open the interactive terminal. The Interaction button is available during execution even when prompt recognition misses an input request.
 
-The terminal supports line-oriented input, optional input recording, explicit EOF, hiding, dragging and resizing. Hiding does not stop the original process. Stop cancels the entire run.
+The terminal supports line-oriented input, optional input recording, explicit EOF, hiding, dragging and resizing. Hiding does not stop the original process. Stop run cancels the entire execution. In Agent mode, Terminate tool cancels only the active process tool and follows its section error policy after termination settles.
 
 Echo & record input is enabled by default. Submitted lines then appear in the terminal and Processed output, including History and copied Processed logs. Disable recording before entering sensitive input. Raw output preserves the original process output. Programs may independently echo their own input regardless of this setting.
 
@@ -34,7 +34,21 @@ The Non-interactive input policy is available for scripts that expect immediate 
 
 Auto uses ErrorActionPreference=Stop by default, so unhandled PowerShell errors may terminate scripts earlier than under Non-interactive execution. Explicit error preference overrides can affect failure detection.
 
-Automatic prompt detection is heuristic. No input, EOF or cancellation is automatically initiated solely because a program appears to be waiting. Section deadlines remain active.
+Automatic prompt detection is heuristic. No input, EOF or cancellation is automatically initiated solely because a program appears to be waiting.
+
+Finite Agent section deadlines can be explicitly paused and resumed from the interactive terminal. A cumulative 15-minute suspension allowance per section limits the extension. The process itself continues running. Closing input, terminating or completing the tool releases the suspension; hiding the popup does not.
+
+### Historical interaction transcripts
+
+Completed executions retain individual transcripts for relevant interactive processes. Agent transcripts are associated with their original tools; Shell transcripts are associated with their original run.
+
+Expand the corresponding History entry and select Transcript to open a separate read-only viewer. Copy transcript copies the retained text without loading or executing the historical command.
+
+Transcripts are retained independently of ordinary Processed output budgets, including zero-character section budgets. Each execution retains up to 16 relevant sessions, and each transcript retains up to 65,536 UTF-16 code units. Earlier omitted data is indicated explicitly.
+
+Archives are in memory and follow the existing five-run History retention policy. They are not restored after an application restart.
+
+Disable Echo & record input before submitting sensitive information. The application does not locally record unrecorded input, but a program may still emit that information independently.
 
 The interactive terminal uses redirected streams, not a pseudoterminal. Programs requiring a real console or Read-Host may not work.
 

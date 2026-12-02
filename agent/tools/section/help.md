@@ -62,6 +62,22 @@ Timeout cancels active work, waits for it to settle and ends the section. With e
 
 Filesystem cancellation is cooperative. User Stop overrides section policies.
 
+The interactive terminal's Terminate tool action cancels only the active Agent process tool. The tool is marked interrupted, and execution waits for cancellation and cleanup before applying the section error policy.
+
+An individually terminated tool causes a nonzero final batch result, including when later tools succeed. If the section deadline expires during termination, normal timeout handling takes precedence.
+
+Stop run cancels the entire execution regardless of section policy.
+
+### Interactive timeout suspension
+
+For a finite section timeout, the interactive terminal exposes Pause timeout and Resume timeout.
+
+Pausing preserves the remaining cumulative execution time. It does not pause the process itself. Each section has a shared cumulative suspension allowance of 15 minutes, after which the normal timeout resumes automatically.
+
+Closing stdin, terminating the tool or completing the tool releases the suspension. Hiding the popup does not release it. Subsequent tools inherit the remaining execution time and unused allowance.
+
+Automatic prompt detection does not pause deadlines. Whole-run Stop remains effective during suspension.
+
 Previously completed changes are not rolled back.
 
 ## Output processing

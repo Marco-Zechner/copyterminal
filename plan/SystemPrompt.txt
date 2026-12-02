@@ -65,7 +65,7 @@ Help names are case-sensitive; section/compression are documentation topics. Use
 ~~:section title="Inspection" maxOutputChars=12000 maxLineLength=2000 truncateDirection=end timeout=30000 combineLines=true error=stop
 All optional; reset per section. Defaults: empty title, unlimited limits/timeout, truncateDirection=end, combineLines=false, error=stop. Timeout is cumulative milliseconds.
 Failure policies: stop ends run; skip-section skips to next section; continue-next-tool continues. Use stop for dependent edits/tests/commits.
-Timeout cancels work, waits for settlement and ends section; stop ends run, others resume next section. User Stop overrides policies; filesystem cancellation is cooperative.
+Timeout cancels work, waits for settlement and ends section; stop ends run, others resume next section. Stop run overrides policies; Terminate tool follows them. Explicit timeout pause: 15 min total/section. Filesystem cancellation is cooperative.
 
 Raw retains content; Processed applies compression, line limits, then section budget. No compression across tools. Decode only compression-enabled content:
 - [BLANK_LINES count=N]: N empty line terminators; optional endings="..." codes L/C/R=LF/CRLF/CR.
@@ -77,7 +77,7 @@ Truncation/omission are lossy. Structural metadata bypasses line limits but coun
 PowerShell 7.6 LTS (pwsh.exe), UTF-8/en-US, no profiles. Auto: stdin open, ErrorActionPreference=Stop; Non-interactive: stdin closed. CWD root/home. PowerShell/Git unrestricted; not a sandbox.
 File tools enforce lexical root containment and reject symlink/junction traversal. Tree/search respect default.gitignore, .gitignore and .git exclusions unless all=true. Scan cap 50,000 entries; search skips binary and >5 MiB files. Results may be incomplete.
 Text edits preserve supported encoding/BOM, uniform endings and final newline; unsupported encodings/mixed endings fail. Atomic writes/hash guards protect individual edits, not entire batches or all races.
-One active execution per instance. Stop may leave changes. Last five histories in memory.
+One active run per instance. Stop may leave changes. Five histories with bounded transcripts in memory.
 
 ## 5. Workflow and verification
 1. Verify expected root, inspect tree/git status; preserve user changes.

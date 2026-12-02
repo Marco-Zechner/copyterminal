@@ -1,6 +1,6 @@
 const path = require("node:path");
 const os = require("node:os");
-const { performance } = require("node:perf_hooks");
+const { createSectionDeadline } = require("../../section-deadline");
 
 const MAX_TIMER_DELAY = 2147483647;
 const ROOT_GUARDS = new Set(["verify-root", "switch-root"]);
@@ -152,7 +152,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function remainingTime(section) {
-        return Math.max(0, section.deadline - performance.now());
+        return section.clock.remainingTime();
     }
 
     function checkDeadline(section) {
@@ -173,11 +173,17 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
     }
 
     function scheduleDeadline(section) {
-        if (!Number.isFinite(section.deadline) || state.stopped || state.activeSection !== section) return;
+        clearDeadlineTimer(section);
+
+        if (!Number.isFinite(section.clock.deadline) ||
+            state.stopped || state.activeSection !== section) return;
 
         if (checkDeadline(section)) return;
 
-        const delay = Math.min(MAX_TIMER_DELAY, Math.max(1, Math.ceil(remainingTime(section))));
+        // During suspension, wake up when the remaining pause allowance
+        // expires. The clock then resumes the original deadline automatically.
+        const delay = Math.min(MAX_TIMER_DELAY,
+            Math.max(1, Math.ceil(section.clock.nextCheckDelay())));
 
         section.timer = setTimeout(() => {
             section.timer = undefined;
@@ -192,9 +198,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         section.status = "running";
         section.timedOut = false;
 
-        section.deadline = Number.isFinite(section.settings.timeout)
-            ? performance.now() + section.settings.timeout
-            : Infinity;
+        section.clock = createSectionDeadline(section.settings.timeout);
 
         scheduleDeadline(section);
 
@@ -302,8 +306,15 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         let error = null;
         let exitCode;
         let streamedOutput = false;
+        let locallyTerminated = false;
 
         item.testResultCapture = createTestResultCapture();
+
+        function resumeToolDeadline() {
+            if (section.clock.resume()) {
+                scheduleDeadline(section);
+            }
+        }
 
         function checkpoint() {
             checkDeadline(section);
@@ -336,7 +347,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     ...rootCapabilities,
                     signal: controller.signal,
                     sectionSettings: section.settings,
-                    deadline: section.deadline,
+                    get deadline() { return section.clock.deadline; },
                     remainingTime: () => remainingTime(section),
                     checkpoint,
                     validCodeBlock: module.validCodeBlock,
@@ -346,6 +357,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             function isCurrent() {
                                 return activeRun === state &&
                                     !state.stopped &&
+                                    !locallyTerminated &&
                                     item.status === "running" &&
                                     state.activeController === controller &&
                                     !controller.signal.aborted &&
@@ -367,7 +379,59 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
                             const inputCapability = Object.freeze({
                                 send: (value, echo = false) => invoke(() => capability.send(value, echo === true)),
-                                end: () => invoke(() => capability.end())
+                                end: () => invoke(() => {
+                                    resumeToolDeadline();
+                                    return capability.end();
+                                }),
+                                getDeadlineState: () => section.clock.snapshot(),
+                                pauseDeadline: () => {
+                                    if (!isCurrent()) {
+                                        return { ok: false, error: "This Agent process is no longer active." };
+                                    }
+
+                                    if (!section.clock.pause()) {
+                                        return { ok: false, error: "Section timeout cannot be paused." };
+                                    }
+
+                                    scheduleDeadline(section);
+
+                                    return { ok: true, deadline: section.clock.snapshot() };
+                                },
+                                resumeDeadline: () => {
+                                    if (!isCurrent()) {
+                                        return { ok: false, error: "This Agent process is no longer active." };
+                                    }
+
+                                    if (!section.clock.resume()) {
+                                        return { ok: false, error: "Section timeout is not paused." };
+                                    }
+
+                                    scheduleDeadline(section);
+
+                                    return { ok: true, deadline: section.clock.snapshot() };
+                                },
+                                ...(typeof capability.terminate === "function" ? {
+                                    terminate: () => {
+                                        if (!isCurrent()) {
+                                            return {
+                                                ok: false,
+                                                error: "This Agent process is no longer active."
+                                            };
+                                        }
+
+                                        // The process capability accepts termination
+                                        // synchronously. Settlement remains part of
+                                        // the original awaited tool execution.
+                                        const result = capability.terminate();
+
+                                        if (result?.ok === true) {
+                                            locallyTerminated = true;
+                                            resumeToolDeadline();
+                                        }
+
+                                        return result;
+                                    }
+                                } : {})
                             });
 
                             const identity = Object.freeze({
@@ -405,6 +469,10 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 });
 
                 stats.returnedToolCalls++;
+
+                // Suspension belongs to the interactive tool, not to
+                // subsequent tools in the same section.
+                resumeToolDeadline();
 
                 if (!state.stopped && !checkDeadline(section)) {
                     const result = validateToolResult(rawResult);
@@ -451,7 +519,9 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     if (!result.ok) {
                         error = result.error;
 
-                        if (!result.output) emitStructural(`[Tool error] ${error}\r\n`);
+                        if (!result.output && !locallyTerminated) {
+                            emitStructural(`[Tool error] ${error}\r\n`);
+                        }
                     }
                 }
             }
@@ -461,6 +531,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 emitStructural(`[Tool error] ${error}\r\n`);
             }
         } finally {
+            resumeToolDeadline();
             state.activeController = null;
         }
 
@@ -472,6 +543,20 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         if (checkDeadline(section)) {
             endTool(section, item, "interrupted", "Section deadline exceeded.", exitCode);
             return "interrupted";
+        }
+
+        if (locallyTerminated) {
+            const reason = "Interactive tool terminated by user.";
+
+            emitStructural(`[Tool interrupted] ${reason}\r\n`);
+            endTool(section, item, "interrupted", reason, exitCode);
+
+            event("section-failed", {
+                sectionId: section.id,
+                error: reason
+            });
+
+            return "terminated";
         }
 
         if (error) {
@@ -625,7 +710,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             break;
                         }
 
-                        if (status === "failed") {
+                        if (status === "failed" || status === "terminated") {
                             failed = true;
 
                             if (rootGuard || section.settings.error !== "continue-next-tool") {
@@ -700,7 +785,12 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 if (stoppedByTimeout) {
                     await finish(null, "timeout");
                 } else {
-                    await finish(stats.failedToolCalls > 0 || stats.timedOutSections > 0 ? 1 : 0, null);
+                    await finish(
+                        stats.failedToolCalls > 0 ||
+                        stats.interruptedToolCalls > 0 ||
+                        stats.timedOutSections > 0 ? 1 : 0,
+                        null
+                    );
                 }
             }
         } catch (error) {

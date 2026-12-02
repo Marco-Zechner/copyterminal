@@ -15,20 +15,57 @@ app.setPath("sessionData", profile);
 const uiDirectory = path.resolve(__dirname, "../../ui");
 const fixturePath = path.join(profile, "interaction-fixture.html");
 
-// Use the production markup and CSS, but isolate the popup controller
-// from unrelated workspace initialization for deterministic IPC tests.
+// Use the production markup, CSS, History model and popup controller,
+// but exclude unrelated workspace initialization for deterministic IPC tests.
 const source = fs.readFileSync(path.join(uiDirectory, "index.html"), "utf8");
+
+// Retain the production dependency order and original script attributes.
+// Include the complete shared model/highlighting chain, then only the
+// History and interaction controllers required by this fixture.
+const productionScripts = [...source.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)]
+    .map(match => match[0]);
+
+function scriptIndex(file) {
+    const index = productionScripts.findIndex(script => script.includes(`src="${file}"`));
+
+    if (index < 0) throw new Error(`Missing production script: ${file}`);
+
+    return index;
+}
+
+const firstSharedScript = scriptIndex("../agent/protocol.js");
+const lastSharedScript = scriptIndex("output-model.js");
+
+if (lastSharedScript < firstSharedScript) {
+    throw new Error("Unexpected production dependency order.");
+}
+
+const fixtureScripts = [
+    ...productionScripts.slice(firstSharedScript, lastSharedScript + 1),
+    ...[
+        "../agent/execution-identity.js",
+        "history.js",
+        "history-navigation.js",
+        "history-range.js",
+        "interactive-process.js"
+    ].map(file => productionScripts[scriptIndex(file)])
+].join("\n");
 
 const fixture = source
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
     .replace("<head>", `<head><base href="${pathToFileURL(uiDirectory + path.sep).href}">`)
-    .replace("</body>", '<script src="interactive-process.js"></script></body>');
+    .replace("</body>", `${fixtureScripts}\n</body>`);
 
 fs.writeFileSync(fixturePath, fixture, "utf8");
 
 const calls = [];
 let owner = null;
 let pendingReply = null;
+
+const { createSectionDeadline } = require("../../agent/section-deadline");
+const deadlines = new Map();
+
+let deadlineTime = 0;
 
 ipcMain.handle("root:load", () => ({
     ok: true, path: profile, source: "default"
@@ -53,6 +90,36 @@ ipcMain.handle("terminal:interaction-operation", async (event, request) => {
 
     if (request.value === "REJECT\r\n") {
         return { ok: false, error: "Simulated write failure" };
+    }
+
+    if (request.action === "terminate" && request.id === "reject-terminate") {
+        return { ok: false, error: "Simulated termination failure" };
+    }
+
+    if (["deadline-state", "pause-deadline", "resume-deadline"].includes(request.action)) {
+        const clock = deadlines.get(request.id);
+
+        if (!clock) return { ok: false, error: "No section deadline" };
+
+        if (request.action === "deadline-state") {
+            if (request.id === "deadline-delayed") {
+                return new Promise(resolve => { pendingReply = resolve; });
+            }
+
+            return { ok: true, deadline: clock.snapshot() };
+        }
+
+        if (request.id === "deadline-reject") {
+            return { ok: false, error: "Simulated pause failure" };
+        }
+
+        const ok = request.action === "pause-deadline"
+            ? clock.pause()
+            : clock.resume();
+
+        return ok
+            ? { ok: true, deadline: clock.snapshot() }
+            : { ok: false, error: "Deadline action rejected" };
     }
 
     return { ok: true };
@@ -84,6 +151,10 @@ async function verifyPopup() {
     const send = $("interactiveProcessSend");
 
     assert(controller, "Popup controller did not initialize.");
+    assert(window.RunHistory, "Production History model did not initialize.");
+    assert(window.OutputModel, "Output model did not initialize.");
+    assert(window.AgentExecutionIdentity, "Execution identity model did not initialize.");
+    assert(window.HistoryNavigation, "History navigation model did not initialize.");
     assert(panel.hidden, "Popup should start hidden.");
     assert($("interactionButton").disabled, "Interaction must start disabled.");
     const policy = $("executionInputPolicy");
@@ -611,6 +682,474 @@ async function main() {
         assert($("interactiveProcessStop").disabled, "Finished run still accepts Stop.");
     `);
 
+    await execute("window.InteractiveProcess.beginRun(true)");
+
+    snapshot("shell-termination", "open", "Enter value: ", {
+        mode: "shell",
+        canTerminate: false,
+        promptReason: "input-label"
+    });
+
+    await check("Shell exposes whole-run Stop but not individual tool termination", `
+        await until(() => !$("interactiveProcessPanel").hidden, "Shell popup unavailable.");
+
+        assert($("interactiveProcessTerminate").hidden, "Shell exposes Agent termination.");
+        assert(!$("interactiveProcessStop").disabled, "Shell Stop unavailable.");
+    `);
+
+    snapshot("shell-termination", "close", "SHELL FINISHED", {
+        mode: "shell",
+        canTerminate: false
+    });
+
+    snapshot("reject-terminate", "open", "Enter value: ", {
+        canTerminate: true,
+        terminationRequested: false,
+        promptReason: "input-label"
+    });
+
+    await check("Rejected tool termination restores input and termination controls", `
+        await until(() => !$("interactiveProcessPanel").hidden &&
+            !$("interactiveProcessTerminate").disabled, "Termination control unavailable.");
+
+        $("interactiveProcessInput").value = "unfinished answer";
+        $("interactiveProcessTerminate").click();
+
+        await until(() => !$("interactiveProcessError").hidden, "Termination error missing.");
+
+        assert($("interactiveProcessError").textContent.includes("Simulated termination failure"),
+            "Incorrect termination error.");
+
+        assert(!$("interactiveProcessTerminate").disabled, "Cannot retry termination.");
+        assert(!$("interactiveProcessInput").disabled, "Rejected termination disabled input.");
+        assert($("interactiveProcessInput").value === "unfinished answer", "Draft input lost.");
+        assert(!$("interactiveProcessStop").disabled, "Whole-run Stop unavailable.");
+    `);
+
+    assert(calls.at(-1)?.id === "reject-terminate" &&
+        calls.at(-1)?.action === "terminate", "Rejected termination targeted the wrong session.");
+
+    snapshot("reject-terminate", "close", "REJECTED SESSION FINISHED");
+
+    snapshot("terminate-after-eof", "open", "WAITING AFTER EOF", {
+        canTerminate: true,
+        terminationRequested: false,
+        inputOpen: false,
+        inputClosedReason: "Process input has been closed."
+    });
+
+    await check("Agent termination remains available after EOF", `
+        await until(() => $("interactiveProcessOutput").textContent === "WAITING AFTER EOF",
+            "EOF session unavailable.");
+
+        $("interactionButton").click();
+
+        assert(!$("interactiveProcessTerminate").hidden, "Agent termination is hidden.");
+        assert(!$("interactiveProcessTerminate").disabled, "EOF disabled termination.");
+        assert($("interactiveProcessInput").disabled, "EOF did not disable input.");
+        assert(!$("interactiveProcessStop").disabled, "EOF disabled whole-run Stop.");
+    `);
+
+    const operationsBeforeTermination = calls.length;
+
+    await check("Termination disables duplicate requests but retains whole-run Stop", `
+        $("interactiveProcessTerminate").click();
+        $("interactiveProcessTerminate").click();
+
+        await until(() => $("interactiveProcessState").textContent === "Terminating tool...",
+            "Termination status missing.");
+
+        assert($("interactiveProcessTerminate").disabled, "Duplicate termination possible.");
+        assert($("interactiveProcessSend").disabled, "Terminating process accepts input.");
+        assert($("interactiveProcessEOF").disabled, "Terminating process accepts EOF.");
+        assert(!$("interactiveProcessStop").disabled, "Whole-run Stop unavailable during termination.");
+    `);
+
+    const terminationDeadline = Date.now() + 4000;
+
+    while (calls.length === operationsBeforeTermination) {
+        if (Date.now() >= terminationDeadline) throw new Error("Termination did not reach IPC.");
+
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+
+    assert(calls.length === operationsBeforeTermination + 1,
+        "Duplicate termination request reached IPC.");
+
+    assert(calls.at(-1)?.id === "terminate-after-eof" &&
+        calls.at(-1)?.action === "terminate", "Termination targeted the wrong session.");
+
+    snapshot("terminate-after-eof", "update", "TERMINATION SETTLING", {
+        canTerminate: false,
+        terminationRequested: true,
+        inputOpen: false,
+        inputClosedReason: "Interactive tool termination requested."
+    });
+
+    await check("Terminating processes remain visible until settlement", `
+        await until(() => $("interactiveProcessOutput").textContent === "TERMINATION SETTLING",
+            "Settlement output missing.");
+
+        assert(!$("interactiveProcessPanel").hidden, "Terminal hid before process settlement.");
+        assert($("interactiveProcessTerminate").disabled, "Termination was reenabled.");
+        assert(!$("interactiveProcessStop").disabled, "Whole-run Stop unavailable.");
+    `);
+
+    snapshot("terminate-after-eof", "close", "TERMINATED", {
+        canTerminate: false,
+        terminationRequested: true
+    });
+
+    await check("Terminated tools hide automatically and retain readable output", `
+        await until(() => $("interactiveProcessOutput").textContent === "TERMINATED",
+            "Final termination transcript missing.");
+
+        assert($("interactiveProcessPanel").hidden, "Terminated popup remains open.");
+        assert($("interactiveProcessTerminate").disabled, "Finished tool is terminable.");
+
+        $("interactionButton").click();
+
+        assert($("interactiveProcessOutput").textContent === "TERMINATED",
+            "Terminated transcript could not be reopened.");
+
+        assert($("interactiveProcessInput").disabled, "Completed process accepts input.");
+        assert($("interactiveProcessStop").disabled, "Completed process accepts Stop.");
+
+        $("interactiveProcessHide").click();
+    `);
+
+    snapshot("after-termination", "open", "Next process: ", {
+        canTerminate: true,
+        terminationRequested: false,
+        promptReason: "input-label"
+    });
+
+    await check("Subsequent Agent tools have independent termination state", `
+        await until(() => !$("interactiveProcessPanel").hidden &&
+            $("interactiveProcessOutput").textContent === "Next process: ",
+            "Subsequent tool did not open.");
+
+        assert(!$("interactiveProcessTerminate").disabled, "Previous termination blocks new tool.");
+        assert(!$("interactiveProcessInput").disabled, "New tool cannot receive input.");
+        assert($("interactiveProcessState").textContent === "Stdin open",
+            "Previous termination status leaked into new tool.");
+    `);
+
+    snapshot("after-termination", "close", "NEXT PROCESS FINISHED");
+
+    await execute(`window.popupTest.until(
+        () => document.getElementById("interactiveProcessOutput").textContent === "NEXT PROCESS FINISHED",
+        "Subsequent process did not finish."
+    )`);
+
+    await execute("window.InteractiveProcess.beginRun(true)");
+
+    snapshot("unlimited-deadline", "open", "Enter value: ", {
+        deadline: null,
+        promptReason: "input-label"
+    });
+
+    await check("Unlimited sections do not display deadline controls", `
+        await until(() => !$("interactiveProcessPanel").hidden, "Unlimited session missing.");
+
+        assert($("interactiveProcessDeadline").hidden, "Unlimited section exposes timeout controls.");
+        assert($("interactiveDeadlineToggle").disabled, "Unlimited section permits pause.");
+    `);
+
+    snapshot("unlimited-deadline", "close", "UNLIMITED FINISHED");
+
+    const clock = createSectionDeadline(60000, {
+        now: () => deadlineTime
+    });
+
+    deadlines.set("deadline", clock);
+
+    snapshot("deadline", "open", "Enter value: ", {
+        deadline: clock.snapshot(),
+        promptReason: "input-label",
+        canTerminate: true
+    });
+
+    await check("Finite sections display backend deadline state", `
+        await until(() => !$("interactiveProcessDeadline").hidden, "Deadline controls missing.");
+
+        assert($("interactiveDeadlineStatus").textContent === "Timeout · 01:00 remaining",
+            "Wrong initial countdown.");
+
+        assert($("interactiveDeadlineAllowance").textContent === "Pause allowance: 15:00",
+            "Wrong initial pause allowance.");
+
+        assert(!$("interactiveDeadlineToggle").disabled, "Pause unavailable.");
+    `);
+
+    deadlineTime += 5000;
+
+    await check("Deadline countdown updates without any process output", `
+        await until(() => $("interactiveDeadlineStatus").textContent === "Timeout · 00:55 remaining",
+            "Countdown did not refresh.");
+    `);
+
+    await check("Pausing the deadline leaves the process and input active", `
+        $("interactiveDeadlineToggle").click();
+
+        await until(() => $("interactiveDeadlineToggle").textContent === "Resume timeout",
+            "Pause request did not settle.");
+
+        assert($("interactiveDeadlineStatus").textContent === "Timeout paused · 00:55 remaining",
+            "Remaining time was not preserved.");
+
+        assert(!$("interactiveProcessInput").disabled, "Pause disabled process input.");
+        assert(!$("interactiveProcessStop").disabled, "Pause disabled Stop.");
+        assert(!$("interactiveProcessTerminate").disabled, "Pause disabled termination.");
+    `);
+
+    assert(clock.snapshot().paused, "Renderer pause did not affect backend clock.");
+
+    deadlineTime += 5000;
+
+    await check("Pause allowance decreases while execution time stays frozen", `
+        await until(() => $("interactiveDeadlineAllowance").textContent === "Pause allowance: 14:55",
+            "Suspension allowance did not refresh.");
+
+        assert($("interactiveDeadlineStatus").textContent === "Timeout paused · 00:55 remaining",
+            "Execution deadline consumed paused time.");
+
+        $("interactiveProcessHide").click();
+    `);
+
+    const countBeforeHiddenWait = calls.filter(call =>
+        call.id === "deadline" && call.action === "deadline-state").length;
+
+    await new Promise(resolve => setTimeout(resolve, 750));
+
+    assert(calls.filter(call => call.id === "deadline" &&
+        call.action === "deadline-state").length === countBeforeHiddenWait,
+        "Hidden terminal continued polling its deadline.");
+
+    assert(clock.snapshot().paused, "Hiding implicitly resumed the deadline.");
+
+    await check("Reopening a paused process retains its deadline state", `
+        $("interactionButton").click();
+
+        await until(() => !$("interactiveProcessDeadline").hidden, "Deadline did not reopen.");
+
+        assert($("interactiveDeadlineToggle").textContent === "Resume timeout",
+            "Reopening lost the pause state.");
+
+        $("interactiveDeadlineToggle").click();
+
+        await until(() => $("interactiveDeadlineToggle").textContent === "Pause timeout",
+            "Resume request did not settle.");
+    `);
+
+    assert(!clock.snapshot().paused, "Explicit resume did not affect backend clock.");
+
+    await check("The same section can reuse its remaining suspension allowance", `
+        $("interactiveDeadlineToggle").click();
+
+        await until(() => $("interactiveDeadlineToggle").textContent === "Resume timeout",
+            "Second pause failed.");
+    `);
+
+    deadlineTime += 895000;
+
+    await check("Exhausted pause allowance resumes the deadline without output", `
+        await until(() => $("interactiveDeadlineToggle").textContent === "Pause timeout" &&
+            $("interactiveDeadlineToggle").disabled, "Allowance exhaustion was not reflected.");
+
+        assert($("interactiveDeadlineAllowance").textContent === "Pause allowance: 00:00",
+            "Exhausted allowance was not displayed.");
+
+        assert($("interactiveDeadlineStatus").textContent === "Timeout · 00:55 remaining",
+            "Automatic resumption changed remaining execution time.");
+    `);
+
+    snapshot("deadline", "close", "DEADLINE FINISHED", {
+        deadline: null
+    });
+
+    const rejectedClock = createSectionDeadline(60000, {
+        now: () => deadlineTime
+    });
+
+    deadlines.set("deadline-reject", rejectedClock);
+
+    snapshot("deadline-reject", "open", "Enter value: ", {
+        deadline: rejectedClock.snapshot(),
+        promptReason: "input-label"
+    });
+
+    await check("Rejected pause requests leave the deadline and input usable", `
+        await until(() => !$("interactiveProcessDeadline").hidden, "Deadline unavailable.");
+
+        $("interactiveDeadlineToggle").click();
+
+        await until(() => !$("interactiveProcessError").hidden, "Pause failure was not displayed.");
+
+        assert($("interactiveProcessError").textContent.includes("Simulated pause failure"),
+            "Incorrect pause error.");
+
+        assert(!$("interactiveDeadlineToggle").disabled, "Pause could not be retried.");
+        assert(!$("interactiveProcessInput").disabled, "Rejected pause disabled input.");
+    `);
+
+    assert(!rejectedClock.snapshot().paused, "Rejected pause modified the clock.");
+
+    snapshot("deadline-reject", "close", "REJECTED DEADLINE FINISHED");
+
+    const delayedClock = createSectionDeadline(60000, {
+        now: () => deadlineTime
+    });
+
+    deadlines.set("deadline-delayed", delayedClock);
+
+    snapshot("deadline-delayed", "open", "Enter value: ", {
+        deadline: delayedClock.snapshot(),
+        promptReason: "input-label"
+    });
+
+    const readDeadline = Date.now() + 4000;
+
+    while (!pendingReply) {
+        if (Date.now() >= readDeadline) throw new Error("Delayed deadline read did not reach IPC.");
+
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+
+    snapshot("deadline-delayed", "close", "DELAYED DEADLINE FINISHED");
+
+    snapshot("after-deadline", "open", "Enter another value: ", {
+        deadline: null,
+        promptReason: "input-label"
+    });
+
+    await check("A new process does not inherit the previous timeout controls", `
+        await until(() => $("interactiveProcessOutput").textContent === "Enter another value: ",
+            "New session missing.");
+
+        assert($("interactiveProcessDeadline").hidden, "Previous deadline leaked into successor.");
+    `);
+
+    pendingReply({
+        ok: true,
+        deadline: {
+            finite: true,
+            paused: true,
+            remainingMs: 5000,
+            pauseRemainingMs: 100000
+        }
+    });
+
+    pendingReply = null;
+
+    await check("Late deadline responses cannot modify a later process", `
+        await new Promise(resolve => setTimeout(resolve, 100));
+
+        assert($("interactiveProcessDeadline").hidden, "Late deadline response was accepted.");
+        assert(!$("interactiveProcessInput").disabled, "Late deadline response blocked input.");
+    `);
+
+    snapshot("after-deadline", "close", "AFTER DEADLINE FINISHED");
+
+    await execute(`window.popupTest.until(
+        () => document.getElementById("interactiveProcessOutput").textContent === "AFTER DEADLINE FINISHED",
+        "Final deadline fixture did not finish."
+    )`);
+
+    await check("Completed interaction archives open in a separate read-only History viewer", `
+        window.RunHistory.start({
+            mode: "shell",
+            cwd: "C:/archived-root",
+            input: "historical command"
+        });
+
+        window.RunHistory.finish({
+            code: 0,
+            signal: null,
+            interactionArchive: {
+                sessions: [{
+                    id: "history-transcript-test",
+                    mode: "shell",
+                    identity: {
+                        toolName: "shell",
+                        cwd: "C:/archived-root"
+                    },
+                    transcript: "Historical answer\\r\\n<literal text>\\r\\n",
+                    omittedChars: 17
+                }],
+                omittedSessions: 2
+            }
+        });
+
+        const button = document.querySelector('[data-history-transcript="history-transcript-test"]');
+
+        assert(button, "History transcript button missing.");
+
+        const root = $("rootFolder").value;
+        const liveOutput = $("interactiveProcessOutput").textContent;
+
+        button.click();
+
+        const viewer = document.querySelector(".history-transcript-viewer[open]");
+
+        assert(viewer, "Historical transcript viewer did not open.");
+        assert(viewer.querySelector("pre").textContent === "Historical answer\\r\\n<literal text>\\r\\n",
+            "Historical transcript content changed.");
+
+        assert(!viewer.querySelector("input, textarea, form"), "Historical viewer exposes live input.");
+        assert(viewer.querySelectorAll("button").length === 2, "Unexpected historical process controls.");
+
+        assert(viewer.textContent.includes("C:/archived-root"), "Original root missing.");
+        assert(viewer.textContent.includes("17 earlier transcript characters omitted"),
+            "Transcript truncation notice missing.");
+
+        assert($("rootFolder").value === root, "Viewing transcript changed the selected root.");
+        assert($("interactiveProcessOutput").textContent === liveOutput,
+            "Viewing transcript replaced the live interactive terminal.");
+
+        viewer.querySelector(".history-transcript-header button").click();
+        assert(!viewer.open, "Historical viewer did not close.");
+    `);
+
+    await execute("window.InteractiveProcess.beginRun(true)");
+
+    snapshot("live-with-history", "open", "Current process: ", {
+        promptReason: "input-label",
+        canTerminate: true
+    });
+
+    await check("Historical viewing cannot acquire or replace an active process capability", `
+        await until(() => !$("interactiveProcessPanel").hidden &&
+            $("interactiveProcessOutput").textContent === "Current process: ",
+            "Live process is unavailable.");
+
+        const input = $("interactiveProcessInput");
+        input.value = "unsent draft";
+
+        document.querySelector('[data-history-transcript="history-transcript-test"]').click();
+
+        const viewer = document.querySelector(".history-transcript-viewer[open]");
+
+        assert(viewer, "Could not reopen the historical transcript.");
+        assert(!$("interactiveProcessPanel").hidden, "Historical viewing hid the current terminal.");
+        assert(!input.disabled, "Historical viewing disabled live input.");
+        assert(input.value === "unsent draft", "Historical viewing changed pending input.");
+
+        assert($("interactiveProcessOutput").textContent === "Current process: ",
+            "Historical transcript replaced the current process output.");
+
+        viewer.querySelector(".history-transcript-header button").click();
+
+        assert(input.value === "unsent draft", "Closing historical viewer lost pending input.");
+    `);
+
+    snapshot("live-with-history", "close", "LIVE PROCESS FINISHED");
+
+    await execute(`window.popupTest.until(
+        () => document.getElementById("interactiveProcessOutput").textContent === "LIVE PROCESS FINISHED",
+        "Live History fixture did not finish."
+    )`);
+
     await check("Ordinary next run clears the old interactive session", `
         window.InteractiveProcess.beginRun(false);
         assert($("interactiveProcessPanel").hidden, "Old popup remains open.");
@@ -647,7 +1186,7 @@ async function main() {
         calls.at(-1)?.nativeInteraction === false,
         "Explicit non-interactive override was not forwarded.");
 
-    console.log("INTERACTION_POPUP_BROWSER_TESTS_PASSED=26");
+    console.log("INTERACTION_POPUP_BROWSER_TESTS_PASSED=46");
     win.destroy();
 }
 

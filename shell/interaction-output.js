@@ -37,7 +37,13 @@ function createInteractionOutput(onOutput) {
         });
     }
 
-    return Object.freeze({ observe, lineSubmitted });
+    function exitSeparator() {
+        // This newline belongs to the structural exit marker, not to
+        // the child process transcript or submitted input.
+        return partialLine ? "\r\n" : "";
+    }
+
+    return Object.freeze({ observe, lineSubmitted, exitSeparator });
 }
 
 module.exports = { createInteractionOutput };
