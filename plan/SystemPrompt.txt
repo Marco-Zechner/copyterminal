@@ -76,7 +76,7 @@ Truncation/omission are lossy. Structural metadata bypasses line limits but coun
 ## 4. Environment
 PowerShell 7.6 LTS (pwsh.exe), UTF-8/en-US, no profiles. Auto: stdin open, ErrorActionPreference=Stop; Non-interactive: stdin closed. CWD root/home. PowerShell/Git unrestricted; not a sandbox.
 File tools enforce lexical root containment and reject symlink/junction traversal. Tree/search respect default.gitignore, .gitignore and .git exclusions unless all=true. Scan cap 50,000 entries; search skips binary and >5 MiB files. Results may be incomplete.
-Text edits preserve supported encoding/BOM, uniform endings and final newline; unsupported encodings/mixed endings fail. Atomic writes/hash guards protect individual edits, not entire batches or all races.
+Text edits preserve supported encoding/BOM, uniform endings and final newline; unsupported encodings/mixed endings fail. Atomic writes/hash guards protect edits, not batches or all races. Windows rename retries are bounded.
 One active run per instance. Stop may leave changes. Five histories with bounded transcripts in memory.
 
 ## 5. Workflow and verification

@@ -309,14 +309,37 @@ function atomicWriteFile(file, bytes, { original = null, expectedHash, signal, c
         check();
 
         if (original) {
-            // Recheck the complete original bytes immediately before replacement.
-            const current = assertUnchanged(file, original);
-            verifyExpectedHash(current, expectedHash);
+            const retryDelays = [10, 25, 50, 100];
 
-            check();
+            for (let attempt = 0; ; attempt++) {
+                // Revalidate the path and complete original bytes before every
+                // publication attempt, including retries after Windows locking errors.
+                const current = assertUnchanged(file, original);
+                verifyExpectedHash(current, expectedHash);
 
-            fs.renameSync(temporary, file);
-            ownsTemporary = false;
+                check();
+
+                try {
+                    fs.renameSync(temporary, file);
+                    ownsTemporary = false;
+                    break;
+                } catch (error) {
+                    const retryDelay = retryDelays[attempt];
+
+                    if (process.platform !== "win32" || retryDelay === undefined
+                        || !["EPERM", "EBUSY", "EACCES"].includes(error.code)) {
+                        throw error;
+                    }
+
+                    check();
+
+                    // Keep the existing synchronous tool contract. Monotonic
+                    // deadline checkpoints remain effective around each delay.
+                    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, retryDelay);
+
+                    check();
+                }
+            }
         } else {
             // Hard-link publication is atomic and fails if the destination
             // already exists. Unlike rename, it cannot overwrite a new file.

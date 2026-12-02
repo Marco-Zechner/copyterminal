@@ -57,6 +57,8 @@ Dry runs include before/after previews and current/proposed hashes. Previews and
 
 Preserves supported encoding, BOM, uniform line endings and final-newline behavior. Writes atomically.
 
+Existing-file replacement uses bounded Windows rename retries with repeated path, hash and cancellation checks. Persistent failures remain failures.
+
 ## Errors
 
 Missing matches, ambiguous whitespace matches, unexpected counts, invalid arguments, unsupported file formats, unsafe paths and hash mismatches fail without applying the replacement.

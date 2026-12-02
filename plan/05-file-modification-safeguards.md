@@ -78,6 +78,12 @@ Do not claim hash validation provides a complete filesystem transaction or elimi
 - New files use UTF-8 without an added BOM.
 - New-file publication uses hard links to provide atomic no-overwrite behavior.
 - Atomic replacement and hash checks reduce race windows but are not complete filesystem transactions.
+- Task 18 adds bounded retries for Windows EPERM, EBUSY and EACCES rename failures when replacing existing files.
+- At most five publication attempts are made, with retry delays of 10, 25, 50 and 100 milliseconds.
+- Every attempt repeats destination path inspection and original-byte hash verification. Cancellation checkpoints surround retry delays and publication.
+- Persistent failures preserve the original destination and use existing temporary-file cleanup. No destination deletion fallback is introduced.
+- New-file hard-link publication is unchanged.
+- Retry waiting is synchronous and may temporarily delay processing incoming UI events. The scheduled additional waiting is bounded to 185 milliseconds, excluding filesystem and scheduling overhead.
 
 ### Exact range payload
 

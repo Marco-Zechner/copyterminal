@@ -48,6 +48,8 @@ Preserves supported encoding, BOM, uniform line endings and final-newline behavi
 
 ## Limitations and errors
 
+Existing-file replacement uses bounded Windows rename retries with repeated path, hash and cancellation checks. Persistent failures remain failures.
+
 Single existing file only. Does not create, delete, rename or patch multiple files. `/dev/null` headers are rejected.
 
 Final-newline markers must agree with the original and resulting file. Changing final-newline behavior is unsupported.

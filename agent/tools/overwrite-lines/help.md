@@ -52,6 +52,8 @@ Returns removed and inserted line counts and the resulting SHA-256.
 
 Preserves supported encoding, BOM, uniform line endings and final-newline behavior. Writes atomically.
 
+Existing-file replacement uses bounded Windows rename retries with repeated path, hash and cancellation checks. Persistent failures remain failures.
+
 Invalid ranges, missing or mismatched guards, hash mismatches, unsupported file formats and unsafe paths fail without modification.
 
 A replacement that would introduce an unrepresentable trailing empty line into a file without a final newline is rejected.
