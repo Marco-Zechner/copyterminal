@@ -64,11 +64,21 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - [x] 17C - Interactive process popup
 - [x] 17D - Interaction activation and prompt detection
 - [x] 17E - Interactive execution lifecycle and regression testing
-- [ ] 17F - Conditional ConPTY feasibility investigation
+- [x] 17F - Conditional ConPTY feasibility investigation (implementation deferred)
 
 ## Phase 6 - Integration
 
 - [ ] 18 - Final integration and regression testing
+
+## Phase 7 - Additional workflow improvements
+
+- [ ] 19 - File clipboard and attachment transfer
+- [ ] 20 - Agent input Hotfix mode
+- [ ] 21 - Workspace find and replace
+
+Tasks 19 through 21 extend the original specification with additional user-requested workflows.
+
+Task 18 remains the integration checkpoint for the original implementation. Repeat complete regression testing and relevant manual integration checks after the additional tasks.
 
 ## Task workflow
 
@@ -92,7 +102,11 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 - Runtime-specific behavior differences during PowerShell 7 migration.
 - Default stdin behavior for interaction-capable executions.
 - Interactive timeout suspension and individual tool cancellation policies.
-- Whether practical interactive execution requires ConPTY.
+- Native Windows file clipboard integration and receiving-application compatibility (19).
+- Hotfix extraction, virtual text execution and atomic document update semantics (20).
+- Find-and-replace scope, highlighting and advanced matching options (21).
+
+ConPTY implementation is deferred following Task 17F. Reopen the investigation if a concrete required workflow cannot be supported by redirected streams.
 
 Resolve these decisions in their corresponding tasks.
 

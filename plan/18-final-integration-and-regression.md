@@ -4,7 +4,9 @@ Status: Pending
 
 Source: raw.txt sections 11, 12 and 13.
 
-Dependencies: 01-16, including 15A, 15B and 16A, and the design deliverable from 17.
+Dependencies: All completed tasks through 17F.
+
+This is the integration checkpoint for the original implementation. Tasks 19 through 21 add subsequent user-requested features and require another complete regression and manual integration review after their implementation.
 
 ## Objective
 
@@ -69,6 +71,21 @@ Verify that all completed features work together and that existing functionality
 - Commit reminders work across repositories.
 - Multiple instances remain isolated.
 - Stop cancels only the intended execution.
+
+## Interactive execution
+
+- Auto and Non-interactive input policies remain reliable.
+- Prompt recognition and manual interaction access work.
+- Explicit EOF and original-process continuation work.
+- Individual tool termination follows section error policies.
+- Whole-run Stop overrides scoped termination and suspension.
+- Deadline suspension is explicit and bounded.
+- Interaction transcripts remain available independently of output budgets.
+- Historical transcript viewing cannot acquire live process capabilities.
+- Multiple application instances retain independent interaction ownership.
+- Application shutdown while a process awaits input performs the expected cancellation and cleanup.
+- Explicitly review the remaining redirected-stream and process-tree cancellation limitations.
+- Confirm that no ConPTY dependency was introduced.
 
 ## Documentation
 

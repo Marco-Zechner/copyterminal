@@ -353,6 +353,8 @@ Tasks 17A through 17E implemented the redirected-stream approach using PowerShel
 
 Task 17E records the implementation, automated regression results and manual acceptance evidence in 17E-interactive-execution-lifecycle.md.
 
+Task 17F concludes that the existing redirected-stream implementation satisfies the demonstrated practical requirements. ConPTY implementation is deferred until a concrete required workflow establishes its necessity. See 17F-conditional-conpty-investigation.md.
+
 ## 13. Recommendation
 
 Migrate to modern PowerShell independently, then prototype interactive communication using existing process pipes.
