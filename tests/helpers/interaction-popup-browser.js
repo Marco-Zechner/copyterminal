@@ -273,14 +273,15 @@ async function main() {
         };
 
         const topIds = [
-            "shellMode", "agentMode", "hotfixMode", "pasteButton", "runButton",
-            "executionInputPolicy", "interactionButton", "stopButton",
-            "workspaceFindButton", "rawInputMode", "toolsInputMode", "gridInputMode"
+            "shellMode", "agentMode", "hotfixMode",
+            "rawInputMode", "toolsInputMode", "gridInputMode",
+            "pasteButton", "runButton", "stopButton",
+            "interactionButton", "executionInputPolicy", "workspaceFindButton"
         ];
 
         const bottomIds = [
-            "outputCount", "copyButton", "copyFileButton",
-            "processedOutputMode", "rawOutputMode", "clearButton"
+            "processedOutputMode", "rawOutputMode",
+            "outputCount", "copyButton", "copyFileButton", "clearButton"
         ];
 
         const findIds = [
@@ -297,6 +298,14 @@ async function main() {
 
         function checkControls(container, ids, width) {
             const bounds = container.getBoundingClientRect();
+
+            for (let i = 1; i < ids.length; i++) {
+                const previous = $(ids[i - 1]);
+                const current = $(ids[i]);
+
+                assert(previous.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING,
+                    current.id + " is incorrectly ordered after " + previous.id);
+            }
 
             const rectangles = ids.map(id => ({
                 id,

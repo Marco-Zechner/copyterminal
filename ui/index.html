@@ -41,25 +41,24 @@
                     <button id="agentMode" aria-pressed="false">Agent</button>
                     <button id="hotfixMode" aria-pressed="false" title="Correct the Agent input without executing it">Hotfix</button>
                 </div>
-                <button id="pasteButton">Paste</button>
-                <button id="runButton" class="primary">Run</button>
-                <label class="interactive-run-option" title="Auto keeps stdin open, streams native prompts and stops on unhandled PowerShell errors by default. Non-interactive closes stdin immediately and uses the standard diagnostic pipeline.">
-                    <span>Input</span>
-                    <select id="executionInputPolicy" aria-label="Execution input policy">
-                        <option value="auto" selected>Auto</option>
-                        <option value="closed">Non-interactive</option>
-                    </select>
-                </label>
-                <button id="interactionButton" type="button" aria-controls="interactiveProcessPanel" aria-expanded="false" disabled>Interaction</button>
-                <button id="stopButton" class="danger" disabled>Stop</button>
-            </div>
-            <div class="toolbar-group toolbar-view-actions">
-                <button id="workspaceFindButton" type="button" aria-controls="workspaceFindPanel" aria-expanded="false" title="Find (Ctrl+F); Find and Replace (Ctrl+H)">Find</button>
                 <div id="inputViewToggle" class="mode-toggle toolbar-input-view" role="group" aria-label="Input view" hidden>
                     <button id="rawInputMode" class="selected" aria-pressed="true">Raw</button>
                     <button id="toolsInputMode" aria-pressed="false" disabled>Tools</button>
                     <button id="gridInputMode" aria-pressed="false" disabled>Grid</button>
                 </div>
+                <button id="pasteButton">Paste</button>
+                <button id="runButton" class="primary">Run</button>
+                <button id="stopButton" class="danger" disabled>Stop</button>
+                <button id="interactionButton" type="button" aria-controls="interactiveProcessPanel" aria-expanded="false" disabled>Interaction</button>
+                <label class="interactive-run-option" title="Auto keeps stdin open, streams native prompts and stops on unhandled PowerShell errors by default. Non-interactive closes stdin immediately and uses the standard diagnostic pipeline.">
+                    <select id="executionInputPolicy" aria-label="Execution input policy">
+                        <option value="auto" selected>Auto</option>
+                        <option value="closed">Non-interactive</option>
+                    </select>
+                </label>
+            </div>
+            <div class="toolbar-group toolbar-find-actions">
+                <button id="workspaceFindButton" type="button" aria-controls="workspaceFindPanel" aria-expanded="false" title="Find (Ctrl+F); Find and Replace (Ctrl+H)">Find</button>
             </div>
         </div>
         <section id="workspaceFindPanel" aria-label="Workspace find and replace" hidden>
@@ -336,14 +335,14 @@
     </main>
 
     <footer class="app-footer toolbar toolbar-footer" aria-label="Output actions">
-        <div id="outputCount">0 chars · 0 lines</div>
+        <div class="mode-toggle toolbar-output-view" role="group" aria-label="Output view">
+            <button id="processedOutputMode" class="selected" aria-pressed="true">Processed</button>
+            <button id="rawOutputMode" aria-pressed="false">Raw</button>
+        </div>
         <div class="toolbar-group toolbar-output-actions">
+            <div id="outputCount">0 chars · 0 lines</div>
             <button id="copyButton">Copy</button>
             <button id="copyFileButton" type="button" disabled title="No registered file in the displayed execution.">Copy file</button>
-            <div class="mode-toggle" role="group" aria-label="Output view">
-                <button id="processedOutputMode" class="selected" aria-pressed="true">Processed</button>
-                <button id="rawOutputMode" aria-pressed="false">Raw</button>
-            </div>
             <button id="clearButton" class="danger">Clear</button>
         </div>
     </footer>

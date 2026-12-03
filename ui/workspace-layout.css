@@ -514,13 +514,14 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
     flex: 0 0 auto;
 }
 
-.toolbar-bottom > .toolbar-view-actions,
+.toolbar-bottom > .toolbar-find-actions,
 .toolbar-footer > .toolbar-output-actions {
     margin-left: auto;
     justify-content: flex-end;
 }
 
-.toolbar-view-actions > .toolbar-input-view {
+.toolbar-input-actions > .toolbar-input-view,
+.toolbar-footer > .toolbar-output-view {
     max-width: 100%;
 }
 
