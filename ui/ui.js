@@ -18,6 +18,7 @@
     const copyButton = $("copyButton");
     const copyFileButton = $("copyFileButton");
     let fileCopyBusy = false;
+    let workspaceFindPanel = null;
     const clearButton = $("clearButton");
     const browseButton = $("browseButton");
     const shellModeButton = $("shellMode");
@@ -269,6 +270,8 @@
     ]);
 
     document.querySelectorAll("textarea").forEach(textarea => {
+        if (textarea.closest("#workspaceFindPanel")) return;
+
         window.LineEditor.attach(textarea, {
             preserveSource: sourceEditors.has(textarea) ||
                 textarea === beforeOutput || textarea === afterOutput,
@@ -480,6 +483,7 @@
     function refreshEditedAgentInput() {
         clearHistoryNavigation();
         refreshInvalidation();
+        workspaceFindPanel?.requestRefresh();
     }
 
     $("agentInputArea").addEventListener("input", refreshEditedAgentInput);
@@ -492,6 +496,7 @@
         window.InteractiveProcess.setOptionDisabled(usingHotfix || state.isRunning || state.preparing);
         toolsInputModeButton.disabled = !usesRenderedProtocol() || state.invalidated;
         gridInputModeButton.disabled = toolsInputModeButton.disabled;
+        workspaceFindPanel?.requestRefresh();
     }
 
     function refreshInvalidation() {
@@ -557,6 +562,7 @@
         refreshInvalidation();
         documentHighlight.refresh();
         wrongMode.refresh();
+        workspaceFindPanel?.requestRefresh();
     }
 
     function setStatus(message, kind = "") {
@@ -650,7 +656,7 @@
         window.LineEditor.setValue(prefix, pair.prefix);
         window.LineEditor.setValue(suffix, pair.suffix);
 
-        if (prefix === beforeOutput) refreshOutputNumbering();
+        if (prefix === beforeOutput) refreshEditedOutputFragment();
     }
 
     function saveActiveFragments() {
@@ -868,8 +874,13 @@
         }
     }
 
-    beforeOutput.addEventListener("input", refreshOutputNumbering);
-    afterOutput.addEventListener("input", refreshOutputNumbering);
+    function refreshEditedOutputFragment() {
+        refreshOutputNumbering();
+        workspaceFindPanel?.requestRefresh();
+    }
+
+    beforeOutput.addEventListener("input", refreshEditedOutputFragment);
+    afterOutput.addEventListener("input", refreshEditedOutputFragment);
 
     function updateOutputCount() {
         const value = output.value;
@@ -996,6 +1007,7 @@
         window.LineEditor.setProjection(output, null);
 
         if (previousText !== text) {
+            window.WorkspaceFindDecoration.clear(output);
             output.value = text;
 
             if (extendsPrevious) {
@@ -1026,6 +1038,15 @@
         outputCenterTitle.title = "";
 
         revealHistoryOutput(preserveViewport);
+
+        workspaceFindPanel?.refreshOutput({
+            previousText,
+            previousStart: selectionStart,
+            previousEnd: selectionEnd,
+            nextStart: output.selectionStart,
+            nextEnd: output.selectionEnd,
+            preserveSelection: extendsPrevious && hadSelection
+        });
     }
 
     function renderOutput() {
@@ -1178,6 +1199,7 @@
             return false;
         } finally {
             state.viewBusy = false;
+            workspaceFindPanel?.requestRefresh();
         }
     }
 
@@ -2580,9 +2602,11 @@
 
     async function initializeMenuSettings() {
         const header = document.querySelector(".app-header");
+        const footer = document.querySelector(".app-footer");
         const workspace = $("workspace");
 
         header.inert = true;
+        footer.inert = true;
         workspace.inert = true;
 
         try {
@@ -2614,9 +2638,464 @@
             setMenuSettingsStatus(`Settings load failed: ${error.message}`, "error");
         } finally {
             header.inert = false;
+            footer.inert = false;
             workspace.inert = false;
         }
     }
+
+    function canReplaceWorkspaceFind() {
+        return !state.isRunning && !state.preparing && !state.viewBusy &&
+            !fileCopyBusy && !$("workspace").inert &&
+            !document.querySelector(".app-header").inert &&
+            !document.querySelector("dialog[open]");
+    }
+
+    function getWorkspaceFindOutputFragment(kind) {
+        if (kind !== "output-prefix" && kind !== "output-suffix") return null;
+
+        const region = kind === "output-prefix" ? "prefix" : "suffix";
+        const editor = region === "prefix" ? beforeOutput : afterOutput;
+
+        return {
+            region, editor,
+            id: `${kind}:${state.mode}:${state.displayedHistoryId ?? "current"}`,
+            readParts() {
+                return {
+                    prefix: "",
+                    raw: window.LineEditor.getValue(editor),
+                    suffix: ""
+                };
+            }
+        };
+    }
+
+    function publishWorkspaceReplacement(searchState, plan) {
+        const failure = error => ({ ok: false, changed: false, error });
+
+        if (!canReplaceWorkspaceFind()) {
+            return failure("Workspace is busy. Document was not modified.");
+        }
+
+        const fragment = getWorkspaceFindOutputFragment(searchState.kind);
+        const input = searchState.kind === "input";
+
+        if ((!input && !fragment) ||
+            searchState.targetId !== (fragment?.id ?? `input:${state.mode}`) ||
+            !plan.ok || !plan.changed ||
+            !["prefix", "raw", "suffix"].includes(plan.region) ||
+            (fragment && plan.region !== "raw")) {
+            return failure("Invalid replacement target.");
+        }
+
+        const mode = state.mode;
+        const original = searchState.result.parts;
+        const region = plan.region;
+
+        const matchesParts = parts => ["prefix", "raw", "suffix"].every(
+            key => parts[key] === original[key]
+        );
+
+        const currentParts = fragment
+            ? fragment.readParts()
+            : getEffectiveProtocolParts();
+
+        if (!matchesParts(currentParts)) {
+            return failure("Document changed since the search. Document was not modified.");
+        }
+
+        if (input && mode === "hotfix" && region !== "raw") {
+            return failure("Hotfix instructions do not have input fragments.");
+        }
+
+        if (plan.originalRegionSource !== original[region] ||
+            plan.originalSource !== searchState.result.source) {
+            return failure("Replacement proposal does not match the current document.");
+        }
+
+        // Preflight the existing canonical history limit before changing
+        // a rendered view or synchronizing unsaved form edits.
+        const normalize = window.EditorSource.normalizeEditorText;
+        const requiredChars = plan.originalRegionSource.length +
+            normalize(plan.originalRegionSource).length +
+            plan.proposedRegionSource.length +
+            normalize(plan.proposedRegionSource).length;
+
+        if (requiredChars > window.EditorState.HISTORY_LIMITS.maxChars) {
+            return failure("Replacement exceeds the editor undo retention budget. Document was not modified.");
+        }
+
+        const editor = fragment?.editor ?? getInputEditors(mode)[region];
+
+        if (!editor || editor.disabled || editor.readOnly) {
+            return failure("The selected document region is not editable.");
+        }
+
+        // Serialization failures must propagate without offering to
+        // discard unsaved rendered edits.
+        if (input && usesRenderedProtocol() && state.inputView !== "raw") {
+            syncRenderedInput();
+        }
+
+        if (!canReplaceWorkspaceFind() || state.mode !== mode ||
+            (input && state.inputView !== "raw") ||
+            (fragment && getWorkspaceFindOutputFragment(searchState.kind)?.id !== fragment.id) ||
+            !matchesParts(fragment ? fragment.readParts() : getInputSource(mode))) {
+            return failure("Document changed during replacement preparation.");
+        }
+
+        const capture = window.LineEditor.capture(editor);
+
+        if (capture.source !== plan.originalRegionSource ||
+            !window.LineEditor.matchesCapture(editor, capture)) {
+            return failure("The editor revision is no longer available for replacement.");
+        }
+
+        // There is no await between the final revision check and publication.
+        // The existing editor mechanism records one exact undo operation.
+        const applied = window.LineEditor.applyExact(
+            editor, plan.proposedRegionSource, capture
+        );
+
+        if (!applied.ok || !applied.changed) {
+            return failure(applied.error || "Replacement was not applied.");
+        }
+
+        let shared = false;
+
+        if (fragment) {
+            // Output fragments belong to the editable workspace, not to
+            // the immutable stored execution or its registered file.
+            const pair = readPair(beforeOutput, afterOutput);
+
+            if (mode === "hotfix") {
+                hotfixOutputFragments = pair;
+            } else {
+                outputFragments.set(mode, pair);
+                shared = outputFragments.isShared();
+            }
+
+            window.WorkspaceLayout.revealOutputRegion(fragment.region);
+            refreshEditedOutputFragment();
+        } else {
+            shared = region !== "raw" && inputFragments.isShared();
+
+            if (region !== "raw") {
+                inputFragments.set(mode, {
+                    prefix: plan.parts.prefix,
+                    suffix: plan.parts.suffix
+                });
+            }
+
+            window.WorkspaceLayout.revealInputRegion(region);
+            refreshInputState();
+        }
+
+        window.WorkspaceFindDecoration.clearAll();
+        clearHistoryNavigation();
+
+        return { ok: true, changed: true, editor, shared };
+    }
+
+    function presentWorkspaceFind(searchState, { reveal = false, explicit = false } = {}) {
+        const decoration = window.WorkspaceFindDecoration;
+
+        if (!searchState?.match) {
+            decoration.clearAll();
+            return "";
+        }
+
+        const limit = decoration.MAX_DECORATED_MATCHES;
+        const indices = Array.from({
+            length: Math.min(searchState.count, limit)
+        }, (_, index) => index);
+
+        if (searchState.index >= limit) indices.push(searchState.index);
+
+        const limited = searchState.count > limit;
+        const groups = new Map();
+
+        function add(editor, range, current) {
+            if (!groups.has(editor)) groups.set(editor, []);
+
+            groups.get(editor).push({
+                start: range.start,
+                end: range.end,
+                current
+            });
+        }
+
+        if (searchState.kind === "output") {
+            const identity = `output:${state.outputView}:${state.displayedHistoryId ?? "current"}`;
+
+            if (searchState.targetId !== identity ||
+                searchState.search.source !== output.value) {
+                decoration.clearAll();
+                return "Output changed. Search is refreshing.";
+            }
+
+            if (reveal) {
+                clearHistoryNavigation();
+                window.WorkspaceLayout.revealPanel("outputPanel");
+            }
+
+            for (const index of indices) {
+                add(output, searchState.search.matches[index], index === searchState.index);
+            }
+        } else if (searchState.kind === "output-prefix" ||
+            searchState.kind === "output-suffix") {
+            const fragment = getWorkspaceFindOutputFragment(searchState.kind);
+
+            if (!fragment || searchState.targetId !== fragment.id ||
+                fragment.readParts().raw !== searchState.result.parts.raw ||
+                fragment.editor.value !== searchState.search.source) {
+                decoration.clearAll();
+                return "Output fragment changed. Search is refreshing.";
+            }
+
+            if (reveal) {
+                clearHistoryNavigation();
+                window.WorkspaceLayout.revealOutputRegion(fragment.region);
+            }
+
+            // Each editable output fragment is searched as an isolated
+            // document. Its normalized ranges are native editor offsets.
+            for (const index of indices) {
+                add(fragment.editor, searchState.search.matches[index],
+                    index === searchState.index);
+            }
+        } else {
+            if (searchState.targetId !== `input:${state.mode}`) {
+                decoration.clearAll();
+                return "Input mode changed. Search is refreshing.";
+            }
+
+            const snapshot = searchState.result;
+
+            const matchesParts = parts => ["prefix", "raw", "suffix"].every(
+                key => parts[key] === snapshot.parts[key]
+            );
+
+            if (!matchesParts(getEffectiveProtocolParts())) {
+                decoration.clearAll();
+                return "Input changed. Search is refreshing.";
+            }
+
+            if (usesRenderedProtocol() && state.inputView !== "raw") {
+                decoration.clearAll();
+
+                if (!explicit) {
+                    return "Navigate to reveal the canonical match in Raw.";
+                }
+
+                if (state.isRunning || state.preparing || state.viewBusy) {
+                    return "Cannot reveal Raw while the input is locked.";
+                }
+
+                // Do not call setInputView("raw"), which can offer to
+                // discard unsynchronized edits after a serialization error.
+                // Search navigation must never discard those edits.
+                syncRenderedInput();
+
+                if (!matchesParts(getInputSource())) {
+                    return "Canonical input changed during navigation. Search again.";
+                }
+            }
+
+            const editors = getInputEditors();
+            const source = window.WorkspaceFindSource;
+            const active = source.mapMatch(snapshot, searchState.index);
+
+            const expectedViews = Object.fromEntries(
+                ["prefix", "raw", "suffix"].map(key => [
+                    key, window.EditorSource.normalizeEditorText(snapshot.parts[key])
+                ])
+            );
+
+            const verifiedRegions = new Set();
+
+            if (!active.ok) {
+                decoration.clearAll();
+                return active.error;
+            }
+
+            if (reveal) {
+                clearHistoryNavigation();
+
+                for (const region of active.regions) {
+                    window.WorkspaceLayout.revealInputRegion(region.region);
+                }
+            }
+
+            for (const index of indices) {
+                const mapped = source.mapMatch(snapshot, index);
+
+                if (!mapped.ok) continue;
+
+                for (const region of mapped.regions) {
+                    const editor = editors[region.region];
+
+                    if (!editor || region.end <= region.start) continue;
+
+                    // Region-local ranges must refer to the current
+                    // native editor, never a hidden or stale source.
+                    if (!verifiedRegions.has(region.region)) {
+                        if (editor.value !== expectedViews[region.region]) {
+                            decoration.clearAll();
+                            return "Editor source changed. Search again.";
+                        }
+
+                        verifiedRegions.add(region.region);
+                    }
+
+                    add(editor, region, index === searchState.index);
+                }
+            }
+
+            if (!active.regions.length) {
+                decoration.retain(new Set(groups.keys()));
+
+                for (const [editor, ranges] of groups) {
+                    decoration.show(editor, ranges);
+                }
+
+                return "This match consists of an implicit input separator.";
+            }
+        }
+
+        decoration.retain(new Set(groups.keys()));
+
+        let large = false;
+        let revealed = false;
+
+        for (const [editor, ranges] of groups) {
+            const current = ranges.some(range => range.current);
+
+            if (editor.value.length > decoration.MAX_MIRROR_LENGTH) large = true;
+
+            const visible = decoration.show(editor, ranges, {
+                reveal: reveal && current
+            });
+
+            if (current && visible) revealed = true;
+        }
+
+        if (reveal && !revealed) {
+            return "The selected match is not currently visible.";
+        }
+
+        const notes = [];
+
+        if (limited) {
+            notes.push(`Highlighting the first ${limit.toLocaleString()} matches and the current match.`);
+        }
+
+        if (large) {
+            notes.push("Large document: current-match line decoration only.");
+        }
+
+        return notes.join(" ");
+    }
+
+    workspaceFindPanel = window.WorkspaceFindPanel.create({
+        presentMatch: presentWorkspaceFind,
+        clearMatches: window.WorkspaceFindDecoration.clearAll,
+        canReplace: canReplaceWorkspaceFind,
+        publishReplacement: publishWorkspaceReplacement,
+        replacementNotice(kind) {
+            if (state.mode === "hotfix") return "";
+
+            if (kind === "input" && inputFragments.isShared()) {
+                return "Prefix and suffix edits also affect the other mode while input sharing is enabled.";
+            }
+
+            if (getWorkspaceFindOutputFragment(kind) && outputFragments.isShared()) {
+                return "Output fragment edits also affect the other mode while output sharing is enabled.";
+            }
+
+            return "";
+        },
+        readTarget(kind, scope = "document") {
+            const inputLabel = `${state.mode[0].toUpperCase()}${state.mode.slice(1)} input`;
+            const outputLabel = state.outputView === "raw" ? "Raw output" : "Processed output";
+
+            if (kind === "output") {
+                return {
+                    id: `output:${state.outputView}:${state.displayedHistoryId ?? "current"}`,
+                    kind: "output",
+                    source: output.value,
+                    inputLabel, outputLabel
+                };
+            }
+
+            const fragment = getWorkspaceFindOutputFragment(kind);
+
+            if (fragment) {
+                return {
+                    id: fragment.id,
+                    kind,
+                    scope: "document",
+                    supportsFragments: false,
+                    parts: fragment.readParts(),
+                    inputLabel, outputLabel
+                };
+            }
+
+            const supportsFragments = state.mode !== "hotfix";
+
+            if (!supportsFragments && ["prefix", "suffix"].includes(scope)) {
+                scope = "document";
+            }
+
+            return {
+                id: `input:${state.mode}`,
+                kind: "input",
+                scope,
+                supportsFragments,
+                parts: getEffectiveProtocolParts(),
+                inputLabel, outputLabel
+            };
+        },
+
+        resolveFocusTarget(active) {
+            if ($("workspace").inert || document.querySelector(".app-header").inert) {
+                return null;
+            }
+
+            if (active?.closest("#inputDocument")) return "input";
+            if (active?.closest("#beforeOutputBlock")) return "output-prefix";
+            if (active?.closest("#afterOutputBlock")) return "output-suffix";
+            if (active?.closest("#outputCenterBlock")) return "output";
+
+            // Do not capture shortcuts from unrelated editors,
+            // root entry, interaction controls or modal dialogs.
+            if (active?.matches("textarea, input, select, [contenteditable]")) return null;
+
+            if (active?.closest(".app-footer")) return "output";
+
+            if (active === document.body ||
+                active?.closest(".toolbar")) return "input";
+
+            return null;
+        },
+
+        restoreFocus(kind) {
+            const fragment = getWorkspaceFindOutputFragment(kind);
+
+            if (fragment) {
+                window.WorkspaceLayout.revealOutputRegion(fragment.region);
+                fragment.editor.focus();
+                return;
+            }
+
+            const panelId = kind === "output" ? "outputPanel" : "inputPanel";
+
+            window.WorkspaceLayout.revealPanel(panelId);
+
+            if (kind === "output") output.focus();
+            else if (state.inputView === "raw") getInputEditors().raw.focus();
+            else rawInputModeButton.focus();
+        }
+    });
 
     setMode("shell");
     setOutputView("processed");

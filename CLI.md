@@ -201,6 +201,66 @@ Use Hotfix Help for supported tools and section behavior. Section deadlines are 
 
 Hotfix does not increment ordinary repository execution counters or change the selected root. Documents and History remain local to the application instance.
 
+## Workspace Find and Replace
+
+Use Find to locate or manually edit workspace text without executing commands, invoking Agent file tools or creating a Hotfix.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+F | Open Find for the focused workspace document |
+| Ctrl+H | Open Find and Replace |
+| Enter | Next occurrence from a Find or replacement field |
+| Shift+Enter | Previous occurrence |
+| Ctrl+Enter | Replace current from a Find or replacement field |
+| Escape | Close Find and restore editor focus |
+| Ctrl+Z / Ctrl+Y | Undo / redo canonical edits in the affected editor |
+
+The Find button also opens the panel. Use the target selector to choose the active input, displayed execution output, Prefix output or Suffix output.
+
+### Search targets and scopes
+
+Shell, Agent and Hotfix input support Find and Replace. Shell and Agent additionally support Entire input, Prefix only, Raw only and Suffix only scopes. Hotfix does not expose nonexistent input fragments.
+
+Editable output prefix and suffix are separate Find and Replace targets. Ctrl+F or Ctrl+H while focused in either fragment selects that fragment automatically.
+
+Actual Raw and Processed execution output is read-only. Ctrl+H from execution output opens input replacement instead. Find does not modify stored History records or registered files.
+
+Agent and Hotfix Tools and Grid views are searched using their effective canonical source. Explicit navigation or replacement may safely synchronize the input to Raw. Output fragment replacement does not change the selected input view.
+
+### Matching and replacement
+
+Matching is literal and case-insensitive by default. Enable Aa for case-sensitive matching. Spaces, quotes, backslashes, Unicode and multiline queries are supported. Regular expressions and whole-word matching are not currently available.
+
+Changing case sensitivity retains the selected occurrence when possible. If it disappears, the closest preceding surviving occurrence is selected, or the first remaining occurrence when there is no predecessor.
+
+Replace current changes one occurrence and advances. Ctrl+Enter provides the same guarded operation. Replace all operates once on the original matching set. Replacement expressions such as dollar references are treated literally. An empty replacement deletes matching text.
+
+Replace all must affect only one independent editor region. If matching text occurs in multiple input regions, choose an explicit region scope before replacing all occurrences. Replacements that would alter implicit input boundaries or merge physical line endings are rejected.
+
+Successful replacements preserve unrelated physical source and create one undoable edit in the affected editor. Newly inserted line endings follow that editor's existing convention. Closing Find after replacement restores focus to the modified editor where possible.
+
+Shared input or output fragments retain their existing sharing behavior. Editing a shared fragment also updates the corresponding fragment in the other mode.
+
+Replacement is unavailable while execution or preparation locks the workspace. Stale results are rejected, and replacements exceeding the canonical editor's undo retention budget are not applied.
+
+### Limits and streaming
+
+Search supports documents up to 5,000,000 UTF-16 code units, queries up to 4,096 code units and up to 50,000 retained matches. Replace all is disabled when the search is incomplete.
+
+Exact character highlighting is limited to documents of 250,000 code units and the first 1,000 matches plus the current match. Larger documents use current-match line decoration and exact editor selection. Very long lines may have limited horizontal positioning.
+
+Output search refreshes as streaming output is displayed. The existing selected occurrence and viewport are preserved where possible. Switching between Raw and Processed output searches the newly displayed representation.
+
+Interaction transcript search is not currently supported.
+
+### Workspace layout
+
+The top toolbar contains execution controls, Find and Raw/Tools/Grid input selection. The bottom toolbar contains output character and line counts, Copy, Copy file, Processed/Raw output selection and Clear.
+
+Both bars wrap in narrow windows. The bottom bar occupies normal layout space and does not overlay the editors. Closing Find returns its occupied space to the workspace.
+
 ## Uninstalling the global command
 
 Run from any directory:

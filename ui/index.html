@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="live-diagnostics.css">
 <link rel="stylesheet" href="interactive-process.css">
 <link rel="stylesheet" href="hotfix.css">
+<link rel="stylesheet" href="workspace-find.css">
     <script src="git-status.js"></script>
 </head>
 <body>
@@ -52,22 +53,44 @@
                 <button id="interactionButton" type="button" aria-controls="interactiveProcessPanel" aria-expanded="false" disabled>Interaction</button>
                 <button id="stopButton" class="danger" disabled>Stop</button>
             </div>
-            <div id="inputViewToggle" class="mode-toggle toolbar-input-view" role="group" aria-label="Input view" hidden>
-                <button id="rawInputMode" class="selected" aria-pressed="true">Raw</button>
-                <button id="toolsInputMode" aria-pressed="false" disabled>Tools</button>
-                <button id="gridInputMode" aria-pressed="false" disabled>Grid</button>
-            </div>
-            <div class="toolbar-group toolbar-output-actions">
-                <div id="outputCount">0 chars · 0 lines</div>
-                <button id="copyButton">Copy</button>
-                <button id="copyFileButton" type="button" disabled title="No registered file in the displayed execution.">Copy file</button>
-                <div class="mode-toggle" role="group" aria-label="Output view">
-                    <button id="processedOutputMode" class="selected" aria-pressed="true">Processed</button>
-                    <button id="rawOutputMode" aria-pressed="false">Raw</button>
+            <div class="toolbar-group toolbar-view-actions">
+                <button id="workspaceFindButton" type="button" aria-controls="workspaceFindPanel" aria-expanded="false" title="Find (Ctrl+F); Find and Replace (Ctrl+H)">Find</button>
+                <div id="inputViewToggle" class="mode-toggle toolbar-input-view" role="group" aria-label="Input view" hidden>
+                    <button id="rawInputMode" class="selected" aria-pressed="true">Raw</button>
+                    <button id="toolsInputMode" aria-pressed="false" disabled>Tools</button>
+                    <button id="gridInputMode" aria-pressed="false" disabled>Grid</button>
                 </div>
-                <button id="clearButton" class="danger">Clear</button>
             </div>
         </div>
+        <section id="workspaceFindPanel" aria-label="Workspace find and replace" hidden>
+            <div class="workspace-find-row">
+                <select id="workspaceFindTarget" aria-label="Search target">
+                    <option value="input">Shell input</option>
+                    <option value="output">Processed output</option>
+                    <option value="output-prefix">Prefix output</option>
+                    <option value="output-suffix">Suffix output</option>
+                </select>
+                <select id="workspaceFindScope" aria-label="Input search scope">
+                    <option value="document">Entire input</option>
+                    <option value="prefix">Prefix only</option>
+                    <option value="raw">Raw only</option>
+                    <option value="suffix">Suffix only</option>
+                </select>
+                <textarea id="workspaceFindQuery" rows="1" maxlength="4096" aria-label="Find text" placeholder="Find text" spellcheck="false"></textarea>
+                <span id="workspaceFindCount" role="status" aria-live="polite"></span>
+                <button id="workspaceFindPrevious" type="button" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled>&#8593;</button>
+                <button id="workspaceFindNext" type="button" title="Next match (Enter)" aria-label="Next match" disabled>&#8595;</button>
+                <label title="Match case"><input id="workspaceFindCase" type="checkbox">Aa</label>
+                <button id="workspaceFindReplacementToggle" type="button" aria-expanded="false" aria-controls="workspaceFindReplacementRow">Replace</button>
+                <button id="workspaceFindClose" type="button" aria-label="Close find panel" title="Close (Escape)">&#10005;</button>
+            </div>
+            <div id="workspaceFindReplacementRow" class="workspace-find-row" hidden>
+                <textarea id="workspaceFindReplacement" rows="1" aria-label="Replacement text" placeholder="Replace with" spellcheck="false"></textarea>
+                <button id="workspaceFindReplace" type="button" title="Replace current (Ctrl+Enter)" aria-keyshortcuts="Control+Enter" disabled>Replace current</button>
+                <button id="workspaceFindReplaceAll" type="button" disabled>Replace all</button>
+            </div>
+            <div id="workspaceFindMessage" role="status" aria-live="polite"></div>
+        </section>
     </header>
 
     <main id="workspace" class="workspace">
@@ -312,6 +335,19 @@
         </aside>
     </main>
 
+    <footer class="app-footer toolbar toolbar-footer" aria-label="Output actions">
+        <div id="outputCount">0 chars · 0 lines</div>
+        <div class="toolbar-group toolbar-output-actions">
+            <button id="copyButton">Copy</button>
+            <button id="copyFileButton" type="button" disabled title="No registered file in the displayed execution.">Copy file</button>
+            <div class="mode-toggle" role="group" aria-label="Output view">
+                <button id="processedOutputMode" class="selected" aria-pressed="true">Processed</button>
+                <button id="rawOutputMode" aria-pressed="false">Raw</button>
+            </div>
+            <button id="clearButton" class="danger">Clear</button>
+        </div>
+    </footer>
+
     <section id="interactiveProcessPanel" class="interactive-process-panel" role="dialog" aria-modal="false" aria-labelledby="interactiveProcessTitle" hidden>
         <div class="interactive-process-header">
             <h2 id="interactiveProcessTitle">Interactive terminal</h2>
@@ -405,6 +441,9 @@
     <script src="syntax-highlight.js"></script>
     <script src="editor-source.js"></script>
     <script src="highlight-projection.js"></script>
+    <script src="workspace-find.js"></script>
+    <script src="workspace-find-source.js"></script>
+    <script src="workspace-find-session.js"></script>
     <script src="hotfix-publication.js"></script>
     <script src="ansi-highlight.js"></script>
     <script src="output-highlight.js"></script>
@@ -450,6 +489,8 @@
     <script src="menu-settings.js"></script>
     <script src="duplicate-dialog.js"></script>
     <script src="interactive-process.js"></script>
+    <script src="workspace-find-decoration.js"></script>
+    <script src="workspace-find-panel.js"></script>
     <script src="ui.js"></script>
     <script src="global-ignore.js"></script>
     <script src="allowed-roots.js"></script>

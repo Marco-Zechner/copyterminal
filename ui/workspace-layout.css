@@ -485,38 +485,76 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
 .toolbar-top { min-height: 44px; padding: 6px 12px; gap: 12px; flex-wrap: nowrap; }
 .toolbar-top .brand { font-size: 16px; }
 
-.toolbar-bottom {
-    min-height: 42px;
-    padding: 6px 12px;
+.toolbar-bottom,
+.toolbar-footer {
+    box-sizing: border-box;
+    min-height: 40px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 5px 12px;
     display: flex;
+    flex: 0 0 auto;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 6px 12px;
 }
 
-.toolbar-bottom > .toolbar-group {
+.toolbar-bottom > .toolbar-group,
+.toolbar-footer > .toolbar-group {
     flex: 0 1 max-content;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
     max-width: 100%;
 }
 
-.toolbar-bottom > .toolbar-group > * {
+.toolbar-bottom > .toolbar-group > *,
+.toolbar-footer > .toolbar-group > * {
     flex: 0 0 auto;
 }
 
-.toolbar-bottom > .toolbar-input-view {
-    flex: 0 0 auto;
+.toolbar-bottom > .toolbar-view-actions,
+.toolbar-footer > .toolbar-output-actions {
+    margin-left: auto;
+    justify-content: flex-end;
+}
+
+.toolbar-view-actions > .toolbar-input-view {
     max-width: 100%;
 }
 
-.toolbar-bottom > .toolbar-output-actions {
-    margin-left: auto;
+.app-footer {
+    background: #171a20;
+    border-top: 1px solid #30333b;
 }
 
-.toolbar-bottom button { height: 28px; padding: 4px 12px; }
-.toolbar-bottom .mode-toggle { height: 28px; flex-shrink: 0; }
-.toolbar-bottom .mode-toggle button { height: 26px; }
-#outputCount { color: #9299a6; font-family: Consolas, monospace; font-size: 11px; white-space: nowrap; }
+.toolbar-bottom button,
+.toolbar-footer button {
+    height: 28px;
+    padding: 4px 10px;
+}
+
+.toolbar-bottom .mode-toggle,
+.toolbar-footer .mode-toggle {
+    height: 28px;
+    flex-shrink: 0;
+}
+
+.toolbar-bottom .mode-toggle button,
+.toolbar-footer .mode-toggle button {
+    height: 26px;
+}
+
+.toolbar-footer #copyFileButton {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+#outputCount {
+    color: #9299a6;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}

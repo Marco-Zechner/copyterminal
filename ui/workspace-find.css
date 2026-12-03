@@ -1,0 +1,165 @@
+#workspaceFindPanel[hidden],
+#workspaceFindScope[hidden],
+#workspaceFindReplacementRow[hidden] {
+    display: none;
+}
+
+#workspaceFindPanel {
+    box-sizing: border-box;
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 10px;
+    background: #1b1e24;
+    border-top: 1px solid #343943;
+    color: #d8dee9;
+    font-size: 12px;
+}
+
+.workspace-find-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+#workspaceFindPanel select {
+    box-sizing: border-box;
+    flex: 0 1 auto;
+    height: 28px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid #485364;
+    border-radius: 4px;
+    background: #20242c;
+    color: #e0e5ed;
+    font: inherit;
+    cursor: pointer;
+    color-scheme: dark;
+}
+
+#workspaceFindPanel select:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+#workspaceFindCase {
+    margin: 0;
+    accent-color: #6094ef;
+}
+
+#workspaceFindButton[aria-expanded="true"] {
+    background: #34445c;
+    border-color: #6684b1;
+}
+
+#workspaceFindPanel textarea {
+    box-sizing: border-box;
+    flex: 1 1 180px;
+    min-width: 0;
+    height: 28px;
+    min-height: 28px;
+    max-height: 100px;
+    margin: 0;
+    padding: 4px 7px;
+    resize: vertical;
+    font: 12px/18px Consolas, monospace;
+    color: inherit;
+    background: #111318;
+    border: 1px solid #414957;
+    border-radius: 4px;
+}
+
+#workspaceFindPanel button {
+    flex: 0 0 auto;
+    height: 28px;
+    padding: 4px 9px;
+    white-space: nowrap;
+}
+
+#workspaceFindPanel :is(button, select, textarea, input):focus-visible {
+    outline: 1px solid #88a8ea;
+    outline-offset: 2px;
+}
+
+#workspaceFindPanel label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+#workspaceFindCount {
+    flex: 0 0 auto;
+    min-width: 65px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+#workspaceFindMessage {
+    color: #aebbd0;
+    overflow-wrap: anywhere;
+}
+
+#workspaceFindMessage:empty {
+    display: none;
+}
+
+#workspaceFindMessage[data-state="error"] {
+    color: #ff8888;
+}
+
+#workspaceFindMessage[data-state="warning"] {
+    color: #e7c56e;
+}
+
+/* An independent transparent mirror keeps search decorations separate
+   from syntax, diagnostic, replacement-diff and History layers. */
+.workspace-find-decoration {
+    position: absolute;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    z-index: 4;
+}
+
+.workspace-find-decoration-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    box-sizing: border-box;
+    width: max-content;
+    margin: 0;
+    border: 0;
+    white-space: pre;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    background: transparent;
+}
+
+.workspace-find-decoration-content mark {
+    font: inherit;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    background: rgba(235, 190, 65, 0.23);
+}
+
+.workspace-find-decoration-content mark[data-current="true"] {
+    background: rgba(255, 170, 45, 0.42);
+    outline: 1px solid rgba(255, 199, 98, 0.8);
+}
+
+.workspace-find-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    box-sizing: border-box;
+    background: rgba(255, 170, 45, 0.15);
+    border-left: 2px solid #ffc762;
+}

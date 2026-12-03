@@ -249,8 +249,17 @@
         return key === "raw";
     }
 
+    function revealOutputRegion(key) {
+        if (!revealPanel("outputPanel")) return false;
+
+        if (key === "prefix") return outputStack.reveal(0);
+        if (key === "suffix") return outputStack.reveal(1);
+
+        return key === "raw";
+    }
+
     window.WorkspaceLayout = {
-        refresh, revealHistory, revealPanel, revealInputRegion
+        refresh, revealHistory, revealPanel, revealInputRegion, revealOutputRegion
     };
     new ResizeObserver(refresh).observe(workspace);
 

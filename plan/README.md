@@ -74,11 +74,13 @@ This roadmap breaks the specification in raw.txt into incremental implementation
 
 - [x] 19 - File clipboard and attachment transfer
 - [x] 20 - Agent input Hotfix mode
-- [ ] 21 - Workspace find and replace
+- [x] 21 - Workspace find and replace
 
 Tasks 19 through 21 extend the original specification with additional user-requested workflows.
 
 Task 18 remains the integration checkpoint for the original implementation. Repeat complete regression testing and relevant manual integration checks after the additional tasks.
+
+All currently planned implementation tasks are completed and verified as of 2026-12-03. Task 21 completed the additional workflow phase with 1,751 passing repository tests and successful manual integration acceptance. Deferred investigations and optional extensions are recorded separately and are not required for completion of this roadmap.
 
 ## Task workflow
 
@@ -103,7 +105,7 @@ Task 18 remains the integration checkpoint for the original implementation. Repe
 - Default stdin behavior for interaction-capable executions.
 - Interactive timeout suspension and individual tool cancellation policies.
 
-- Find-and-replace scope, highlighting and advanced matching options (21).
+- Whether to add optional whole-word matching, regular-expression matching and interaction transcript search (deferred after Task 21).
 
 ConPTY implementation is deferred following Task 17F. Reopen the investigation if a concrete required workflow cannot be supported by redirected streams.
 

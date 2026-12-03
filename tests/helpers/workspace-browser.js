@@ -267,6 +267,8 @@ ipcMain.handle("copy-text", (_event, text) => {
     return { ok: true };
 });
 
+let workspaceFindStream = null;
+
 ipcMain.handle("terminal:start", (event, request) => {
     runs.push(request);
     parsedSourceAtRun.push(parsedSources.at(-1));
@@ -283,6 +285,14 @@ ipcMain.handle("terminal:start", (event, request) => {
         if (!sender.isDestroyed()) {
             sender.send("terminal:exit", { code: 0, signal: null });
         }
+    }
+
+    if (request.mode === "agent" && request.input.includes("~~:echo workspace-find-stream-fixture")) {
+        // Unlike the existing timed fixture, output delivery is controlled
+        // explicitly by the Find acceptance driver in the main process.
+        workspaceFindStream = Object.freeze({ sendOutput, finishOutput });
+
+        return { ok: true };
     }
 
     if (request.mode === "agent" && request.input.includes("~~:echo output-highlight-verification")) {
@@ -5230,6 +5240,24 @@ app.whenReady().then(async () => {
         results.push(...renderedResults);
 
         for (const result of renderedResults) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const findResults = await require("./workspace-find-workspace")(window);
+
+        results.push(...findResults);
+
+        for (const result of findResults) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const findStreamingResults = await require("./workspace-find-streaming-workspace")(
+            window, () => workspaceFindStream
+        );
+
+        results.push(...findStreamingResults);
+
+        for (const result of findStreamingResults) {
             fs.writeSync(1, `PASS: ${result}\n`);
         }
 

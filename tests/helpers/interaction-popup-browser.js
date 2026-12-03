@@ -244,27 +244,50 @@ async function main() {
     assert(calls[0]?.type === "start" && calls[0].nativeInteraction === true,
         "Preload did not forward interactive activation.");
 
-    await check("Toolbar controls remain visible and nonoverlapping at different widths", `
+    await check("Header, footer and Find controls remain visible and nonoverlapping at different widths", `
+        const header = document.querySelector(".app-header");
         const toolbar = document.querySelector(".toolbar-bottom");
+        const footer = document.querySelector(".app-footer");
+        const workspace = $("workspace");
+        const find = $("workspaceFindPanel");
+        const replaceRow = $("workspaceFindReplacementRow");
         const view = $("inputViewToggle");
         const policy = $("executionInputPolicy");
         const stop = $("stopButton");
         const count = $("outputCount");
+        const file = $("copyFileButton");
+        const findCount = $("workspaceFindCount");
 
         const original = {
-            width: toolbar.style.width,
-            hidden: view.hidden,
+            toolbarWidth: toolbar.style.width,
+            footerWidth: footer.style.width,
+            findWidth: find.style.width,
+            viewHidden: view.hidden,
+            findHidden: find.hidden,
+            replaceHidden: replaceRow.hidden,
             policy: policy.value,
             stopDisabled: stop.disabled,
-            count: count.textContent
+            count: count.textContent,
+            fileText: file.textContent,
+            findCount: findCount.textContent
         };
 
-        const ids = [
-            "shellMode", "agentMode", "pasteButton", "runButton",
+        const topIds = [
+            "shellMode", "agentMode", "hotfixMode", "pasteButton", "runButton",
             "executionInputPolicy", "interactionButton", "stopButton",
-            "rawInputMode", "toolsInputMode", "gridInputMode",
-            "outputCount", "copyButton", "processedOutputMode",
-            "rawOutputMode", "clearButton"
+            "workspaceFindButton", "rawInputMode", "toolsInputMode", "gridInputMode"
+        ];
+
+        const bottomIds = [
+            "outputCount", "copyButton", "copyFileButton",
+            "processedOutputMode", "rawOutputMode", "clearButton"
+        ];
+
+        const findIds = [
+            "workspaceFindTarget", "workspaceFindScope", "workspaceFindQuery",
+            "workspaceFindCount", "workspaceFindPrevious", "workspaceFindNext",
+            "workspaceFindCase", "workspaceFindReplacementToggle", "workspaceFindClose",
+            "workspaceFindReplacement", "workspaceFindReplace", "workspaceFindReplaceAll"
         ];
 
         function overlaps(a, b) {
@@ -272,10 +295,69 @@ async function main() {
                 Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
         }
 
+        function checkControls(container, ids, width) {
+            const bounds = container.getBoundingClientRect();
+
+            const rectangles = ids.map(id => ({
+                id,
+                rect: $(id).getBoundingClientRect()
+            }));
+
+            for (const { id, rect } of rectangles) {
+                assert(container.contains($(id)), id + " belongs to the wrong toolbar");
+
+                assert(rect.width > 0 && rect.height > 0,
+                    id + " is invisible at width " + width);
+
+                assert(rect.left >= bounds.left - 1 &&
+                    rect.right <= bounds.right + 1 &&
+                    rect.top >= bounds.top - 1 &&
+                    rect.bottom <= bounds.bottom + 1,
+                    id + " exceeds toolbar bounds at width " + width);
+            }
+
+            for (let i = 0; i < rectangles.length; i++) {
+                for (let j = i + 1; j < rectangles.length; j++) {
+                    const a = rectangles[i];
+                    const b = rectangles[j];
+
+                    assert(!overlaps(a.rect, b.rect),
+                        a.id + " overlaps " + b.id + " at width " + width);
+                }
+            }
+        }
+
+        function assertReachable(element, width) {
+            const rect = element.getBoundingClientRect();
+
+            const hit = document.elementFromPoint(
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2
+            );
+
+            assert(hit === element || element.contains(hit),
+                element.id + " is obstructed at width " + width);
+        }
+
         try {
+            assert(header.contains(toolbar), "Execution toolbar left the header.");
+            assert(workspace.nextElementSibling === footer,
+                "Output footer is not immediately after the workspace.");
+
+            assert(!header.contains($("copyButton")),
+                "Copy remains in the header.");
+
+            assert(!footer.contains($("workspaceFindButton")),
+                "Find moved into the footer.");
+
             view.hidden = false;
             stop.disabled = false;
+            find.hidden = false;
+            replaceRow.hidden = false;
+
             count.textContent = "1234567 chars · 12345 lines";
+            file.textContent = "Copy file · unusually-long-registered-document-name.txt";
+            findCount.textContent = "50,000 of 50,000+";
 
             for (const selectedPolicy of ["auto", "closed"]) {
                 policy.value = selectedPolicy;
@@ -284,50 +366,62 @@ async function main() {
                     if (width > innerWidth) continue;
 
                     toolbar.style.width = width + "px";
+                    footer.style.width = width + "px";
+                    find.style.width = width + "px";
 
-                    const bounds = toolbar.getBoundingClientRect();
-                    const rectangles = ids.map(id => ({
-                        id,
-                        rect: $(id).getBoundingClientRect()
-                    }));
+                    checkControls(toolbar, topIds, width);
+                    checkControls(footer, bottomIds, width);
+                    checkControls(find, findIds, width);
 
-                    for (const { id, rect } of rectangles) {
-                        assert(rect.width > 0 && rect.height > 0,
-                            id + " is invisible at width " + width);
+                    assertReachable(stop, width);
+                    assertReachable($("workspaceFindButton"), width);
+                    assertReachable($("copyButton"), width);
+                    assertReachable($("clearButton"), width);
+                    assertReachable($("workspaceFindClose"), width);
 
-                        assert(rect.left >= bounds.left - 1 &&
-                            rect.right <= bounds.right + 1 &&
-                            rect.top >= bounds.top - 1 &&
-                            rect.bottom <= bounds.bottom + 1,
-                            id + " exceeds toolbar bounds at width " + width);
-                    }
+                    const headerBounds = header.getBoundingClientRect();
+                    const workspaceBounds = workspace.getBoundingClientRect();
+                    const footerBounds = footer.getBoundingClientRect();
 
-                    for (let i = 0; i < rectangles.length; i++) {
-                        for (let j = i + 1; j < rectangles.length; j++) {
-                            const a = rectangles[i];
-                            const b = rectangles[j];
+                    assert(headerBounds.bottom <= workspaceBounds.top + 1,
+                        "Header covers workspace at width " + width);
 
-                            assert(!overlaps(a.rect, b.rect),
-                                a.id + " overlaps " + b.id + " at width " + width);
-                        }
-                    }
+                    assert(workspaceBounds.bottom <= footerBounds.top + 1,
+                        "Footer covers workspace at width " + width);
 
-                    const stopRect = stop.getBoundingClientRect();
-                    const hit = document.elementFromPoint(
-                        stopRect.left + stopRect.width / 2,
-                        stopRect.top + stopRect.height / 2
-                    );
+                    assert(footerBounds.bottom <= innerHeight + 1,
+                        "Footer is outside the viewport at width " + width);
 
-                    assert(hit === stop || stop.contains(hit),
-                        "Stop is obstructed at width " + width);
+                    assert(getComputedStyle(footer).position !== "fixed" &&
+                        getComputedStyle(footer).position !== "absolute",
+                        "Footer is an overlay rather than a layout element.");
                 }
             }
+
+            // At a normal window width, closing Find must give the
+            // occupied vertical space back to the editor workspace.
+            toolbar.style.width = original.toolbarWidth;
+            footer.style.width = original.footerWidth;
+            find.style.width = original.findWidth;
+
+            const expandedHeight = workspace.getBoundingClientRect().height;
+
+            find.hidden = true;
+
+            assert(workspace.getBoundingClientRect().height > expandedHeight,
+                "Closing Find did not return editor space.");
         } finally {
-            toolbar.style.width = original.width;
-            view.hidden = original.hidden;
+            toolbar.style.width = original.toolbarWidth;
+            footer.style.width = original.footerWidth;
+            find.style.width = original.findWidth;
+            view.hidden = original.viewHidden;
+            find.hidden = original.findHidden;
+            replaceRow.hidden = original.replaceHidden;
             policy.value = original.policy;
             stop.disabled = original.stopDisabled;
             count.textContent = original.count;
+            file.textContent = original.fileText;
+            findCount.textContent = original.findCount;
         }
     `);
 
