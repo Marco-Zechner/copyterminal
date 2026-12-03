@@ -12,6 +12,7 @@
         "tree",
         "git",
         "search",
+        "rg",
         "help",
         "verify-root",
         "switch-root",

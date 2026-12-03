@@ -13,10 +13,33 @@ function createEnglishEnvironment() {
     };
 }
 
-function createPowerShellRun(script, { nativeInteraction = false } = {}) {
+function createPowerShellRun(script, { nativeInteraction = false, rejectDirectRg = false } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "copyterminal-"));
     const scriptPath = path.join(directory, "command.ps1");
     const bootstrapPath = path.join(directory, "bootstrap.ps1");
+
+    // Inspect the actual PowerShell AST before executing an exec script.
+    // This is a workflow restriction, not a sandbox or dynamic resolver.
+    const execGuard = rejectDirectRg ? [
+        "    & {",
+        "        param($scriptPath)",
+        "        $tokens = $null",
+        "        $parseErrors = $null",
+        "        $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)",
+        "        if ($parseErrors.Count -eq 0) {",
+        "            $commands = @($ast.FindAll({",
+        "                param($node)",
+        "                if ($node -isnot [System.Management.Automation.Language.CommandAst]) { return $false }",
+        "                $name = $node.GetCommandName()",
+        "                if ([string]::IsNullOrEmpty($name)) { return $false }",
+        "                return ([System.IO.Path]::GetFileName($name) -in @('rg', 'rg.exe'))",
+        "            }, $true))",
+        "            if ($commands.Count -gt 0) {",
+        "                throw 'Direct ripgrep invocations are not allowed in exec. Use the rg tool with an explicit path, or pwsh for intentional stdin searches.'",
+        "            }",
+        "        }",
+        "    } $args[0]"
+    ] : [];
 
     const bootstrapSource = [
         "$__copyTerminalCulture = [System.Globalization.CultureInfo]::GetCultureInfo('en-US')",
@@ -29,6 +52,7 @@ function createPowerShellRun(script, { nativeInteraction = false } = {}) {
             "$ErrorActionPreference = 'Stop'",
             "$PSNativeCommandUseErrorActionPreference = $false",
             "try {",
+            ...execGuard,
             "    & $args[0]",
             "} catch {",
             "    [Console]::Error.WriteLine()",
@@ -38,6 +62,7 @@ function createPowerShellRun(script, { nativeInteraction = false } = {}) {
             "}"
         ] : [
         "try {",
+        ...execGuard,
         "    & $args[0] *>&1 | ForEach-Object {",
         "        $__copyTerminalObject = $_",
         "        if ($__copyTerminalObject -is [System.Management.Automation.ErrorRecord]) {",

@@ -14,7 +14,7 @@ function configureTrackingStore(directory) {
     persistentStore = createTrackingStore(directory);
 }
 const READ_ONLY_TOOLS = new Set([
-    "read", "tree", "search", "help", "verify-root", "switch-root", "allowed-roots", "copy-file"
+    "read", "tree", "search", "rg", "help", "verify-root", "switch-root", "allowed-roots", "copy-file"
 ]);
 
 async function runGit(cwd, args) {

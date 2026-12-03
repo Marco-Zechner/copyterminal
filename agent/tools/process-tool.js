@@ -43,7 +43,9 @@ function createProcessTool(name) {
         try {
             const runtime = getPowerShellRuntime();
 
-            prepared = createPowerShellRun(script, { nativeInteraction });
+            prepared = createPowerShellRun(script, {
+                nativeInteraction, rejectDirectRg: name === "exec"
+            });
 
             current = spawn(runtime.executable, prepared.args, {
                 cwd,

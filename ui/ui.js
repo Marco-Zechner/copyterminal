@@ -628,6 +628,7 @@
 
     function setRunning(running) {
         state.isRunning = running;
+        window.ExecutionMonitor.setRunning(running ? state.mode : null);
         refreshFileCopy();
 
         if (!running) window.InteractiveProcess.finishRun();

@@ -38,6 +38,62 @@ Automatic prompt detection is heuristic. No input, EOF or cancellation is automa
 
 Finite Agent section deadlines can be explicitly paused and resumed from the interactive terminal. A cumulative 15-minute suspension allowance per section limits the extension. The process itself continues running. Closing input, terminating or completing the tool releases the suspension; hiding the popup does not.
 
+### Live execution monitor
+
+An execution monitor appears below the main toolbar during Shell and Agent runs. It is initially collapsed and can be expanded without interrupting execution. Its expanded preference is retained during the application session.
+
+The monitor displays the current operation, elapsed execution time and, for Agent, progress based on settled operations. Expanded details show the section, available command preview, current tool duration, time since actual output, remaining section timeout, input availability and operation outcomes.
+
+Failed, interrupted and skipped operations contribute to settled progress without being counted as successful. Shell does not display Agent operation counts or section deadlines.
+
+After 30 seconds without actual tool output, the monitor displays an informational silence warning. This does not establish that the process is blocked or waiting for input. Open input indicates availability, not active consumption.
+
+Telemetry is retrieved independently of output compression and section budgets. Delayed telemetry is reported separately after two seconds without a snapshot response. Synchronous backend work may temporarily delay monitoring.
+
+The monitor never automatically sends input, closes stdin, cancels or replays commands. It disappears when execution finishes. Hotfix retains its separate execution lifecycle.
+
+### Explicit Agent recovery controls
+
+Skip tool and Skip section are available beside the monitor, including while it is collapsed.
+
+- Skip tool requests cancellation of the current tool and continues with the next operation after settlement.
+- Skip section requests cancellation of the current tool, skips remaining operations in that section and continues at the next section.
+- Terminate tool in the Interaction popup retains its existing section error-policy behavior.
+- Stop cancels the entire execution.
+
+Manual skip operations override ordinary section error policies, including error=stop. Stop and section timeout take precedence over a pending skip.
+
+The current operation is marked interrupted. Operations that never start because of Skip section are marked skipped. A run containing a manual skip reports a nonzero result even when subsequent operations succeed.
+
+Existing changes are not undone. Cancellation remains cooperative where required, and subsequent operations do not start until cancellation settles.
+
+Root guards cannot be skipped. Skip section is disabled when the current section contains an unexecuted root guard. Requests are validated against the active run, section and tool to prevent a delayed request from cancelling a subsequent operation.
+
+Both skip controls are disabled while a request is pending or cancellation is settling. A rejected request is reported beside the monitor. Stop remains independently available.
+
+Shell and Hotfix do not expose Agent skip controls. Hotfix publication remains atomic.
+
+### Native ripgrep searches
+
+Agent mode provides a dedicated native ripgrep tool:
+
+    ~~:rg path="." pattern="class Mesh|struct Mesh" context=6
+    ~~:rg path="src" pattern="SetVerticesPC" globs='["*.h","*.cpp"]'
+
+Both path and pattern are required. The selected path must exist within the current Agent root. Standard input is unavailable under both input policies.
+
+Ripgrep must be installed and discoverable through an absolute directory on the application's PATH. Relative PATH directories are ignored.
+
+The native tool uses ripgrep's own regex engine, ignore rules and traversal behavior. It does not load CopyTerminal's default.gitignore or inherit the built-in search tool's scan and file-size limits. Use explicit targets and finite section deadlines for potentially expensive searches.
+
+Exit code 1 means no matches and does not fail the tool. Actual search failures continue to follow the selected section error policy.
+
+Direct, statically identifiable rg and rg.exe invocations inside exec are rejected before the command line executes, even when a path is supplied. PowerShell's AST distinguishes ordinary command invocations from strings and comments. Dynamic command names and aliases are not resolved.
+
+Use pwsh for intentional stdin searches and advanced native ripgrep options. Shell mode remains unrestricted. The restriction prevents accidental misuse; it is not a security boundary.
+
+See built-in Help for rg and exec for the complete contracts.
+
 ### Historical interaction transcripts
 
 Completed executions retain individual transcripts for relevant interactive processes. Agent transcripts are associated with their original tools; Shell transcripts are associated with their original run.
@@ -260,6 +316,8 @@ Interaction transcript search is not currently supported.
 The top toolbar contains execution controls, Find and Raw/Tools/Grid input selection. The bottom toolbar contains output character and line counts, Copy, Copy file, Processed/Raw output selection and Clear.
 
 Both bars wrap in narrow windows. The bottom bar occupies normal layout space and does not overlay the editors. Closing Find returns its occupied space to the workspace.
+
+Paste and ordinary Copy use matching blue styling. Copy file retains its separate registration-dependent appearance.
 
 ## Uninstalling the global command
 

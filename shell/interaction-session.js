@@ -13,6 +13,27 @@ function failure(error) {
 function createInteractionRun({ owner, mode, cwd, publish, stop }) {
     let current = null;
     let finished = false;
+    let lastInputState = null;
+
+    function describeInput(session) {
+        return {
+            sectionId: session.identity.sectionId,
+            toolId: session.identity.toolId,
+            toolName: session.identity.toolName,
+            active: session.active,
+            inputOpen: session.inputOpen,
+            terminationRequested: session.terminationRequested
+        };
+    }
+
+    // Monitor polling must not copy transcripts, publish interaction
+    // events, engage archived sessions or invoke process capabilities.
+    function getInputSnapshot() {
+        if (finished) return null;
+        if (current) return describeInput(current);
+
+        return lastInputState ? { ...lastInputState } : null;
+    }
 
     const archivedSessions = [];
     let omittedSessions = 0;
@@ -168,6 +189,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
         session.active = false;
         session.inputOpen = false;
         session.inputClosedReason ||= "Process has finished.";
+        lastInputState = describeInput(session);
 
         // Invalidate ownership before publishing the final snapshot.
         current = null;
@@ -216,6 +238,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
             }
         });
 
+        lastInputState = null;
         current = session;
         deliver(session, "open");
 
@@ -400,7 +423,7 @@ function createInteractionRun({ owner, mode, cwd, publish, stop }) {
         return getArchive();
     }
 
-    return Object.freeze({ attach, operate, finish });
+    return Object.freeze({ attach, operate, finish, getInputSnapshot });
 }
 
 module.exports = {

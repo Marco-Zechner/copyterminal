@@ -1,5 +1,6 @@
 const { app, BrowserWindow, dialog, ipcMain, clipboard, ClipboardItem } = require("electron");
 const { createFileClipboard } = require("./file-clipboard");
+const { readExecutionSnapshot, requestExecutionSkip } = require("./execution-monitor");
 const path = require("node:path");
 const {
     createInstanceProfile, sweepAbandonedProfiles, launchProfileCleanup
@@ -592,6 +593,23 @@ ipcMain.handle("terminal:start", (event, request) => {
 
         return { ok: false, error: error.message };
     }
+});
+
+ipcMain.handle("terminal:execution-snapshot", event => {
+    return readExecutionSnapshot({
+        sender: event.sender,
+        activeSender, activeMode, finishingRun,
+        modules, activeInteraction
+    });
+});
+
+ipcMain.handle("terminal:execution-skip", (event, request) => {
+    return requestExecutionSkip({
+        sender: event.sender,
+        activeSender, activeMode, finishingRun,
+        closing: shutdown.isClosing(),
+        modules, request
+    });
 });
 
 ipcMain.handle("terminal:interaction-operation", (event, request) => {

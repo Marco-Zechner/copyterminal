@@ -68,6 +68,25 @@ An individually terminated tool causes a nonzero final batch result, including w
 
 Stop run cancels the entire execution regardless of section policy.
 
+## Manual skip controls
+
+The live Agent execution monitor provides two explicit recovery actions:
+
+- Skip tool cancels the active tool and continues with the next tool after settlement.
+- Skip section cancels the active tool, skips the remaining operations in its section, and continues at the next section after settlement.
+
+Unlike Terminate tool in the interactive terminal, these actions override the ordinary section error policy, including error=stop. Stop run takes precedence over section timeout, which takes precedence over manual skipping.
+
+The active operation is counted as interrupted, not successful. Pending operations that are bypassed count as skipped. A manually interrupted run cannot have an entirely successful result.
+
+Existing changes are not rolled back. Cancellation may require cooperative settlement before execution can continue.
+
+Root guards cannot be skipped. Skip section is unavailable if an unexecuted root guard remains in the current section.
+
+The controls are available only during eligible active Agent operations. They do not apply to Shell or Hotfix.
+
+The monitor reports actual output activity independently of output limits. A silence warning after 30 seconds is informational and does not establish that a process is waiting for input. No automatic cancellation or replay occurs.
+
 ### Interactive timeout suspension
 
 For a finite section timeout, the interactive terminal exposes Pause timeout and Resume timeout.

@@ -16,7 +16,19 @@ Run lightweight PowerShell commands without fenced script payloads.
 
 The command after the invocation name is raw PowerShell source, not key=value arguments. A nonempty command is required.
 
-Pipelines, expressions, quotes, assignments, semicolons and native commands are supported.
+Pipelines, expressions, quotes, assignments, semicolons and native commands are supported, except for direct ripgrep invocations.
+
+Use the dedicated rg tool for filesystem searches. An explicit path is required:
+
+    ~~:rg path="." pattern="example"
+
+Direct invocations of rg and rg.exe are rejected even when a filesystem path is supplied. This also covers statically named calls using quoted executable paths or the PowerShell call operator.
+
+The restriction uses PowerShell's AST before executing the command line. If a prohibited invocation is present, none of the commands on that line execute. This includes statically identifiable calls inside nested script blocks.
+
+Merely mentioning ripgrep in a string, comment or command argument is permitted. Dynamically computed commands and aliases are not resolved. This is a workflow restriction, not a security sandbox.
+
+Use pwsh for intentional stdin searches or advanced ripgrep options. Shell mode remains unrestricted.
 
 ## Behavior
 

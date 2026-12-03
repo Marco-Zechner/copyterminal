@@ -1,5 +1,7 @@
 const path = require("node:path");
 const os = require("node:os");
+const { randomUUID } = require("node:crypto");
+const { performance } = require("node:perf_hooks");
 const { createSectionDeadline } = require("../../section-deadline");
 
 const MAX_TIMER_DELAY = 2147483647;
@@ -44,7 +46,11 @@ function buildExecutionPlan(input, tools) {
             requestedToolCalls++;
         }
 
-        section.items.push({ module, moduleIndex, id, status: "pending" });
+        section.items.push({
+            module, moduleIndex, id,
+            ordinal: id ? requestedToolCalls : null,
+            status: "pending"
+        });
     }
 
     return { sections, requestedToolCalls };
@@ -65,6 +71,7 @@ function getToolArguments(module) {
         case "delete":
         case "tree":
         case "search":
+        case "rg":
         case "help":
         case "verify-root":
         case "switch-root":
@@ -115,8 +122,160 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         stopped: false,
         activeController: null,
         activeSection: null,
-        finished: false
+        activeTool: null,
+        finished: false,
+        runId: randomUUID(),
+        startedMonotonic: performance.now(),
+        sectionsStarted: 0,
+        completedTools: 0,
+        snapshot,
+        requestSkip
     };
+
+    // Availability is advisory for presentation. Every request is
+    // independently validated against current scheduler state.
+    function getSkipAvailability() {
+        const section = state.activeSection;
+        const tool = state.activeTool;
+        const controller = state.activeController;
+
+        if (state.stopped || state.finished || !section || !tool ||
+            !controller || controller.signal.aborted ||
+            !tool.acceptingSkip || tool.terminationRequested ||
+            tool.skipRequested || section.timedOut ||
+            remainingTime(section) <= 0 ||
+            ROOT_GUARDS.has(tool.name)) {
+            return { tool: false, section: false };
+        }
+
+        // Skipping a section must never bypass an unexecuted root guard.
+        const pendingRootGuard = section.items.some(item =>
+            item.status === "pending" && ROOT_GUARDS.has(item.module.type));
+
+        return { tool: true, section: !pendingRootGuard };
+    }
+
+    function requestSkip(request) {
+        const reject = error => ({ ok: false, error });
+
+        if (!request || typeof request !== "object" || Array.isArray(request) ||
+            !["tool", "section"].includes(request.action)) {
+            return reject("Invalid skip request.");
+        }
+
+        const section = state.activeSection;
+        const tool = state.activeTool;
+        const controller = state.activeController;
+
+        if (activeRun !== state || state.finished || state.stopped ||
+            !section || !tool || !controller ||
+            request.runId !== state.runId ||
+            request.sectionId !== section.id ||
+            request.toolId !== tool.id) {
+            return reject("This Agent operation is no longer active.");
+        }
+
+        if (ROOT_GUARDS.has(tool.name)) {
+            return reject("Root guards cannot be skipped.");
+        }
+
+        if (request.action === "section" && section.items.some(item =>
+            item.status === "pending" && ROOT_GUARDS.has(item.module.type))) {
+            return reject("This section contains an unexecuted root guard.");
+        }
+
+        if (checkDeadline(section) || !getSkipAvailability()[request.action]) {
+            return reject("This Agent operation cannot be skipped now.");
+        }
+
+        const reason = request.action === "section"
+            ? "Section skipped by user." : "Tool skipped by user.";
+
+        // Record intent before aborting: abort listeners may run
+        // synchronously and can trigger additional lifecycle callbacks.
+        tool.skipRequested = request.action;
+        tool.acceptingSkip = false;
+
+        // A paused interactive deadline belongs to the current tool.
+        // Cancellation must not pass its suspension to later operations.
+        if (section.clock.resume()) scheduleDeadline(section);
+
+        controller.abort(new Error(reason));
+
+        // The normal scheduler remains responsible for settlement,
+        // accounting, and deciding which operation runs next.
+        return { ok: true };
+    }
+
+    // Return detached values only. Reading telemetry must not trigger
+    // cancellation, execute tools, or alter output accounting.
+    function snapshot() {
+        const now = performance.now();
+        const section = state.activeSection;
+        const tool = state.activeTool;
+        const deadline = section?.clock.snapshot();
+
+        const phase = state.finished ? "finishing"
+            : state.stopped ? "stopping"
+            : tool && (state.activeController?.signal.aborted || tool.terminationRequested) ? "cancelling"
+            : tool ? "running"
+            : section ? "between-tools"
+            : state.sectionsStarted ? "between-sections"
+            : "preparing";
+
+        const settledTools = state.completedTools + stats.failedToolCalls +
+            stats.interruptedToolCalls + stats.skippedToolCalls;
+
+        return {
+            runId: state.runId,
+            mode: "agent",
+            phase,
+            elapsedMs: Math.max(0, now - state.startedMonotonic),
+            nativeInteraction: nativeInteraction === true,
+            skip: getSkipAvailability(),
+            counts: {
+                requested: stats.requestedToolCalls,
+                started: stats.startedToolCalls,
+                returned: stats.returnedToolCalls,
+                completed: state.completedTools,
+                failed: stats.failedToolCalls,
+                interrupted: stats.interruptedToolCalls,
+                skipped: stats.skippedToolCalls,
+                settled: settledTools,
+                timedOutSections: stats.timedOutSections
+            },
+            section: section ? {
+                id: section.id,
+                title: section.settings.title,
+                implicit: section.implicit,
+                errorPolicy: section.settings.error,
+                timedOut: section.timedOut,
+                deadline: deadline ? {
+                    finite: deadline.finite,
+                    paused: deadline.paused,
+                    remainingMs: deadline.finite ? deadline.remainingMs : null,
+                    pauseRemainingMs: deadline.pauseRemainingMs
+                } : null
+            } : null,
+            tool: tool ? {
+                id: tool.id,
+                name: tool.name,
+                ordinal: tool.ordinal,
+                preview: tool.preview,
+                elapsedMs: Math.max(0, now - tool.startedAt),
+                hasOutput: tool.lastOutputAt !== null,
+                silenceMs: Math.max(0, now - (tool.lastOutputAt ?? tool.startedAt)),
+                terminationRequested: tool.terminationRequested,
+                skipRequested: tool.skipRequested
+            } : null
+        };
+    }
+
+    function recordToolOutput(item) {
+        if (state.activeTool?.id === item.id && item.status === "running") {
+            state.activeTool.lastOutputAt = performance.now();
+        }
+    }
 
     const outputProcessor = createOutputProcessor({ onOutput });
     const suppressedSummaries = [];
@@ -196,6 +355,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         outputProcessor.beginSection(section.settings, section.id);
 
         state.activeSection = section;
+        state.sectionsStarted++;
         section.status = "running";
         section.timedOut = false;
 
@@ -247,6 +407,9 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
         item.status = status;
 
+        if (state.activeTool?.id === item.id) state.activeTool = null;
+
+        if (status === "done") state.completedTools++;
         if (status === "failed") stats.failedToolCalls++;
         if (status === "skipped") stats.skippedToolCalls++;
         if (status === "interrupted") stats.interruptedToolCalls++;
@@ -295,6 +458,22 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         item.status = "running";
         stats.startedToolCalls++;
 
+        const preview = module.type === "exec" ? String(module.value ?? "")
+            : module.type === "rg" ? String(module.args?.pattern ?? "")
+            : "";
+
+        const activeTool = state.activeTool = {
+            id: item.id,
+            name: module.type,
+            ordinal: item.ordinal,
+            preview: preview.length > 160 ? preview.slice(0, 160) + "…" : preview,
+            startedAt: performance.now(),
+            lastOutputAt: null,
+            terminationRequested: false,
+            acceptingSkip: true,
+            skipRequested: null
+        };
+
         outputProcessor.setToolOwner(item.id);
         outputProcessor.setContentLanguage(getOutputLanguage(module));
 
@@ -332,7 +511,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         }
 
         try {
-            if (!state.stopped && !checkDeadline(section)) {
+            if (!state.stopped && !checkDeadline(section) && !activeTool.skipRequested) {
                 const rootCapabilities = {};
 
                 if (module.type === "copy-file" && typeof onFileRegistered !== "function") {
@@ -431,6 +610,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
                                         if (result?.ok === true) {
                                             locallyTerminated = true;
+                                            state.activeTool.terminationRequested = true;
                                             resumeToolDeadline();
                                         }
 
@@ -455,7 +635,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     onOutput: (value, metadata) => {
                         if (activeRun !== state || item.status !== "running") return;
 
-                        if (state.stopped || checkDeadline(section)) {
+                        if (state.stopped || checkDeadline(section) || activeTool.skipRequested) {
                             // Continue suppressing ordinary cancelled tool
                             // output, but retain cancellation failure warnings.
                             if (metadata?.processLifecycleWarning === true) {
@@ -469,17 +649,30 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             streamedOutput = true;
                         }
 
+                        // Track original activity before compression, output
+                        // budgets, buffering and renderer repaint scheduling.
+                        if (String(value ?? "").length &&
+                            !metadata?.event &&
+                            metadata?.stream !== "diagnostic" &&
+                            metadata?.stream !== "ui" &&
+                            metadata?.kind !== "structural" &&
+                            metadata?.inputSubmission !== true &&
+                            metadata?.processLifecycleWarning !== true) {
+                            recordToolOutput(item);
+                        }
+
                         emit(value, true, metadata);
                     }
                 });
 
                 stats.returnedToolCalls++;
+                activeTool.acceptingSkip = false;
 
                 // Suspension belongs to the interactive tool, not to
                 // subsequent tools in the same section.
                 resumeToolDeadline();
 
-                if (!state.stopped && !checkDeadline(section)) {
+                if (!state.stopped && !checkDeadline(section) && !activeTool.skipRequested) {
                     const result = validateToolResult(rawResult);
 
                     exitCode = result.exitCode;
@@ -525,6 +718,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                         if (prefixChars) emitStructural(result.output.slice(0, prefixChars));
 
                         if (contentEnd > prefixChars) {
+                            recordToolOutput(item);
                             emit(result.output.slice(prefixChars, contentEnd));
                         }
 
@@ -543,11 +737,14 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 }
             }
         } catch (failure) {
-            if (!state.stopped && !checkDeadline(section)) {
+            activeTool.acceptingSkip = false;
+
+            if (!state.stopped && !checkDeadline(section) && !activeTool.skipRequested) {
                 error = failure?.message || String(failure) || "Tool failed.";
                 emitStructural(`[Tool error] ${error}\r\n`);
             }
         } finally {
+            activeTool.acceptingSkip = false;
             resumeToolDeadline();
             state.activeController = null;
         }
@@ -560,6 +757,22 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         if (checkDeadline(section)) {
             endTool(section, item, "interrupted", "Section deadline exceeded.", exitCode);
             return "interrupted";
+        }
+
+        if (activeTool.skipRequested) {
+            const action = activeTool.skipRequested;
+            const reason = action === "section"
+                ? "Section skipped by user." : "Tool skipped by user.";
+
+            emitStructural(`[Tool interrupted] ${reason}\r\n`);
+            endTool(section, item, "interrupted", reason);
+
+            event("section-failed", {
+                sectionId: section.id,
+                error: reason
+            });
+
+            return action === "section" ? "skip-section" : "skip-tool";
         }
 
         if (locallyTerminated) {
@@ -697,6 +910,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                 startSection(section);
 
                 let failed = false;
+                let manuallySkippedSection = false;
 
                 for (const item of section.items) {
                     if (state.stopped || checkDeadline(section)) break;
@@ -725,6 +939,25 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                             }
 
                             break;
+                        }
+
+                        if (status === "skip-tool" || status === "skip-section") {
+                            failed = true;
+
+                            if (status === "skip-section") {
+                                manuallySkippedSection = true;
+
+                                emit("[User skip] Skipping remaining operations in this section.\r\n", true, {
+                                    stream: "agent", kind: "structural", navigationRole: "skip-policy"
+                                });
+
+                                skipPendingItems(section, "Section skipped by user.");
+
+                                break;
+                            }
+
+                            // An explicit Skip tool overrides the ordinary
+                            // section error policy, but not Stop or timeout.
                         }
 
                         if (status === "failed" || status === "terminated") {
@@ -781,7 +1014,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                         stoppedByTimeout = true;
                     }
                 } else {
-                    endSection(section, failed ? "failed" : "done");
+                    endSection(section, manuallySkippedSection
+                        ? "interrupted" : failed ? "failed" : "done");
                 }
 
                 if (!stopAfterSection) await yieldExecution();
@@ -847,4 +1081,14 @@ function stop() {
     return { ok: true };
 }
 
-module.exports = { run, stop };
+function getExecutionSnapshot() {
+    return activeRun?.snapshot() ?? null;
+}
+
+function requestSkip(request) {
+    if (!activeRun) return { ok: false, error: "No agent process is running." };
+
+    return activeRun.requestSkip(request);
+}
+
+module.exports = { run, stop, getExecutionSnapshot, requestSkip };

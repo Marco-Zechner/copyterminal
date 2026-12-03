@@ -1,5 +1,6 @@
 const { INVOCATION_PREFIX, START_MARKER, END_MARKER, INVALID_MARKER, findInvalidation } = require("./protocol");
 const { normalizeSectionConfig } = require("./section-config");
+const { normalizeRgArgs } = require("./tools/rg/arguments");
 
 const RAW_COMMANDS = new Set(["echo", "git", "exec"]);
 const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "patch", "pwsh"]);
@@ -318,6 +319,14 @@ function parseHeader(line, transportEscaped, toolNames) {
     }
 
     const args = parseArguments(raw, offset);
+
+    if (type === "rg") {
+        try {
+            normalizeRgArgs(args);
+        } catch (error) {
+            syntaxError(error.message, offset, "AGENT_RG_ARGUMENT", offset + raw.length);
+        }
+    }
 
     if (type === "copy-file" && (Object.keys(args).length !== 1
         || typeof args.path !== "string" || !args.path.trim())) {

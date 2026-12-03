@@ -23,4 +23,8 @@ function run({ input, cwd, appVersion, appStartedAt, powerShellVersion, onOutput
     });
 }
 
-module.exports = { parse, run, stop: textProcessor.stop };
+module.exports = {
+    parse, run, stop: textProcessor.stop,
+    getExecutionSnapshot: textProcessor.getExecutionSnapshot,
+    requestSkip: textProcessor.requestSkip
+};

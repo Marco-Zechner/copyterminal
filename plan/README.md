@@ -80,7 +80,19 @@ Tasks 19 through 21 extend the original specification with additional user-reque
 
 Task 18 remains the integration checkpoint for the original implementation. Repeat complete regression testing and relevant manual integration checks after the additional tasks.
 
-All currently planned implementation tasks are completed and verified as of 2026-12-03. Task 21 completed the additional workflow phase with 1,751 passing repository tests and successful manual integration acceptance. Deferred investigations and optional extensions are recorded separately and are not required for completion of this roadmap.
+Tasks 01 through 21 were completed and verified as of 2026-12-03. Task 21 completed the previous additional workflow phase with 1,751 passing repository tests and successful manual integration acceptance.
+
+## Phase 8 - Execution monitoring and recovery
+
+- [x] 22 - [Execution monitoring and recovery](22-execution-monitoring-and-recovery.md)
+  - [x] 22A - Explicit native ripgrep searches and exec restriction
+  - [x] 22B - Live execution monitoring
+  - [x] 22C - Explicit tool and section skipping
+  - [x] 22D - Final integration and documentation
+
+Task 22 completed on 2026-12-03 following a reported ripgrep stdin hang. The complete repository regression passed all 1,895 tests, with zero failures, cancellations or skips. Manual ripgrep, execution-monitor and skip acceptance passed. Documentation, final review and explicit commit authorization are complete.
+
+Previously deferred investigations and optional extensions remain outside the required scope unless explicitly reopened.
 
 ## Task workflow
 

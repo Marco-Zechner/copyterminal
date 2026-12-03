@@ -525,6 +525,24 @@ body.dragging-rows, body.dragging-rows * { cursor: row-resize !important; user-s
     max-width: 100%;
 }
 
+#pasteButton:not(:disabled),
+#copyButton:not(:disabled) {
+    background: #2459a6;
+    border-color: #4b80cc;
+    color: #ffffff;
+}
+
+#pasteButton:not(:disabled):hover,
+#copyButton:not(:disabled):hover {
+    background: #3069bd;
+    border-color: #6597dc;
+}
+
+#pasteButton:not(:disabled):active,
+#copyButton:not(:disabled):active {
+    background: #1d498a;
+}
+
 .app-footer {
     background: #171a20;
     border-top: 1px solid #30333b;

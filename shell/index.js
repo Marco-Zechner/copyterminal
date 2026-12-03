@@ -1,4 +1,6 @@
 const { spawn } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const { performance } = require("node:perf_hooks");
 const { trackChildProcess } = require("./process-lifecycle");
 const { createProcessInput } = require("./process-input");
 const { createInteractionOutput } = require("./interaction-output");
@@ -15,11 +17,42 @@ let exitCallback = null;
 let activeLifecycle = null;
 let activeInput = null;
 let stopRequested = false;
+let activeTelemetry = null;
+
+function getExecutionSnapshot() {
+    const current = activeTelemetry;
+
+    if (!current) return null;
+
+    const now = performance.now();
+    const elapsedMs = Math.max(0, now - current.startedAt);
+
+    return {
+        runId: current.runId,
+        mode: "shell",
+        phase: stopRequested ? "stopping" : current.finishing ? "finishing" : "running",
+        elapsedMs,
+        nativeInteraction: current.nativeInteraction,
+        counts: null,
+        section: null,
+        tool: current.finishing ? null : {
+            id: "shell",
+            name: "shell",
+            ordinal: null,
+            preview: "",
+            elapsedMs,
+            hasOutput: current.lastOutputAt !== null,
+            silenceMs: Math.max(0, now - (current.lastOutputAt ?? current.startedAt)),
+            terminationRequested: false
+        }
+    };
+}
 
 function finish(processRef, result) {
     if (child !== processRef) return;
 
     child = null;
+    activeTelemetry = null;
     activeLifecycle = null;
     activeInput?.invalidate();
     activeInput = null;
@@ -78,6 +111,16 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
     exitCallback = onExit;
     stopRequested = false;
 
+    const telemetry = {
+        runId: randomUUID(),
+        startedAt: performance.now(),
+        lastOutputAt: null,
+        nativeInteraction: nativeInteraction === true,
+        finishing: false
+    };
+
+    activeTelemetry = telemetry;
+
     const testResultCapture = createTestResultCapture();
     activeLifecycle = trackChildProcess(childProcess, message => {
         onOutput(`\r\n[Process warning] ${message}\r\n`, { stream: "agent", kind: "warning" });
@@ -87,6 +130,10 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
     const interactionOutput = createInteractionOutput(onOutput);
 
     const streams = attachPowerShellStreams(childProcess, onOutput, (text, source) => {
+        if (activeTelemetry === telemetry && text.length) {
+            telemetry.lastOutputAt = performance.now();
+        }
+
         testResultCapture.push(text, source);
         interactionOutput.observe(text);
         interaction?.output?.(text);
@@ -96,6 +143,8 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
 
     childProcess.on("error", error => onOutput(`\r\n[Process error] ${error.message}\r\n`, { stream: "agent", kind: "error" }));
     childProcess.on("close", async (code, signal) => {
+        telemetry.finishing = true;
+
         // The parent can close before taskkill reports whether
         // termination of its descendants was successful.
         await activeLifecycle.waitForTermination();
@@ -169,4 +218,4 @@ function stop() {
     return { ok: true };
 }
 
-module.exports = { run, stop };
+module.exports = { run, stop, getExecutionSnapshot };

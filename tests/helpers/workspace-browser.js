@@ -268,6 +268,27 @@ ipcMain.handle("copy-text", (_event, text) => {
 });
 
 let workspaceFindStream = null;
+let executionMonitorStream = null;
+
+ipcMain.handle("terminal:execution-snapshot", event => {
+    const stream = executionMonitorStream;
+
+    if (!stream || stream.sender !== event.sender) {
+        return { ok: true, snapshot: null, finishing: false };
+    }
+
+    return stream.read();
+});
+
+ipcMain.handle("terminal:execution-skip", (event, request) => {
+    const stream = executionMonitorStream;
+
+    if (!stream || stream.sender !== event.sender || stream.mode !== "agent") {
+        return { ok: false, error: "No owned Agent monitor fixture." };
+    }
+
+    return stream.requestSkip(request);
+});
 
 ipcMain.handle("terminal:start", (event, request) => {
     runs.push(request);
@@ -285,6 +306,19 @@ ipcMain.handle("terminal:start", (event, request) => {
         if (!sender.isDestroyed()) {
             sender.send("terminal:exit", { code: 0, signal: null });
         }
+    }
+
+    if (request.input.includes("monitor-browser-probe-")) {
+        const { createMonitorFixture } = require("./execution-monitor-fixture");
+
+        const stream = createMonitorFixture(request.mode, sender, () => {
+            if (executionMonitorStream === stream) executionMonitorStream = null;
+            finishOutput();
+        });
+
+        executionMonitorStream = stream;
+
+        return { ok: true };
     }
 
     if (request.mode === "agent" && request.input.includes("~~:echo workspace-find-stream-fixture")) {
@@ -1397,6 +1431,182 @@ async function verifyWorkspace(data) {
         } finally {
             if ($("toolsInputMode").getAttribute("aria-pressed") === "true") {
                 $("rawInputMode").click();
+            }
+
+            setEditor("inputPrefix", original.prefix);
+            setEditor("agentRawInput", original.raw);
+            setEditor("inputSuffix", original.suffix);
+        }
+    });
+
+    await check("Ripgrep editor preserves source and argument edits across Raw, Tools and Grid", async () => {
+        const original = {
+            prefix: value("inputPrefix"),
+            raw: value("agentRawInput"),
+            suffix: value("inputSuffix")
+        };
+
+        const source = '~~:rg path="." pattern="original"\n~~:echo unchanged';
+
+        async function enterView(id) {
+            $(id).click();
+
+            await until(() => $(id).getAttribute("aria-pressed") === "true",
+                "Unable to enter " + id);
+        }
+
+        function getForm() {
+            const form = $("agentInputArea").querySelector('.agent-module[data-module-type="rg"]');
+
+            assert(form, "Rendered ripgrep form missing");
+
+            return form;
+        }
+
+        function field(form, name) {
+            const control = form.querySelector('input[name="' + name + '"]');
+
+            assert(control, "Missing ripgrep field: " + name);
+
+            return control;
+        }
+
+        function edit(control, text) {
+            control.value = text;
+            control.dispatchEvent(new Event("input", { bubbles: true }));
+            control.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+
+        function editCheckbox(control, checked) {
+            control.checked = checked;
+            control.dispatchEvent(new Event("input", { bubbles: true }));
+            control.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+
+        try {
+            setEditor("inputPrefix", "@agent-start");
+            setEditor("agentRawInput", source);
+            setEditor("inputSuffix", "@agent-end");
+
+            await until(() => hasToken("agentRawInput", "agent-tool"),
+                "Ripgrep invocation did not receive Agent highlighting");
+
+            await enterView("toolsInputMode");
+
+            let form = getForm();
+            let header = form.querySelector(".agent-module-header");
+
+            assert(header.textContent.includes("original"),
+                "Ripgrep header does not identify its search");
+
+            header.click();
+
+            equal(field(form, "path").value, ".", "Incorrect initial search path");
+            equal(field(form, "pattern").value, "original", "Incorrect initial pattern");
+            equal(field(form, "context").value, "0", "Incorrect context default");
+            equal(field(form, "globs").value, "[]", "Incorrect glob default");
+
+            assert(field(form, "caseSensitive").checked, "Case-sensitive default lost");
+            assert(!field(form, "fixedStrings").checked, "Unexpected fixed-string default");
+            assert(!field(form, "hidden").checked, "Unexpected hidden-file default");
+            assert(!field(form, "noIgnore").checked, "Unexpected no-ignore default");
+
+            await enterView("rawInputMode");
+
+            equal(value("agentRawInput"), source,
+                "Unedited ripgrep form changed the original source");
+
+            await enterView("toolsInputMode");
+
+            form = getForm();
+            header = form.querySelector(".agent-module-header");
+
+            if (form.querySelector(".agent-module-content").hidden) header.click();
+
+            edit(field(form, "pattern"), "class Mesh|struct Mesh");
+            edit(field(form, "context"), "6");
+            editCheckbox(field(form, "caseSensitive"), false);
+
+            assert(header.textContent.includes("class Mesh|struct Mesh"),
+                "Ripgrep header did not update after editing");
+
+            await enterView("gridInputMode");
+
+            const block = $("agentInputArea")
+                .querySelector('.agent-grid-block[data-module-type="rg"]');
+
+            assert(block, "Ripgrep Grid block missing");
+
+            block.click();
+
+            form = getForm();
+
+            equal(field(form, "pattern").value, "class Mesh|struct Mesh",
+                "Tools pattern edit was lost when entering Grid");
+
+            equal(field(form, "context").value, "6",
+                "Tools context edit was lost when entering Grid");
+
+            assert(!field(form, "caseSensitive").checked,
+                "Tools case-sensitivity edit was lost when entering Grid");
+
+            edit(field(form, "path"), "src folder");
+            edit(field(form, "globs"), '["*.h","*.cpp"]');
+
+            await enterView("rawInputMode");
+
+            const raw = value("agentRawInput");
+            const parsed = await window.copyTerminal.parseAgentInput(
+                combined("agentRawInput")
+            );
+
+            assert(parsed.ok, parsed.error || "Edited ripgrep invocation failed parsing");
+
+            const rg = parsed.modules.find(module => module.type === "rg");
+
+            assert(rg, "Edited ripgrep invocation is missing");
+
+            equal(rg.args.path, "src folder", "Edited path lost during serialization");
+            equal(rg.args.pattern, "class Mesh|struct Mesh", "Edited pattern lost");
+            equal(rg.args.context, "6", "Edited context lost");
+            equal(rg.args.globs, '["*.h","*.cpp"]', "Edited globs lost");
+            equal(String(rg.args.caseSensitive), "false", "Edited case sensitivity lost");
+
+            for (const name of ["fixedStrings", "hidden", "noIgnore"]) {
+                assert(!Object.hasOwn(rg.args, name),
+                    "Untouched optional argument was inserted: " + name);
+            }
+
+            assert(raw.endsWith("\n~~:echo unchanged"),
+                "Ripgrep edit changed the neighboring invocation");
+
+            equal(value("inputPrefix"), "@agent-start", "Ripgrep edit changed prefix");
+            equal(value("inputSuffix"), "@agent-end", "Ripgrep edit changed suffix");
+
+            const paste = $("pasteButton");
+            const copy = $("copyButton");
+            const copyFile = $("copyFileButton");
+            const controls = [paste, copy, copyFile];
+            const disabled = controls.map(control => control.disabled);
+
+            try {
+                for (const control of controls) control.disabled = false;
+
+                const color = control => getComputedStyle(control).backgroundColor;
+
+                equal(color(paste), "rgb(36, 89, 166)", "Paste is not blue");
+                equal(color(copy), color(paste), "Copy does not match Paste");
+
+                assert(color(copyFile) !== color(paste),
+                    "Copy file incorrectly inherited the blue clipboard style");
+            } finally {
+                controls.forEach((control, index) => {
+                    control.disabled = disabled[index];
+                });
+            }
+        } finally {
+            if ($("rawInputMode").getAttribute("aria-pressed") !== "true") {
+                await enterView("rawInputMode");
             }
 
             setEditor("inputPrefix", original.prefix);
@@ -5258,6 +5468,16 @@ app.whenReady().then(async () => {
         results.push(...findStreamingResults);
 
         for (const result of findStreamingResults) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const monitorResults = await require("./execution-monitor-workspace")(
+            window, () => executionMonitorStream
+        );
+
+        results.push(...monitorResults);
+
+        for (const result of monitorResults) {
             fs.writeSync(1, `PASS: ${result}\n`);
         }
 

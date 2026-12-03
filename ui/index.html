@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="file-clipboard.css">
 <link rel="stylesheet" href="workspace-layout.css">
+<link rel="stylesheet" href="execution-monitor.css">
 <link rel="stylesheet" href="syntax-highlight.css">
 <link rel="stylesheet" href="output-highlight.css">
 <link rel="stylesheet" href="history-navigation.css">
@@ -60,6 +61,36 @@
             <div class="toolbar-group toolbar-find-actions">
                 <button id="workspaceFindButton" type="button" aria-controls="workspaceFindPanel" aria-expanded="false" title="Find (Ctrl+F); Find and Replace (Ctrl+H)">Find</button>
             </div>
+        </div>
+        <div id="executionMonitorContainer" hidden>
+            <details id="executionMonitor" aria-label="Live execution monitoring" hidden>
+                <summary>
+                    <span id="executionMonitorHeadline">Waiting for execution state</span>
+                    <span id="executionMonitorSecondary"></span>
+                    <progress id="executionMonitorProgress" aria-label="Settled operations" max="1" value="0" hidden></progress>
+                </summary>
+                <div class="execution-monitor-body">
+                    <div id="executionMonitorDetails" hidden>
+                        <div id="executionMonitorSection" hidden></div>
+                        <div id="executionMonitorPreview" hidden></div>
+                        <dl class="execution-monitor-grid">
+                            <div><dt>Run elapsed</dt><dd id="executionMonitorRunElapsed"></dd></div>
+                            <div><dt>Tool elapsed</dt><dd id="executionMonitorToolElapsed"></dd></div>
+                            <div><dt>Time since output</dt><dd id="executionMonitorActivity"></dd></div>
+                            <div><dt>Section timeout</dt><dd id="executionMonitorDeadline"></dd></div>
+                            <div><dt>Process input</dt><dd id="executionMonitorInput"></dd></div>
+                            <div><dt>Operations settled</dt><dd id="executionMonitorSettled"></dd></div>
+                        </dl>
+                        <div id="executionMonitorOutcomes" hidden></div>
+                    </div>
+                    <div id="executionMonitorWarning" hidden></div>
+                </div>
+            </details>
+            <div id="executionMonitorActions" role="group" aria-label="Agent execution recovery" hidden>
+                <button id="executionSkipTool" type="button" disabled title="Cancel the current tool and continue after settlement. Existing changes are not undone.">Skip tool</button>
+                <button id="executionSkipSection" type="button" disabled title="Cancel the current tool and skip remaining operations in this section. Existing changes are not undone.">Skip section</button>
+            </div>
+            <div id="executionMonitorSkipStatus" role="status" hidden></div>
         </div>
         <section id="workspaceFindPanel" aria-label="Workspace find and replace" hidden>
             <div class="workspace-find-row">
@@ -470,6 +501,7 @@
     <script src="../agent/tools/tree/ui.js"></script>
     <script src="../agent/tools/git/ui.js"></script>
     <script src="../agent/tools/search/ui.js"></script>
+    <script src="../agent/tools/rg/ui.js"></script>
     <script src="../agent/tools/root-tools-ui.js"></script>
     <script src="../agent/grid-ui.js"></script>
     <script src="../agent/ui.js"></script>
@@ -490,6 +522,8 @@
     <script src="interactive-process.js"></script>
     <script src="workspace-find-decoration.js"></script>
     <script src="workspace-find-panel.js"></script>
+    <script src="execution-skip.js"></script>
+    <script src="execution-monitor.js"></script>
     <script src="ui.js"></script>
     <script src="global-ignore.js"></script>
     <script src="allowed-roots.js"></script>
