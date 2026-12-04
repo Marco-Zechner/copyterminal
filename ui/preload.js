@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     resumeInteractionDeadline: id => ipcRenderer.invoke("terminal:interaction-operation", { id, action: "resume-deadline" }),
     copy: text => ipcRenderer.invoke("copy-text", text),
     copyFile: id => ipcRenderer.invoke("copy-file", id),
+    showFile: id => ipcRenderer.invoke("show-file", id),
     readClipboard: () => ipcRenderer.invoke("read-text"),
     parseAgentInput: input => ipcRenderer.invoke("agent:parse", input),
     parseHotfixInput: input => ipcRenderer.invoke("hotfix:parse", input),

@@ -5,7 +5,7 @@ const { revalidateFileReference } = require("./agent/tools/file-reference");
 const MAX_RUNS = 5;
 
 function createFileClipboard({
-    clipboard, ClipboardItem, authorize, assertCopyAllowed,
+    clipboard, ClipboardItem, authorize, assertCopyAllowed, showItemInFolder,
     validate = revalidateFileReference
 }) {
     const runs = [];
@@ -62,9 +62,9 @@ function createFileClipboard({
         run.registration = null;
     }
 
-    async function withClipboard(operation) {
+    async function withOperation(operation) {
         if (busy) {
-            throw new Error("Another clipboard operation is in progress.");
+            throw new Error("Another file or clipboard operation is in progress.");
         }
 
         busy = true;
@@ -76,12 +76,12 @@ function createFileClipboard({
         }
     }
 
-    async function copyFile(owner, id) {
+    async function withRegisteredFile(owner, id, operation) {
         if (typeof id !== "string" || !id) {
             throw new Error("Invalid file registration identifier.");
         }
 
-        return withClipboard(async () => {
+        return withOperation(async () => {
             assertCopyAllowed(owner);
 
             const run = runs.find(entry => entry.owner === owner
@@ -108,12 +108,20 @@ function createFileClipboard({
 
             checkpoint();
 
-            // Root permissions may change while asynchronous validation
-            // is reading a large file. Recheck before writing the clipboard.
+            // Root permissions may change during asynchronous validation.
+            // Recheck immediately before the external file operation.
             authorize(reference);
 
             checkpoint();
 
+            await operation(reference);
+
+            return { ok: true };
+        });
+    }
+
+    async function copyFile(owner, id) {
+        return withRegisteredFile(owner, id, async reference => {
             if (typeof ClipboardItem !== "function" || typeof clipboard.write !== "function") {
                 throw new Error("Native file clipboard transfer is unavailable.");
             }
@@ -123,20 +131,28 @@ function createFileClipboard({
             await clipboard.write([
                 new ClipboardItem({ "text/uri-list": uri + "\r\n" })
             ]);
+        });
+    }
 
-            return { ok: true };
+    async function showFile(owner, id) {
+        return withRegisteredFile(owner, id, reference => {
+            if (typeof showItemInFolder !== "function") {
+                throw new Error("Native file manager reveal is unavailable.");
+            }
+
+            return showItemInFolder(reference.path);
         });
     }
 
     async function copyText(value) {
-        return withClipboard(async () => {
+        return withOperation(async () => {
             await clipboard.writeText(typeof value === "string" ? value : "");
             return { ok: true };
         });
     }
 
     return Object.freeze({
-        begin, register, finish, discard, copyFile, copyText,
+        begin, register, finish, discard, copyFile, showFile, copyText,
         isBusy: () => busy
     });
 }

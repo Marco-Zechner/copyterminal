@@ -283,7 +283,7 @@ async function main() {
 
         const bottomIds = [
             "processedOutputMode", "rawOutputMode",
-            "outputCount", "copyButton", "copyFileButton", "clearButton"
+            "outputCount", "copyButton", "copyFileButton", "showFileButton", "clearButton"
         ];
 
         const findIds = [
@@ -367,7 +367,7 @@ async function main() {
             replaceRow.hidden = false;
 
             count.textContent = "1234567 chars · 12345 lines";
-            file.textContent = "Copy file · unusually-long-registered-document-name.txt";
+            file.textContent = "Copy file";
             findCount.textContent = "50,000 of 50,000+";
 
             for (const selectedPolicy of ["auto", "closed"]) {
@@ -387,6 +387,8 @@ async function main() {
                     assertReachable(stop, width);
                     assertReachable($("workspaceFindButton"), width);
                     assertReachable($("copyButton"), width);
+                    assertReachable($("copyFileButton"), width);
+                    assertReachable($("showFileButton"), width);
                     assertReachable($("clearButton"), width);
                     assertReachable($("workspaceFindClose"), width);
 

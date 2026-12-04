@@ -245,6 +245,23 @@ ipcMain.handle("terminal:stop", () => {
 
 const copiedOutput = [];
 const copiedFiles = [];
+const revealedFiles = [];
+
+ipcMain.handle("show-file", async (_event, id) => {
+    revealedFiles.push(id);
+
+    await new Promise(resolve => setTimeout(resolve, 250));
+
+    if (id === "clipboard-test-failure") {
+        return { ok: false, error: "File changed or was replaced. Register the file again." };
+    }
+
+    if (!["clipboard-test-first", "clipboard-test-second"].includes(id)) {
+        return { ok: false, error: "Unexpected registration identifier." };
+    }
+
+    return { ok: true };
+});
 
 ipcMain.handle("copy-file", async (_event, id) => {
     copiedFiles.push(id);
@@ -5380,6 +5397,12 @@ app.whenReady().then(async () => {
         assert.deepEqual(copiedFiles, [
             "clipboard-test-first",
             "clipboard-test-second",
+            "clipboard-test-failure",
+            "clipboard-test-first"
+        ]);
+
+        assert.deepEqual(revealedFiles, [
+            "clipboard-test-first",
             "clipboard-test-failure",
             "clipboard-test-first"
         ]);

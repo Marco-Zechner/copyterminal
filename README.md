@@ -36,7 +36,7 @@ CopyTerminal brings these operations into one desktop workspace while keeping th
 - Execution monitoring, cancellation, section deadlines and skip controls.
 - Root authorization and guarded filesystem edits.
 - Execution History with source and output restoration.
-- Explicit file registration for native clipboard transfer.
+- Explicit file registration for native clipboard transfer and file manager reveal.
 - Built-in tool documentation and a reusable AI agent SystemPrompt.
 - CLI launcher for opening independent project workspaces.
 
@@ -55,9 +55,9 @@ Agent batches are editable before execution. They run only when the user explici
 
 CopyTerminal is under active development.
 
-The Windows and WSL Linux implementations have passed automated regression testing, with 1955 applicable tests passing on Windows and 1903 on Linux across full-suite runs and targeted retests.
+The v1.0.1 implementation has passed complete automated regression testing on Windows and WSL Linux. Of 2022 tests, 1964 passed and 58 were skipped on Windows; 1912 passed and 110 were skipped on Linux. Neither platform reported failures.
 
-Native Fedora desktop acceptance and Linux file clipboard interoperability remain pending. The application is currently distributed as source code and requires a local Node.js dependency installation.
+Native Fedora testing has begun. File clipboard copying reportedly works, but pasting files into ChatGPT under Wayland was unsuccessful. Drag-and-drop from the native file manager works. Full Fedora acceptance remains pending. The application is currently distributed as source code and requires a local Node.js dependency installation.
 
 ## Platforms and requirements
 
@@ -132,7 +132,7 @@ Agent file tools enforce their root and traversal restrictions. Shell commands a
 
 Root-switching permissions are managed independently of the selected startup root.
 
-Native file clipboard transfer requires compatible operating-system clipboard formats and receiving applications. WSLg-to-Windows file transfer is not guaranteed. Native Linux desktop clipboard interoperability remains subject to desktop acceptance testing.
+Native file clipboard transfer requires compatible operating-system clipboard formats and receiving applications. WSLg-to-Windows file transfer is not guaranteed. If clipboard paste is unsupported, use Show file beside Copy file to reveal the registered artifact in the native file manager, then drag it into the receiving application. File selection depends on desktop support.
 
 ## Diagnostics
 

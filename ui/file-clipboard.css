@@ -28,3 +28,19 @@
     color: #fff4d2;
     opacity: 0.85;
 }
+
+#showFileButton:not(:disabled) {
+    background: #238636;
+    border-color: #36a148;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+#showFileButton:not(:disabled):hover {
+    background: #2ea043;
+}
+
+#showFileButton:not(:disabled):focus-visible {
+    outline: 2px solid #56d364;
+    outline-offset: 2px;
+}

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, clipboard, ClipboardItem } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, clipboard, ClipboardItem, shell } = require("electron");
 const { createFileClipboard } = require("./file-clipboard");
 const { readExecutionSnapshot, requestExecutionSkip } = require("./execution-monitor");
 const path = require("node:path");
@@ -78,6 +78,7 @@ let finishingRun = false;
 const fileClipboard = createFileClipboard({
     clipboard,
     ClipboardItem,
+    showItemInFolder: filePath => shell.showItemInFolder(filePath),
     authorize(reference) {
         // The currently selected execution root remains usable without
         // implicitly granting permission to switch back to it later.
@@ -96,7 +97,7 @@ const fileClipboard = createFileClipboard({
         }
 
         if (activeMode || finishingRun || shutdown.isClosing()) {
-            throw new Error("File copying requires an idle application.");
+            throw new Error("Registered file operations require an idle application.");
         }
     }
 });
@@ -294,6 +295,14 @@ ipcMain.handle("copy-file", async (event, id) => {
     }
 });
 
+ipcMain.handle("show-file", async (event, id) => {
+    try {
+        return await fileClipboard.showFile(event.sender, id);
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
 ipcMain.handle("read-text", () => clipboard.readText());
 ipcMain.handle("app:info", () => ({
     version: app.getVersion(),
@@ -364,7 +373,7 @@ ipcMain.handle("hotfix:start", (event, request) => {
     }
 
     if (fileClipboard.isBusy()) {
-        return { ok: false, error: "A clipboard operation is still in progress." };
+        return { ok: false, error: "A file or clipboard operation is still in progress." };
     }
 
     if (typeof request?.input !== "string" ||
@@ -447,7 +456,7 @@ ipcMain.handle("terminal:start", (event, request) => {
     if (activeMode) return { ok: false, error: "A process is already running." };
 
     if (fileClipboard.isBusy()) {
-        return { ok: false, error: "A clipboard operation is still in progress." };
+        return { ok: false, error: "A file or clipboard operation is still in progress." };
     }
 
     const mode = request?.mode;

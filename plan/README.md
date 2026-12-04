@@ -107,6 +107,33 @@ Extend CopyTerminal to support native Windows and Linux execution using shared i
 
 Previously deferred investigations and optional extensions remain outside the required scope unless explicitly reopened.
 
+Task 23 implementation and automated Windows/WSL Linux verification are complete. The implementation was committed as b39ea8f and published in v1.0.0. Native Fedora desktop and Linux file clipboard acceptance remain pending.
+
+## Phase 10 - Extensibility and adaptive LLM guidance
+
+- [ ] 24 - [Dynamic tools, skills and contextual reminders](24-dynamic-tools-skills-reminders.md)
+  - [ ] 24A - Shared extension infrastructure
+  - [ ] 24B - Dynamic tools
+  - [ ] 24C - Skills and progressive LOD retrieval
+  - [ ] 24D - Contextual reminders and detection
+  - [ ] 24E - Integration and verification
+
+Allow reusable executable tools, progressively retrieved skills and contextual reminders to be discovered and updated without restarting CopyTerminal.
+
+Extension storage must remain independent of the selected project root by default. Reuse shared discovery, configuration and validation infrastructure while maintaining explicit trust boundaries for executable content.
+
+Task 24 is planned and has not been implemented.
+
+## Phase 11 - Native file transfer usability
+
+- [ ] 25 - [Show registered file in native file manager](25-show-registered-file.md)
+
+Provide a file manager reveal action beside Copy file as an alternative drag-and-drop workflow.
+
+Native Fedora testing reportedly confirmed Linux file clipboard functionality, but pasting into ChatGPT under Wayland was unsuccessful. Drag-and-drop works. The cause of the receiving application's clipboard behavior remains unconfirmed.
+
+Task 25 is implemented and has passed complete Windows and WSL Linux regression testing. The implementation is prepared for v1.0.1. Native Fedora Show file acceptance remains pending.
+
 ## Task workflow
 
 1. Read the task and relevant sections of raw.txt.

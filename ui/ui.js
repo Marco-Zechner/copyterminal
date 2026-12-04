@@ -17,7 +17,8 @@
     const pasteButton = $("pasteButton");
     const copyButton = $("copyButton");
     const copyFileButton = $("copyFileButton");
-    let fileCopyBusy = false;
+    const showFileButton = $("showFileButton");
+    let fileOperation = null;
     let workspaceFindPanel = null;
     const clearButton = $("clearButton");
     const browseButton = $("browseButton");
@@ -501,7 +502,7 @@
     function refreshRunControls() {
         const usingHotfix = state.mode === "hotfix";
 
-        runButton.disabled = state.isRunning || state.preparing || state.invalidated || fileCopyBusy;
+        runButton.disabled = state.isRunning || state.preparing || state.invalidated || fileOperation;
         window.InteractiveProcess.setOptionDisabled(usingHotfix || state.isRunning || state.preparing);
         toolsInputModeButton.disabled = !usesRenderedProtocol() || state.invalidated;
         gridInputModeButton.disabled = toolsInputModeButton.disabled;
@@ -2112,7 +2113,7 @@
 
     async function startHotfix() {
         if (state.mode !== "hotfix" || state.isRunning || state.preparing ||
-            state.viewBusy || fileCopyBusy || activeHotfix) return;
+            state.viewBusy || fileOperation || activeHotfix) return;
 
         let instructions, target, parsed;
         let inputSource, outputSource;
@@ -2494,74 +2495,107 @@
 
     function refreshFileCopy() {
         const registration = getDisplayedFileRegistration();
+        const unavailable = Boolean(fileOperation) || !registration;
 
-        copyFileButton.disabled = fileCopyBusy || !registration;
+        copyFileButton.disabled = unavailable;
+        showFileButton.disabled = unavailable;
 
         if (!registration) {
+            const message = "No registered file in the displayed execution.";
+
             copyFileButton.textContent = "Copy file";
-            copyFileButton.title = "No registered file in the displayed execution.";
+            copyFileButton.title = message;
             copyFileButton.setAttribute("aria-label", "Copy registered file");
             delete copyFileButton.dataset.state;
+
+            showFileButton.textContent = "Show file";
+            showFileButton.title = message;
+            showFileButton.setAttribute("aria-label", "Show registered file");
             return;
         }
 
-        copyFileButton.dataset.state = fileCopyBusy ? "copying" : "ready";
-        copyFileButton.textContent = fileCopyBusy
-            ? "Copying file..."
-            : `Copy file · ${registration.name}`;
+        const copying = fileOperation === "copy";
+        const showing = fileOperation === "show";
 
-        copyFileButton.title = [
+        copyFileButton.dataset.state = copying ? "copying" : "ready";
+        copyFileButton.textContent = copying ? "Copying file..." : "Copy file";
+
+        const details = [
             registration.name,
             registration.path,
-            `${registration.size.toLocaleString()} bytes`,
+            `${registration.size.toLocaleString()} bytes`
+        ];
+
+        copyFileButton.title = [
+            ...details,
             "Validate and copy the native file reference. Then paste into the receiving application."
         ].join("\n");
 
-        copyFileButton.setAttribute("aria-label", fileCopyBusy
+        copyFileButton.setAttribute("aria-label", copying
             ? `Copying ${registration.name}`
             : `Copy file ${registration.name}`);
+
+        showFileButton.textContent = showing ? "Showing file..." : "Show file";
+
+        showFileButton.title = [
+            ...details,
+            "Reveal the registered file in the native file manager for drag-and-drop."
+        ].join("\n");
+
+        showFileButton.setAttribute("aria-label", showing
+            ? `Showing ${registration.name}`
+            : `Show file ${registration.name}`);
     }
 
-    copyFileButton.addEventListener("click", async () => {
-        if (fileCopyBusy || state.isRunning || state.preparing || state.viewBusy) return;
+    async function performRegisteredFileOperation(action) {
+        if (fileOperation || state.isRunning || state.preparing || state.viewBusy) return;
 
         const registration = getDisplayedFileRegistration();
 
         if (!registration) return;
 
         const historyId = state.displayedHistoryId;
+        const copying = action === "copy";
+        const label = copying ? "Copy file" : "Show file";
 
         function isStillDisplayed() {
             return state.displayedHistoryId === historyId
                 && getDisplayedFileRegistration()?.id === registration.id;
         }
 
-        fileCopyBusy = true;
+        fileOperation = action;
         refreshRunControls();
         refreshFileCopy();
 
-        setStatus(`Validating and copying ${registration.name}...`, "running");
+        setStatus(`Validating and ${copying ? "copying" : "revealing"} ${registration.name}...`, "running");
 
         try {
-            const result = await window.copyTerminal.copyFile(registration.id);
+            const result = copying
+                ? await window.copyTerminal.copyFile(registration.id)
+                : await window.copyTerminal.showFile(registration.id);
 
             if (!result?.ok) {
-                throw new Error(result?.error || "Native file copying failed.");
+                throw new Error(result?.error || `${label} operation failed.`);
             }
 
             if (isStillDisplayed()) {
-                setStatus(`File copied · ${registration.name} · Paste with Ctrl+V`, "success");
+                setStatus(copying
+                    ? `File copied · ${registration.name} · Paste with Ctrl+V`
+                    : `File reveal requested · ${registration.name}`, "success");
             }
         } catch (error) {
             if (isStillDisplayed()) {
-                setStatus(`Copy file failed: ${error.message}`, "error");
+                setStatus(`${label} failed: ${error.message}`, "error");
             }
         } finally {
-            fileCopyBusy = false;
+            fileOperation = null;
             refreshRunControls();
             refreshFileCopy();
         }
-    });
+    }
+
+    copyFileButton.addEventListener("click", () => void performRegisteredFileOperation("copy"));
+    showFileButton.addEventListener("click", () => void performRegisteredFileOperation("show"));
 
     refreshFileCopy();
 
@@ -2657,7 +2691,7 @@
 
     function canReplaceWorkspaceFind() {
         return !state.isRunning && !state.preparing && !state.viewBusy &&
-            !fileCopyBusy && !$("workspace").inert &&
+            !fileOperation && !$("workspace").inert &&
             !document.querySelector(".app-header").inert &&
             !document.querySelector("dialog[open]");
     }

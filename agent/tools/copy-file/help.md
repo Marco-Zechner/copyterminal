@@ -1,8 +1,8 @@
-# copy-file - Register a file for clipboard transfer
+# copy-file - Register a file for explicit transfer
 
 ## Purpose
 
-Make an existing file available for explicit native clipboard transfer using the Copy file button.
+Make an existing file available for explicit native clipboard transfer using Copy file, or reveal it in the native file manager using Show file for drag-and-drop.
 
 ## Syntax
 
@@ -16,7 +16,7 @@ No payload fence or additional arguments are required.
 
 ## Behavior
 
-Registers an existing file for explicit clipboard transfer through the CopyTerminal application.
+Registers an existing file for explicit clipboard transfer or file manager reveal through the CopyTerminal application. Neither action runs automatically.
 
 Registration calculates a SHA-256 hash of the complete file using asynchronous, bounded-size reads. Binary files, ZIP archives, images and ordinary text files are supported.
 
@@ -34,8 +34,8 @@ Paths outside the execution root, symbolic links, junctions, Windows alternate d
 
 File identity and contents are checked during registration. Cancellation and section deadlines are observed at checkpoints.
 
-A registered reference is not an immutable copy of the file. The application must revalidate it before copying.
+A registered reference is not an immutable copy of the file. The application must revalidate it before copying or revealing the file.
 
-A file can still change after clipboard validation and before a receiving application opens it.
+A file can still change after validation and before a receiving application opens it.
 
 No automatic file deletion or cleanup is performed.

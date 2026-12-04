@@ -229,7 +229,7 @@ Agent batches can register an existing file for explicit native clipboard transf
 
 Create archives using native platform tools before registering them. ZIP archives, images, text files and other regular files are supported.
 
-Registration does not create an archive, change the clipboard or upload anything. After execution completes, click the highlighted Copy file button beside the ordinary Copy button, then paste into a receiving application using Ctrl+V.
+Registration does not create an archive, change the clipboard or upload anything. After execution completes, click the highlighted Copy file button beside the ordinary Copy button, then paste into a receiving application using Ctrl+V. Alternatively, click Show file to reveal the registered file in the native file manager for drag-and-drop. Both buttons expose the registered filename, path and size in their tooltips.
 
 The latest successful registration in an execution wins. A failed registration does not replace an earlier successful reference. Registration availability is independent of Processed output limits.
 
@@ -237,11 +237,11 @@ Each application instance retains its own registrations within the five-run Hist
 
 Files must be within the execution root at registration time. Missing files, directories, symbolic links and junctions are rejected. Windows alternate data streams are also rejected. Switching roots does not retarget previously registered paths.
 
-CopyTerminal rechecks authorization, file identity and SHA-256 contents before copying. Loading History does not grant additional root permissions. Missing, changed, replaced or no-longer-authorized files cannot be copied.
+CopyTerminal rechecks authorization, file identity and SHA-256 contents before copying or revealing a registered file. Loading History does not grant additional root permissions. Missing, changed, replaced or no-longer-authorized files cannot be copied or revealed.
 
-The receiving application opens the referenced file independently, so changes after clipboard validation remain possible. Keep registered artifacts available and unchanged until the receiving application has consumed them.
+The receiving application opens the referenced file independently, so changes after validation remain possible. Keep registered artifacts available and unchanged until the receiving application has consumed them.
 
-CopyTerminal uses Electron's native clipboard API without an additional native helper. ZIP and PNG transfer have been verified with Windows Explorer and the tested ChatGPT client. Native Fedora clipboard interoperability remains pending. WSLg-to-Windows file transfer was unsuccessful during testing. Receiving applications and desktop clipboard implementations may behave differently.
+CopyTerminal uses Electron's native clipboard and file manager reveal APIs without an additional native helper. ZIP and PNG transfer have been verified with Windows Explorer and the tested ChatGPT client. Native Fedora file copying reportedly works, but pasting into ChatGPT under Wayland was unsuccessful. Drag-and-drop from the file manager works. WSLg-to-Windows file transfer was also unsuccessful during testing. Show file requests native file selection where supported, but does not confirm that the desktop selected the file.
 
 Ordinary Copy continues to copy text. Registered files are never automatically deleted.
 
@@ -335,11 +335,11 @@ Interaction transcript search is not currently supported.
 
 ### Workspace layout
 
-The top toolbar contains execution controls, Find and Raw/Tools/Grid input selection. The bottom toolbar contains output character and line counts, Copy, Copy file, Processed/Raw output selection and Clear.
+The top toolbar contains execution controls, Find and Raw/Tools/Grid input selection. The bottom toolbar contains output character and line counts, Copy, Copy file, Show file, Processed/Raw output selection and Clear.
 
 Both bars wrap in narrow windows. The bottom bar occupies normal layout space and does not overlay the editors. Closing Find returns its occupied space to the workspace.
 
-Paste and ordinary Copy use matching blue styling. Copy file retains its separate registration-dependent appearance.
+Paste and ordinary Copy use matching blue styling. Copy file is highlighted in yellow and Show file in green when available. Both file actions use compact labels without filenames.
 
 ## Uninstalling the global command
 

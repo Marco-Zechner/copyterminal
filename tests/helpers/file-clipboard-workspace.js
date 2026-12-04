@@ -3,6 +3,7 @@ async function verifyFileClipboardWorkspace() {
     const results = [];
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const button = $("copyFileButton");
+    const showButton = $("showFileButton");
 
     function assert(condition, message) {
         if (!condition) throw new Error(message);
@@ -81,6 +82,9 @@ async function verifyFileClipboardWorkspace() {
 
     assert(button, "Missing Copy file button.");
     assert(button.disabled, "Copy file must start disabled.");
+    assert(showButton, "Missing Show file button.");
+    assert(showButton.disabled, "Show file must start disabled.");
+    equal(button.nextElementSibling, showButton, "Show file must be beside Copy file.");
 
     const firstId = await addHistory(first);
 
@@ -89,7 +93,10 @@ async function verifyFileClipboardWorkspace() {
     await until(() => !button.disabled, "Loading a registered file did not enable Copy file.");
 
     equal(button.dataset.state, "ready", "Registration is not highlighted.");
-    assert(button.textContent.includes(first.name), "Registered filename is missing.");
+    equal(button.textContent, "Copy file", "Copy file must retain its compact label.");
+    equal(showButton.textContent, "Show file", "Show file must retain its compact label.");
+    equal(getComputedStyle(showButton).backgroundColor, "rgb(35, 134, 54)", "Show file is not green.");
+    assert(button.title.includes(first.name), "Registered filename is missing from the tooltip.");
     assert(button.title.includes(first.path), "Full registered path is missing.");
     assert(button.title.includes("186 bytes"), "File size is missing.");
 
@@ -116,20 +123,39 @@ async function verifyFileClipboardWorkspace() {
 
     results.push("Asynchronous file copying locks execution and restores controls after success");
 
+    assert(!showButton.disabled, "Registered file did not enable Show file.");
+    assert(showButton.title.includes(first.path), "Show file does not describe the registered path.");
+
+    showButton.click();
+
+    assert(showButton.disabled, "Show file did not lock during validation.");
+    assert(button.disabled, "Copy file remained enabled during reveal.");
+    assert($("runButton").disabled, "Run remained enabled during reveal.");
+
+    await until(() => !showButton.disabled, "Show file did not settle.");
+
+    assert(!button.disabled, "Copy file did not recover after reveal.");
+    assert(!$("runButton").disabled, "Run remained disabled after reveal.");
+
+    assert($("status").textContent.includes(`File reveal requested · ${first.name}`),
+        "Successful reveal request was not acknowledged.");
+
+    results.push("Show file reveals the registered file and shares the existing execution lock");
+
     const secondId = await addHistory(second);
 
     loadHistory(secondId);
 
     equal(button.dataset.state, "ready", "Second registration is unavailable.");
-    assert(button.textContent.includes(second.name), "Second registration did not replace the displayed selection.");
+    assert(button.title.includes(second.name), "Second registration did not replace the displayed selection.");
 
     $("rawOutputMode").click();
 
-    assert(button.textContent.includes(second.name), "Raw output lost the registered file.");
+    assert(button.title.includes(second.name), "Raw output lost the registered file.");
 
     $("processedOutputMode").click();
 
-    assert(button.textContent.includes(second.name), "Processed output lost the registered file.");
+    assert(button.title.includes(second.name), "Processed output lost the registered file.");
 
     button.click();
 
@@ -140,7 +166,7 @@ async function verifyFileClipboardWorkspace() {
 
     loadHistory(firstId);
 
-    assert(button.textContent.includes(first.name), "Historical file selection was not restored.");
+    assert(button.title.includes(first.name), "Historical file selection was not restored.");
 
     results.push("Raw and Processed output views preserve registration and History restores the correct file");
 
@@ -167,7 +193,7 @@ async function verifyFileClipboardWorkspace() {
 
     await until(() => !button.disabled, "Historical copy operation did not settle.");
 
-    assert(button.textContent.includes(second.name),
+    assert(button.title.includes(second.name),
         "Earlier copy completion replaced the current registration.");
 
     equal($("status").textContent, "Loaded agent history",
@@ -175,11 +201,39 @@ async function verifyFileClipboardWorkspace() {
 
     results.push("Copy failures recover correctly and pending copies cannot overwrite a newer History selection");
 
+    loadHistory(failureId);
+    showButton.click();
+
+    await until(() => !showButton.disabled, "Failed reveal did not settle.");
+
+    assert($("status").textContent.includes("Show file failed: File changed"),
+        "File reveal validation failure was not displayed.");
+
+    assert(!$("runButton").disabled, "Failed reveal left execution locked.");
+
+    loadHistory(firstId);
+    showButton.click();
+    loadHistory(secondId);
+
+    assert(showButton.disabled, "Changing History unlocked a pending reveal.");
+    assert(button.disabled, "Changing History unlocked Copy file during a pending reveal.");
+
+    await until(() => !showButton.disabled, "Historical reveal did not settle.");
+
+    assert(showButton.title.includes(second.path),
+        "Earlier reveal completion replaced the current registration.");
+
+    equal($("status").textContent, "Loaded agent history",
+        "Earlier reveal completion overwrote the newly loaded History status.");
+
+    results.push("Show file failures recover and pending reveals retain their original registration identity");
+
     const shellId = await addHistory(null, "shell");
 
     loadHistory(shellId);
 
     assert(button.disabled, "Shell History inherited an Agent registration.");
+    assert(showButton.disabled, "Shell History inherited a reveal registration.");
 
     loadHistory(firstId);
 
@@ -188,6 +242,7 @@ async function verifyFileClipboardWorkspace() {
     $("clearButton").click();
 
     assert(button.disabled, "Clear did not reset the displayed registration.");
+    assert(showButton.disabled, "Clear did not reset the reveal registration.");
     equal(button.textContent, "Copy file", "Clear left a stale filename.");
 
     loadHistory(firstId);
@@ -199,6 +254,7 @@ async function verifyFileClipboardWorkspace() {
     loadHistory(emptyId);
 
     assert(button.disabled, "An execution without registration inherited an earlier file.");
+    assert(showButton.disabled, "An execution without registration inherited an earlier reveal capability.");
 
     await addHistory(null);
 
