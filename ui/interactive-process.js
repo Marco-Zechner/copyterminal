@@ -472,7 +472,7 @@
 
         const id = current.id;
         const draft = input.value;
-        const value = draft + "\r\n";
+        const value = draft + (api.platform === "linux" ? "\n" : "\r\n");
         const echo = echoOption.checked;
 
         actionError = "";

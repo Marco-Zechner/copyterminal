@@ -295,18 +295,10 @@ ipcMain.handle("copy-file", async (event, id) => {
 });
 
 ipcMain.handle("read-text", () => clipboard.readText());
-function getPowerShellInfo() {
-    try {
-        return { ok: true, ...getPowerShellRuntime() };
-    } catch (error) {
-        return { ok: false, error: error.message };
-    }
-}
-
 ipcMain.handle("app:info", () => ({
     version: app.getVersion(),
     startedAt: APP_STARTED_AT,
-    powerShell: getPowerShellInfo()
+    runtime: getRuntimeInfo()
 }));
 ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
 ipcMain.handle("hotfix:parse", (_event, input) => modules.hotfix.parse(input));
@@ -314,7 +306,7 @@ ipcMain.handle("hotfix:extract", (_event, input) => modules.hotfix.extract(input
 
 const { diagnoseAgent } = require("./agent/diagnostics");
 const { createShellDiagnosticService } = require("./shell/diagnostics");
-const { getPowerShellRuntime } = require("./shell/runtime");
+const { getRuntimeInfo } = require("./shell/command-runtime");
 const { createInteractionRun } = require("./shell/interaction-session");
 
 const shellDiagnostics = createShellDiagnosticService();
@@ -528,7 +520,7 @@ ipcMain.handle("terminal:start", (event, request) => {
             onInputReady: interaction?.attach,
             appVersion: app.getVersion(),
             appStartedAt: APP_STARTED_AT,
-            powerShellVersion: getPowerShellInfo().version ?? "unavailable",
+            runtimeInfo: getRuntimeInfo(),
             getGitTracking: () => runTracker.get(),
             prepareGitTracking: mode === "agent" ? () => runTracker.waitForVisits() : undefined,
             rootAuthorization: mode === "agent" ? executionRootAuthorization : undefined,

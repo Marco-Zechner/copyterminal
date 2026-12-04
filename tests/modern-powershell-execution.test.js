@@ -35,7 +35,7 @@ function fixture(t) {
     return fs.realpathSync.native(cwd);
 }
 
-function execute(module, input, cwd, powerShellVersion) {
+function execute(module, input, cwd, runtimeVersion) {
     return new Promise((resolve, reject) => {
         const output = [];
         const diagnostics = [];
@@ -44,7 +44,8 @@ function execute(module, input, cwd, powerShellVersion) {
 
         try {
             started = module.run({
-                input, cwd, powerShellVersion,
+                input, cwd,
+                runtimeInfo: runtimeVersion ? { ...require("../shell/runtime-metadata").describePlatform("win32"), ok: true, version: runtimeVersion } : undefined,
                 onOutput(text, metadata = {}) {
                     if (metadata.event) return;
 
@@ -112,7 +113,10 @@ test("Agent pwsh and exec use the same validated interpreter", windowsOnly, asyn
     ], cwd);
 
     assert.equal(result.code, 0, result.output);
-    assert.ok(result.output.includes(`powershell-version: ${runtime.version}\r\n`), result.output);
+    assert.ok(result.output.includes("platform: win32\r\n"), result.output);
+    assert.ok(result.output.includes("runtime: powershell\r\n"), result.output);
+    assert.ok(result.output.includes(`runtime-version: ${runtime.version}\r\n`), result.output);
+    assert.ok(result.output.includes("Platform-unavailable tools: bash\r\n"), result.output);
     assert.ok(result.output.includes(`PWSH_ENGINE=${runtime.version}`), result.output);
     assert.ok(result.output.includes(`EXEC_ENGINE=${runtime.version}`), result.output);
 });

@@ -107,7 +107,8 @@ const parsedSourceAtRun = [];
 
 ipcMain.handle("app:info", () => ({
     version: "workspace-test",
-    startedAt: "isolated test"
+    startedAt: "isolated test",
+    runtime: { ...require("../../shell/runtime-metadata").describePlatform(process.platform), ok: true, version: "test-runtime" }
 }));
 
 ipcMain.handle("global-ignore:load", () => ({
@@ -540,6 +541,17 @@ async function verifyWorkspace(data) {
         "Menu settings initialization failed.");
 
     assert(window.Prism?.languages.powershell, "Production PowerShell grammar missing.");
+    assert(window.Prism?.languages.bash, "Production Bash grammar missing.");
+    assert(["win32", "linux"].includes(window.copyTerminal.platform), "Native platform missing from preload.");
+    equal($("shellMode").textContent, window.copyTerminal.platform === "linux" ? "Bash" : "Shell",
+        "Incorrect native workspace label");
+    equal($("inputText").placeholder, window.copyTerminal.platform === "linux"
+        ? "Enter Bash commands..." : "Enter PowerShell commands...",
+        "Incorrect native input placeholder");
+    if (window.copyTerminal.platform === "linux") {
+        assert(document.querySelector(".interactive-run-option").title.includes("native Bash exit semantics"),
+            "Linux execution input policy does not describe Bash");
+    }
     assert(window.DocumentHighlight, "Production document controller missing.");
     assert(typeof window.require === "undefined", "Renderer Node integration enabled.");
 
@@ -566,7 +578,7 @@ async function verifyWorkspace(data) {
             equal(button.getAttribute("aria-pressed"), "false",
                 "Warning was confused with selected mode");
 
-            assert(button.title.includes("Shell mode"),
+            assert(button.title.includes(window.copyTerminal.platform === "linux" ? "Bash mode" : "Shell mode"),
                 "Wrong-mode warning did not explain its purpose");
 
             assert(!$("runButton").disabled,
@@ -636,11 +648,12 @@ async function verifyWorkspace(data) {
 
         await expectWarning();
 
-        // The same text is not protocol structure when it appears
-        // inside a PowerShell here-string spanning the regions.
-        setEditor("inputPrefix", "$example = @'");
+        // Literal script content is not protocol structure,
+        // including multiline literals spanning the regions.
+        const linux = window.copyTerminal.platform === "linux";
+        setEditor("inputPrefix", linux ? "cat <<'AGENT_EXAMPLE'" : "$example = @'");
         setEditor("inputText", batch);
-        setEditor("inputSuffix", "'@");
+        setEditor("inputSuffix", linux ? "AGENT_EXAMPLE" : "'@");
 
         await expectNoWarning();
 
@@ -662,6 +675,19 @@ async function verifyWorkspace(data) {
     });
 
     await check("Shell paste and execution preserve the complete exact source", async () => {
+        if (window.copyTerminal.platform === "linux") {
+            setEditor("inputPrefix", "if true; then");
+            setEditor("inputText", 'printf "%s" "$HOME"');
+            setEditor("inputSuffix", "fi");
+
+            const hasKeyword = (id, word) => [...LineEditor.getContainer($(id))
+                .querySelectorAll(".syntax-keyword")].some(token => token.textContent === word);
+
+            await until(() => hasKeyword("inputPrefix", "then") &&
+                hasKeyword("inputSuffix", "fi"),
+                "Native Bash highlighting did not reach the input regions");
+        }
+
         setEditor("inputPrefix", data.shellPrefix);
         setEditor("inputSuffix", data.shellSuffix);
         setEditor("beforeOutput", "SHELL OUTPUT PREFIX\r\n");
@@ -679,7 +705,9 @@ async function verifyWorkspace(data) {
         await until(() => ready("inputPrefix") && ready("inputText") && ready("inputSuffix"),
             "Shell highlighting did not reach every input region.");
 
-        assert(hasToken("inputPrefix", "variable"), "Missing prefix variable token.");
+        if (window.copyTerminal.platform === "win32") {
+            assert(hasToken("inputPrefix", "variable"), "Missing prefix variable token.");
+        }
 
         $("runButton").click();
 
@@ -1333,7 +1361,7 @@ async function verifyWorkspace(data) {
         }
     });
 
-    await check("Exec uses compact PowerShell editing and preserves the original invocation", async () => {
+    await check("Exec uses compact native editing and preserves the original invocation", async () => {
         const original = {
             prefix: value("inputPrefix"),
             raw: value("agentRawInput"),
@@ -1341,8 +1369,14 @@ async function verifyWorkspace(data) {
         };
 
         const header = " \t\\~~:EXEC\t  ";
-        const command = '$value = "a=b"; Write-Output $value  ';
-        const updated = '$value = "updated"; Write-Output $value';
+        const linux = window.copyTerminal.platform === "linux";
+        const command = linux
+            ? 'if true; then printf "%s" "$HOME"; fi  '
+            : '$value = "a=b"; Write-Output $value  ';
+        const updated = linux
+            ? 'if true; then printf "%s" updated; fi'
+            : '$value = "updated"; Write-Output $value';
+        const tokenType = linux ? "keyword" : "variable";
 
         function edit(editor, source) {
             LineEditor.setValue(editor, source);
@@ -1354,8 +1388,11 @@ async function verifyWorkspace(data) {
             setEditor("agentRawInput", header + command);
             setEditor("inputSuffix", "@agent-end");
 
-            await until(() => hasToken("agentRawInput", "variable"),
-                "Raw Exec command did not receive PowerShell highlighting");
+            await until(() => linux
+                ? [...LineEditor.getContainer($("agentRawInput")).querySelectorAll(".syntax-keyword")]
+                    .some(token => token.textContent === "then")
+                : hasToken("agentRawInput", tokenType),
+                "Raw Exec command did not receive native highlighting");
 
             $("toolsInputMode").click();
 
@@ -1381,8 +1418,12 @@ async function verifyWorkspace(data) {
 
             const container = LineEditor.getContainer(editor);
 
-            await until(() => !!container.querySelector(".syntax-variable"),
-                "Rendered Exec command did not receive PowerShell highlighting");
+            await until(() => [...container.querySelectorAll(".syntax-" + tokenType)]
+                .some(token => !linux || token.textContent === "then"),
+                "Rendered Exec command did not receive native highlighting");
+
+            equal(editor.placeholder, linux ? "Single-line Bash command..."
+                : "Single-line PowerShell command...", "Incorrect native Exec placeholder");
 
             const height = container.getBoundingClientRect().height;
 
@@ -1393,6 +1434,8 @@ async function verifyWorkspace(data) {
 
             equal(editor.getAttribute("aria-invalid"), "true",
                 "Multiline Exec edit was not marked invalid");
+            assert(editor.title.includes(linux ? "Use bash" : "Use pwsh"),
+                "Multiline Exec guidance references the wrong script tool");
 
             $("runButton").click();
 
@@ -1714,9 +1757,10 @@ async function verifyWorkspace(data) {
         const laterSuffix = "\r\nLATER AGENT OUTPUT SUFFIX";
 
         function loadHistory(mode) {
+            const label = mode === "Shell" && window.copyTerminal.platform === "linux" ? "Bash" : mode;
             const entry = [...document.querySelectorAll(".history-entry")]
                 .find(element => element.querySelector(".history-toggle")
-                    ?.textContent.startsWith(`${mode} · `));
+                    ?.textContent.startsWith(`${label} · `));
 
             assert(entry, `${mode} history entry missing`);
             entry.querySelector("[data-history-load]").click();
@@ -4186,6 +4230,52 @@ async function verifyWorkspace(data) {
             await until(() => LineEditor.getContainer($("agentRawInput"))
                 .querySelector('.diagnostic-gutter-marker[data-severity="warning"]'),
                 "Raw diagnostic was not restored after leaving rendered input");
+
+            // Both native and unavailable script tools remain editable.
+            const previousRaw = value("agentRawInput");
+            const linux = window.copyTerminal.platform === "linux";
+            const unavailable = linux ? "pwsh" : "bash";
+            const native = linux ? "bash" : "pwsh";
+            const fence = String.fromCharCode(96).repeat(3);
+            const scriptSource = [
+                `~~:${native}`, fence, "echo native", fence,
+                `~~:${unavailable}`, fence, "echo unavailable", fence
+            ].join("\n");
+
+            setEditor("agentRawInput", scriptSource);
+            await expectState("warning");
+
+            await until(() => [...LineEditor.getContainer($("agentRawInput"))
+                .querySelectorAll(".diagnostic-range")]
+                .some(element => element.textContent === `~~:${unavailable}`),
+                "Unavailable tool warning did not identify its Raw invocation");
+
+            assert(!$("runButton").disabled, "Platform advisory blocked execution");
+            await enter("tools");
+
+            await until(() => form(unavailable)?.dataset.diagnosticSeverity === "warning",
+                "Tools view did not identify the unavailable script tool");
+
+            assert(form(native), "Native script editor was missing");
+            assert(!form(native).dataset.diagnosticSeverity, "Native script tool received a platform warning");
+            assert(form(unavailable).dataset.diagnosticMessage.includes("unavailable"),
+                "Platform diagnostic explanation was missing");
+
+            await enter("grid");
+
+            await until(() => block(unavailable)?.dataset.diagnosticSeverity === "warning",
+                "Grid did not identify the unavailable script tool");
+
+            assert(!block(native).dataset.diagnosticSeverity, "Native Grid tool received a platform warning");
+            assert(block(unavailable).title.includes("unavailable"), "Grid platform explanation was missing");
+
+            block(unavailable).click();
+            assert(form(unavailable).querySelector("textarea"), "Unavailable script could not be edited");
+
+            await enter("raw");
+            equal(value("agentRawInput"), scriptSource, "Platform advisory changed script source");
+            setEditor("agentRawInput", previousRaw);
+            await expectState("warning");
         } finally {
             if ($("rawInputMode").getAttribute("aria-pressed") !== "true") {
                 await enter("raw");

@@ -57,7 +57,7 @@ test("Exec rejects missing and whitespace-only commands before execution", () =>
         const result = agent.parse(source);
 
         assert.equal(result.ok, false);
-        assert.match(result.error, /Exec requires a PowerShell command/);
+        assert.match(result.error, /Exec requires a command/);
         assert.equal(result.line, 3);
         assert.equal(result.cleanedInput, source);
         assert.equal(result.modules, undefined);

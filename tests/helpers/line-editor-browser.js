@@ -459,7 +459,8 @@ async function verifyEditors() {
         const controller = DocumentHighlight.create({
             getMode: () => mode,
             getParts,
-            getEditors
+            getEditors,
+            shellLanguage: "powershell"
         });
 
         const editors = [prefix, raw, suffix, shell];

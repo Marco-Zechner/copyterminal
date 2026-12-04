@@ -3,7 +3,9 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { spawn } = require("node:child_process");
 
-const DIRECTORY_NAME = "copyterminal-profiles-v1";
+const DIRECTORY_NAME = process.platform === "linux"
+    ? `copyterminal-profiles-v1-${process.geteuid()}`
+    : "copyterminal-profiles-v1";
 const PROFILE_PATTERN = /^instance-(\d+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -36,6 +38,18 @@ function isDefinitelyDead(pid) {
     }
 }
 
+function validatePrivateDirectory(stat) {
+    if (process.platform !== "linux") return;
+
+    if (stat.uid !== process.geteuid()) {
+        throw new Error("Managed instance profile directory is not owned by the current user.");
+    }
+
+    if ((stat.mode & 0o077) !== 0) {
+        throw new Error("Managed instance profile directory must not grant group or other access.");
+    }
+}
+
 function validateManagedRoot(root) {
     if (typeof root !== "string" || !path.isAbsolute(root)
         || path.basename(root) !== DIRECTORY_NAME) {
@@ -47,6 +61,8 @@ function validateManagedRoot(root) {
     if (!stat.isDirectory() || stat.isSymbolicLink()) {
         throw new Error("Managed instance profile directory must not be a symbolic link.");
     }
+
+    validatePrivateDirectory(stat);
 }
 
 function createInstanceProfile(tempDirectory) {
@@ -86,6 +102,8 @@ function inspectCandidate(root, name) {
         if (!stat.isDirectory() || stat.isSymbolicLink()) {
             return { status: "unrecognized" };
         }
+
+        validatePrivateDirectory(stat);
 
         return { status: "candidate", pid, directory };
     } catch (error) {

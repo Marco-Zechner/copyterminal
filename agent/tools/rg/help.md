@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Search a required filesystem target using ripgrep without the ambiguous stdin behavior of an ordinary interactive PowerShell invocation.
+Search a required filesystem target using ripgrep without the ambiguous stdin behavior of an ordinary interactive shell invocation.
 
 ## Syntax
 
@@ -25,7 +25,7 @@ Unknown arguments are rejected. Boolean values must be true or false. Path, patt
 
 ## Behavior
 
-Ripgrep is launched directly as a native executable, not through PowerShell. Arguments are passed individually without shell interpolation.
+Ripgrep is launched directly as a native executable, not through a shell. Arguments are passed individually without shell interpolation.
 
 The path is always explicit. Standard input is unavailable, including under the Auto input policy. The stdin target "-" is not supported.
 
@@ -53,6 +53,6 @@ Ripgrep uses its own regex engine and native ignore rules. Its behavior differs 
 
 Section output settings control Processed output, not how much work ripgrep performs. Raw output is retained. Narrow the search path or set a finite section timeout for potentially expensive searches.
 
-For intentional stdin searches or unsupported native ripgrep options, use a PowerShell script with an explicit input source or filesystem path.
+For intentional stdin searches or unsupported native ripgrep options, use pwsh on Windows or bash on Linux with an explicit input source or filesystem path.
 
 Missing executables, invalid regular expressions, unreadable targets and invalid arguments are reported as failures.

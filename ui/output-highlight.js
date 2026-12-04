@@ -51,7 +51,7 @@
         }
 
         if (/^\[Error\](?:\s|$)/i.test(line) ||
-            /^\[(?:Tool|Agent|Process|Cleanup|Input|PowerShell|read|write|replace|delete|patch|git|exec|pwsh|search|tree|help|overwrite-lines) error\](?:\s|$)/i.test(line)) {
+            /^\[(?:Tool|Agent|Process|Cleanup|Input|PowerShell|read|write|replace|delete|patch|git|exec|pwsh|bash|search|tree|help|overwrite-lines) error\](?:\s|$)/i.test(line)) {
             return "output-error";
         }
 
@@ -59,7 +59,7 @@
             return "output-warning";
         }
 
-        const exit = /^\[(?:exec|pwsh|git) exit (-?\d+)\]$/i.exec(line)
+        const exit = /^\[(?:exec|pwsh|bash|git) exit (-?\d+)\]$/i.exec(line)
             ?? /^Exit code:\s*(-?\d+)$/.exec(line);
 
         if (exit) {

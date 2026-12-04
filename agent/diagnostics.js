@@ -1,11 +1,12 @@
 const { parse } = require("./parser");
 const { toolNames } = require("./tools/registry");
+const { describePlatform } = require("../shell/runtime-metadata");
 
 const registeredTools = new Set(toolNames);
 const MAX_SOURCE_LENGTH = 1024 * 1024;
 const MAX_DIAGNOSTICS = 100;
 
-function diagnoseAgent(source) {
+function diagnoseAgent(source, { platform = process.platform } = {}) {
     if (typeof source !== "string") {
         return { ok: false, error: "Diagnostic input must be text." };
     }
@@ -42,21 +43,40 @@ function diagnoseAgent(source) {
     const diagnostics = [];
     let omitted = 0;
 
-    for (const module of result.modules) {
-        if (module.type !== "unknown") continue;
+    const profile = describePlatform(platform);
 
-        if (diagnostics.length >= MAX_DIAGNOSTICS) {
-            omitted++;
+    function addWarning(warning) {
+        if (diagnostics.length >= MAX_DIAGNOSTICS) omitted++;
+        else diagnostics.push({ severity: "warning", ...warning });
+    }
+
+    for (const module of result.modules) {
+        if (module.type !== "unknown" && module.type !== profile.unavailableScriptTool) continue;
+
+        const content = source.slice(module.sourceStart, module.sourceEnd);
+
+        if (module.type === profile.unavailableScriptTool) {
+            const header = /^[ \t\uFEFF]*\\?(~~:(?:pwsh|bash))(?=[ \t\\\r\n]|$)/i.exec(content);
+
+            if (!header || header[1].slice(3).toLowerCase() !== module.type) continue;
+
+            const start = module.sourceStart + header[0].indexOf(header[1]);
+            const platformName = platform === "linux" ? "Linux" : "Windows";
+
+            addWarning({
+                code: "AGENT_PLATFORM_UNAVAILABLE",
+                message: `${module.type} is unavailable on ${platformName}. Use ${profile.nativeScriptTool} for native scripts. Execution follows the section error policy.`,
+                start, end: start + header[1].length
+            });
+
             continue;
         }
 
-        const content = source.slice(module.sourceStart, module.sourceEnd);
         const first = content.search(/\S/);
 
         if (first < 0) continue;
 
-        diagnostics.push({
-            severity: "warning",
+        addWarning({
             code: "AGENT_UNKNOWN_CONTENT",
             message: "Unknown content inside the Agent batch. This content will not be executed.",
             start: module.sourceStart + first,

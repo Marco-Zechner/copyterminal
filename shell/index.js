@@ -1,14 +1,12 @@
-const { spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { performance } = require("node:perf_hooks");
-const { trackChildProcess } = require("./process-lifecycle");
+const { spawnManagedProcess, trackChildProcess } = require("./process-lifecycle");
 const { createProcessInput } = require("./process-input");
 const { createInteractionOutput } = require("./interaction-output");
 const { createTestResultCapture } = require("../test-results/capture");
 const fs = require("node:fs");
 const os = require("node:os");
-const { createPowerShellRun, attachPowerShellStreams } = require("./powershell");
-const { getPowerShellRuntime } = require("./runtime");
+const { getCommandRuntime } = require("./command-runtime");
 
 const DEFAULT_CWD = os.homedir();
 
@@ -81,17 +79,18 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
         return { ok: false, error: `Root folder does not exist: ${workingDirectory}` };
     }
 
-    let powerShellRun;
+    let runtime;
+    let prepared;
     let childProcess;
 
     try {
-        const runtime = getPowerShellRuntime();
+        runtime = getCommandRuntime("shell");
 
-        powerShellRun = createPowerShellRun(input, { nativeInteraction });
+        prepared = runtime.prepare(input, { nativeInteraction });
 
-        childProcess = spawn(runtime.executable, powerShellRun.args, {
+        childProcess = spawnManagedProcess(runtime.executable, prepared.args, {
             cwd: workingDirectory,
-            env: powerShellRun.env,
+            env: prepared.env,
             windowsHide: true,
             stdio: ["pipe", "pipe", "pipe"]
         });
@@ -99,7 +98,7 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
         let message = error.message;
 
         try {
-            powerShellRun?.cleanup();
+            prepared?.cleanup();
         } catch (cleanupError) {
             message += `; cleanup failed: ${cleanupError.message}`;
         }
@@ -129,7 +128,7 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
     let interaction = null;
     const interactionOutput = createInteractionOutput(onOutput);
 
-    const streams = attachPowerShellStreams(childProcess, onOutput, (text, source) => {
+    const streams = runtime.attachStreams(childProcess, onOutput, (text, source) => {
         if (activeTelemetry === telemetry && text.length) {
             telemetry.lastOutputAt = performance.now();
         }
@@ -158,7 +157,7 @@ function run({ input, cwd, onOutput, onExit, onInputReady, nativeInteraction = f
         }
 
         try {
-            powerShellRun.cleanup();
+            prepared.cleanup();
         } catch (error) {
             diagnosticError ||= error.message;
             onOutput(`\r\n[Cleanup error] ${error.message}\r\n`, { stream: "agent", kind: "error" });

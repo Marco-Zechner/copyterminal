@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "ignore": "^7.0.16",
-    "prismjs": "1.30.0"
+    "prismjs": "1.30.0",
+    "sh-syntax": "0.8.7"
   }
 }

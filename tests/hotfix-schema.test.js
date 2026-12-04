@@ -55,7 +55,7 @@ test("Shared schema excludes filesystem-only search arguments", () => {
 });
 
 test("Restricted documentation choices contain no filesystem or execution tools", () => {
-    for (const name of ["exec", "git", "write", "delete", "tree", "pwsh", "copy-file", "switch-root", "verify-root"]) {
+    for (const name of ["exec", "git", "write", "delete", "tree", "pwsh", "bash", "copy-file", "switch-root", "verify-root"]) {
         assert.equal(schema.renderOptions.toolNames.includes(name), false);
     }
 });

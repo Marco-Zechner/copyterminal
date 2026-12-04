@@ -1,12 +1,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { spawn } = require("node:child_process");
 
 const { resolveFile, toolCall } = require("../file-utils");
 const { lstatTraversalRoot } = require("../directory-utils");
 const { success, failure } = require("../tool-result");
-const { trackChildProcess } = require("../../../shell/process-lifecycle");
+const { spawnManagedProcess, trackChildProcess } = require("../../../shell/process-lifecycle");
 const { normalizeRgArgs, buildRgArguments } = require("./arguments");
 
 function resolveSearchTarget(requestedPath, cwd) {
@@ -33,18 +32,21 @@ function resolveSearchTarget(requestedPath, cwd) {
 // Use an explicit executable path. Do not rely on Windows implicitly
 // searching the selected project directory for rg.exe.
 function resolveRgExecutable(env = process.env) {
-    const executableName = process.platform === "win32" ? "rg.exe" : "rg";
-    const pathEntry = env.PATH ?? env.Path ?? env.path ?? "";
+    const windows = process.platform === "win32";
+    const executableName = windows ? "rg.exe" : "rg";
+    const pathEntry = env.PATH ?? (windows ? env.Path ?? env.path : undefined) ?? "";
 
     for (const entry of pathEntry.split(path.delimiter)) {
-        const directory = entry.trim().replace(/^"(.*)"$/, "$1");
+        const directory = windows ? entry.trim().replace(/^"(.*)"$/, "$1") : entry;
 
         if (!path.isAbsolute(directory)) continue;
 
         const candidate = path.join(directory, executableName);
 
         try {
-            if (fs.statSync(candidate).isFile()) return candidate;
+            if (!fs.statSync(candidate).isFile()) continue;
+            if (!windows) fs.accessSync(candidate, fs.constants.X_OK);
+            return candidate;
         } catch (error) {
             if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) {
                 throw error;
@@ -56,7 +58,7 @@ function resolveRgExecutable(env = process.env) {
 }
 
 function createRgTool({
-    spawnProcess = spawn,
+    spawnProcess = spawnManagedProcess,
     findExecutable = resolveRgExecutable,
     trackProcess = trackChildProcess
 } = {}) {

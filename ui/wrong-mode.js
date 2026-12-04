@@ -86,7 +86,77 @@
         }
     }
 
-    function detect(source) {
+    function scanBashLine(line, state) {
+        if (state.heredocs.length) {
+            const document = state.heredocs[0];
+            const candidate = document.stripTabs ? line.replace(/^\t+/, "") : line;
+
+            if (candidate === document.delimiter) state.heredocs.shift();
+
+            return;
+        }
+
+        for (let index = 0; index < line.length; index++) {
+            const char = line[index];
+            const next = line[index + 1];
+
+            if (state.quote) {
+                if (state.quote !== "'" && char === "\\") {
+                    index++;
+                    continue;
+                }
+
+                if (char === (state.quote === "$'" ? "'" : state.quote)) {
+                    state.quote = null;
+                }
+
+                continue;
+            }
+
+            if (char === "\\") {
+                index++;
+                continue;
+            }
+
+            if (char === "#" && (index === 0 || /[ \t;|&()<>]/.test(line[index - 1]))) {
+                break;
+            }
+
+            if (char === "$" && next === "'") {
+                state.quote = "$'";
+                index++;
+                continue;
+            }
+
+            if (char === "'" || char === '"' || char === "`") {
+                state.quote = char;
+                continue;
+            }
+
+            if (char === "<" && next === "<") {
+                if (line[index + 2] === "<") {
+                    // A here-string is not a heredoc.
+                    index += 2;
+                    continue;
+                }
+
+                // Recognize common literal heredoc delimiters. Quoted and
+                // backslash-prefixed forms undergo simple quote removal.
+                const match = /^(-?)[ \t]*(?:'([^']+)'|"([^"]+)"|(\\?[A-Za-z_][A-Za-z0-9_]*))(?=[ \t;|&()<>]|$)/
+                    .exec(line.slice(index + 2));
+
+                if (match) {
+                    const delimiter = match[2] ?? match[3] ?? match[4].replace(/^\\/, "");
+
+                    state.heredocs.push({ delimiter, stripTabs: match[1] === "-" });
+                    index += 1 + match[0].length;
+                }
+            }
+        }
+    }
+
+    function detect(source, language) {
+        if (language !== "bash" && language !== "powershell") return null;
         if (typeof source !== "string" || !source.length) return null;
 
         // Most normal Shell documents do not contain protocol tokens.
@@ -99,19 +169,21 @@
         const state = {
             blockComment: false,
             hereString: null,
-            quote: null
+            quote: null,
+            heredocs: []
         };
+
+        const scanLine = language === "bash" ? scanBashLine : scanPowerShellLine;
 
         let start = false;
         let end = false;
         let invalidated = false;
         let invocations = 0;
 
-        for (const match of source.matchAll(/[^\r\n]+/g)) {
-            const line = match[0];
+        for (const line of source.split(/\r\n|\r|\n/)) {
 
-            if (state.blockComment || state.hereString || state.quote) {
-                scanPowerShellLine(line, state);
+            if (state.blockComment || state.hereString || state.quote || state.heredocs.length) {
+                scanLine(line, state);
                 continue;
             }
 
@@ -129,7 +201,7 @@
                 )) {
                 invocations++;
             } else {
-                scanPowerShellLine(line, state);
+                scanLine(line, state);
             }
 
             if (start && end) {
@@ -165,7 +237,7 @@
     }
 
     function create({
-        getSnapshot, render, debounceMs = DEBOUNCE_MS,
+        getSnapshot, render, language, debounceMs = DEBOUNCE_MS,
         schedule = setTimeout, cancel = clearTimeout
     }) {
         let current = null;
@@ -215,7 +287,7 @@
                     return;
                 }
 
-                render(detect(job.source));
+                render(detect(job.source, language));
             }, debounceMs);
         }
 

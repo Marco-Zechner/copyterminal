@@ -455,6 +455,7 @@ test("Shell heading ranges retain exact offsets across split CRLF and final part
 
     const source = "Write-Output '=== First ==='\r\nWrite-Output '=== Second ==='";
     const entryId = history.start({
+        runtimeProfile: require("../shell/runtime-metadata").describePlatform("win32"),
         mode: "shell", input: source, effectiveSource: source
     });
 
@@ -491,6 +492,33 @@ test("Shell heading ranges retain exact offsets across split CRLF and final part
         assert.equal(selected.kind, "exact");
         assert.equal(selected.ranges[0].start, second[`${view}OutputRanges`][0].start);
     }
+});
+
+test("Bash History uses actual output headings without PowerShell source planning", () => {
+    const { history, list } = fixture();
+    const { describePlatform } = require("../shell/runtime-metadata");
+    const source = "printf '%s\\n' '=== Never printed ==='";
+    const output = "=== Actual heading ===\nFirst line\n=== Actual heading ===\nSecond line\n";
+
+    history.start({
+        mode: "shell", input: source, effectiveSource: source,
+        runtimeProfile: describePlatform("linux")
+    });
+
+    history.appendOutput(output, "processed");
+    history.finish({ code: 0, signal: null });
+
+    const entry = loadRetainedEntry(history, list);
+
+    assert.equal(entry.workspaceLabel, "Bash");
+    assert.equal(entry.shellNavigation.title, "Bash execution");
+    assert.equal(entry.shellPlan.length, 0);
+    assert.deepEqual(Array.from(entry.sections, section => section.title),
+        ["Actual heading", "Actual heading"]);
+    assert.ok(entry.sections.every(section => section.status === "done"));
+    assert.equal(entry.rawOutput, output);
+    assert.equal(entry.processedOutput, output);
+    assert.equal(entry.status, "done");
 });
 
 test("Shell run-level ranges exclude diagnostics and generated UI output", () => {

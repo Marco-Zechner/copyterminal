@@ -1,4 +1,19 @@
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
+
+// Only processes launched here may be targeted as Linux process groups.
+// A detached Linux child is the leader of its own session and group.
+const managedGroups = new WeakMap();
+
+function spawnManagedProcess(executable, args, options) {
+    const child = spawn(executable, args, process.platform === "linux"
+        ? { ...options, detached: true } : options);
+
+    if (process.platform === "linux" && Number.isSafeInteger(child.pid) && child.pid > 1) {
+        managedGroups.set(child, child.pid);
+    }
+
+    return child;
+}
 
 function trackChildProcess(child, onWarning = () => {}, {
     drainTimeoutMs = 2000, execute = execFile, platform = process.platform
@@ -65,6 +80,25 @@ function trackChildProcess(child, onWarning = () => {}, {
             return;
         }
 
+        if (platform === "linux" && managedGroups.has(child)) {
+            const group = managedGroups.get(child);
+
+            // Signal once, synchronously, while the tracked leader is live.
+            // Never retry the numeric group ID after the leader exits.
+            if (group !== child.pid || hasExited()) {
+                onWarning("The managed process group is no longer safely identifiable.");
+                return;
+            }
+
+            try {
+                process.kill(-group, "SIGKILL");
+            } catch (error) {
+                fallback(error.message);
+            }
+
+            return;
+        }
+
         if (platform !== "win32" || !child.pid) {
             fallback();
             return;
@@ -105,4 +139,4 @@ function trackChildProcess(child, onWarning = () => {}, {
     return { stop, waitForTermination };
 }
 
-module.exports = { trackChildProcess };
+module.exports = { spawnManagedProcess, trackChildProcess };

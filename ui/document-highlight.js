@@ -1,5 +1,5 @@
 (() => {
-    function create({ getMode, getParts, getEditors }) {
+    function create({ getMode, getParts, getEditors, shellLanguage }) {
         const {
             REGION_KEYS, projectSources, projectTokens, getLineNumberLayout,
             partitionAgentTokens, getFocusedBlock, applyAgentFocus
@@ -186,7 +186,7 @@
                 workspace.style.setProperty("--workspace-gutter-width", gutterWidth);
             }
 
-            const language = next.mode === "shell" ? "powershell" : next.mode;
+            const language = next.mode === "shell" ? shellLanguage : next.mode;
 
             if (!document.text || !highlighter.withinLimits(document.text)) {
                 clear(next.editors);

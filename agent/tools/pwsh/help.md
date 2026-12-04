@@ -2,7 +2,9 @@
 
 ## Purpose
 
-Run multiline or complex PowerShell scripts using the shared process runner.
+Run multiline or complex PowerShell scripts using the shared process runner on Windows.
+
+The pwsh tool is unavailable on Linux. Use bash for native Linux scripts. Both tool names are recognized on either platform; using an unavailable tool produces a structured execution failure.
 
 ## Syntax
 
@@ -11,6 +13,7 @@ Use one fenced script block after the invocation:
 ```text
 ~~:pwsh
 ```
+
 ```powershell
 $files = Get-ChildItem -File
 $files | Select-Object Name, Length
@@ -52,7 +55,7 @@ Section deadlines and User Stop request process cancellation and wait for settle
 
 Each invocation has independent process state. Variables, directory changes and function definitions do not persist to later tools.
 
-No interactive input. Do not rely on prompts.
+Line-oriented interaction is available in Auto. Programs requiring a real terminal may not work.
 
 PowerShell operates with user permissions and is not confined to the selected root.
 

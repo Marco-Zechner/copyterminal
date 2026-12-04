@@ -4,6 +4,10 @@
             ? require("../agent/protocol")
             : window.AgentProtocol;
 
+    const nativeProfile = typeof module !== "undefined" && module.exports
+        ? require("../shell/runtime-metadata").describePlatform(process.platform)
+        : window.RuntimeMetadata.describePlatform(window.copyTerminal?.platform);
+
     const ALIASES = Object.freeze({
         js: "javascript", javascript: "javascript", mjs: "javascript", cjs: "javascript",
         ts: "typescript", typescript: "typescript", mts: "typescript", cts: "typescript",
@@ -38,7 +42,9 @@
     }
 
     function languageForTool(type, args = {}, label = "") {
-        if (type === "pwsh" || type === "exec") return "powershell";
+        if (type === "pwsh") return "powershell";
+        if (type === "exec") return nativeProfile.language;
+        if (type === "bash") return "bash";
         if (type === "patch") return "diff";
         if (type === "git") return "git";
 
@@ -603,7 +609,7 @@
                 if (type === "replace" ||
                     (type === "overwrite-lines" && args.expectedRange === "true")) {
                     remaining = 2;
-                } else if (FILE_TOOLS.has(type) || type === "patch" || type === "pwsh") {
+                } else if (FILE_TOOLS.has(type) || type === "patch" || type === "pwsh" || type === "bash") {
                     remaining = 1;
                 }
 

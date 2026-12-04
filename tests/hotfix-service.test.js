@@ -84,7 +84,7 @@ test("Public Hotfix service executes an isolated correction", { timeout: 10000 }
 
     assert.match(output, /Mode: Hotfix/);
     assert.match(output, /proposal ready/);
-    assert.doesNotMatch(output, /Root folder:|branch:|powershell-version:/);
+    assert.doesNotMatch(output, /Root folder:|branch:|platform:|runtime:|runtime-version:/);
 });
 
 test("Public Hotfix service shares one execution lock", { timeout: 10000 }, async () => {

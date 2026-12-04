@@ -1,7 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { detect, create, DEBOUNCE_MS } = require("../ui/wrong-mode");
+const { detect: detectNative, create, DEBOUNCE_MS } = require("../ui/wrong-mode");
+const detect = source => detectNative(source, "powershell");
 const protocol = require("../agent/protocol");
 const { projectSources } = require("../ui/highlight-projection");
 
@@ -180,6 +181,7 @@ function controllerFixture() {
     const rendered = [];
 
     const controller = create({
+        language: "powershell",
         getSnapshot: () => snapshot,
         render: value => rendered.push(value),
         schedule(callback, delay) {

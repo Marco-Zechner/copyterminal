@@ -37,7 +37,7 @@ test("Execution registry exposes exactly the restricted tools", () => {
         "read", "search", "replace", "overwrite-lines", "patch", "echo", "help"
     ]);
 
-    for (const name of ["exec", "git", "pwsh", "write", "delete", "copy-file", "__proto__"]) {
+    for (const name of ["exec", "git", "pwsh", "bash", "write", "delete", "copy-file", "__proto__"]) {
         assert.throws(() => getTool(name), /Unsupported Hotfix tool/);
     }
 });

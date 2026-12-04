@@ -2,6 +2,7 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { createEnglishEnvironment } = require("./powershell");
 const { getPowerShellRuntime } = require("./runtime");
+const { runBashParser } = require("./bash-diagnostics");
 
 const MAX_SOURCE_LENGTH = 256 * 1024;
 const MAX_DIAGNOSTICS = 100;
@@ -158,33 +159,37 @@ function runParser(source, signal) {
     });
 }
 
-function createShellDiagnosticService({ execute = runParser } = {}) {
+function createShellDiagnosticService({
+    platform = process.platform,
+    execute = platform === "linux" ? runBashParser : runParser
+} = {}) {
+    const runtimeName = platform === "linux" ? "Bash" : "PowerShell";
     let active = null;
     let disposed = false;
 
     async function diagnose(source) {
-        if (disposed) return unavailable("PowerShell validator is closed.");
+        if (disposed) return unavailable(`${runtimeName} validator is closed.`);
 
         if (typeof source !== "string") {
             return unavailable("Diagnostic input must be text.");
         }
 
         if (source.length > MAX_SOURCE_LENGTH) {
-            return unavailable(`Live PowerShell validation is limited to ${MAX_SOURCE_LENGTH.toLocaleString()} source characters.`);
+            return unavailable(`Live ${runtimeName} validation is limited to ${MAX_SOURCE_LENGTH.toLocaleString()} source characters.`);
         }
 
         if (!source.trim()) {
             return { ok: true, diagnostics: [], omitted: 0 };
         }
 
-        if (requiresExternalParseContext(source)) {
+        if (platform !== "linux" && requiresExternalParseContext(source)) {
             return unavailable("Live validation skipped: source may require external PowerShell parse-time context.");
         }
 
         // Limit the main process to one active validator. The renderer
         // will coalesce edits and request the newest source afterward.
         if (active) {
-            return unavailable("PowerShell validator is busy.");
+            return unavailable(`${runtimeName} validator is busy.`);
         }
 
         const controller = new AbortController();
@@ -194,12 +199,12 @@ function createShellDiagnosticService({ execute = runParser } = {}) {
             const result = await execute(source, controller.signal);
 
             if (controller.signal.aborted) {
-                return unavailable("PowerShell validation cancelled.");
+                return unavailable(`${runtimeName} validation cancelled.`);
             }
 
             return result;
         } catch {
-            return unavailable("PowerShell validator could not complete.");
+            return unavailable(`${runtimeName} validator could not complete.`);
         } finally {
             if (active === controller) active = null;
         }

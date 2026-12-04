@@ -1,11 +1,9 @@
-const { spawn } = require("node:child_process");
-const { trackChildProcess } = require("../../shell/process-lifecycle");
+const { getCommandRuntime } = require("../../shell/command-runtime");
+const { spawnManagedProcess, trackChildProcess } = require("../../shell/process-lifecycle");
 const { createProcessInput } = require("../../shell/process-input");
 const { createInteractionOutput } = require("../../shell/interaction-output");
 const os = require("node:os");
 
-const { createPowerShellRun, attachPowerShellStreams } = require("../../shell/powershell");
-const { getPowerShellRuntime } = require("../../shell/runtime");
 const { success, failure } = require("./tool-result");
 
 function createProcessTool(name) {
@@ -37,17 +35,18 @@ function createProcessTool(name) {
 
         if (header) onOutput(header, { kind: "structural" });
 
+        let runtime;
         let prepared;
         let current;
 
         try {
-            const runtime = getPowerShellRuntime();
+            runtime = getCommandRuntime(name);
 
-            prepared = createPowerShellRun(script, {
+            prepared = runtime.prepare(script, {
                 nativeInteraction, rejectDirectRg: name === "exec"
             });
 
-            current = spawn(runtime.executable, prepared.args, {
+            current = spawnManagedProcess(runtime.executable, prepared.args, {
                 cwd,
                 env: prepared.env,
                 windowsHide: true,
@@ -83,7 +82,7 @@ function createProcessTool(name) {
             let interaction = null;
             const interactionOutput = createInteractionOutput(onOutput);
 
-            const streams = attachPowerShellStreams(current, onOutput, (text, source) => {
+            const streams = runtime.attachStreams(current, onOutput, (text, source) => {
                 context.onTestOutput?.(text, source);
                 interactionOutput.observe(text);
                 interaction?.output?.(text);

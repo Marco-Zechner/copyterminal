@@ -71,13 +71,39 @@ test("language labels and file extensions map to installed grammars", () => {
 test("tool-specific language semantics override misleading fence labels", () => {
     assert.equal(languageForTool("patch", {}, "javascript"), "diff");
     assert.equal(languageForTool("pwsh", {}, "text"), "powershell");
-    assert.equal(languageForTool("exec"), "powershell");
+    assert.equal(languageForTool("exec"), process.platform === "linux" ? "bash" : "powershell");
+    assert.equal(languageForTool("bash", {}, "powershell"), "bash");
     assert.equal(languageForTool("git"), "git");
 
     assert.equal(languageForTool("write", { path: "file.js" }), "javascript");
     assert.equal(languageForTool("replace", { path: "file.js" }, "python"), "python");
     assert.equal(languageForTool("write", { path: "file.js" }, "text"), null);
     assert.equal(languageForTool("write", { path: "file.js" }, "unknown"), null);
+});
+
+test("Inline exec uses the native grammar and preserves every source character", () => {
+    const linux = process.platform === "linux";
+    const command = linux
+        ? 'if true; then printf "%s" "$HOME"; fi'
+        : '$value = "hello"; Write-Output $value';
+    const source = wrap("~~:exec " + command);
+    const expected = Prism.languages[linux ? "bash" : "powershell"];
+    const selected = [];
+
+    const prism = {
+        languages: Prism.languages,
+        tokenize(text, grammar) {
+            selected.push(grammar);
+            return Prism.tokenize(text, grammar);
+        }
+    };
+
+    const tokens = tokenizeAgent(source, prism);
+
+    assert.equal(flatten(tokens), source);
+    assert.ok(selected.length > 0);
+    assert.ok(selected.every(grammar => grammar === expected));
+    assert.deepEqual(collect(tokens, "agent-tool"), ["~~:exec"]);
 });
 
 test("Agent argument highlighting handles quotes escapes numbers and booleans", () => {

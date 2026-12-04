@@ -1171,7 +1171,7 @@
         const identity = document.createElement("div");
         identity.className = "history-transcript-identity";
         identity.textContent = [
-            origin?.title ?? "Shell execution",
+            origin?.title ?? `${entry.workspaceLabel} execution`,
             `Status: ${origin?.status ?? entry.status}`,
             `Root: ${session.identity.cwd}`,
             new Date(entry.startedAt).toLocaleString()
@@ -1286,7 +1286,7 @@
             const toggle = document.createElement("button");
             toggle.className = "history-toggle";
             toggle.dataset.historyToggle = String(entry.id);
-            toggle.textContent = `${entry.mode === "hotfix" ? "Hotfix" : entry.mode === "agent" ? "Agent" : "Shell"} · ${new Date(entry.startedAt).toLocaleString()} · ${entry.status} · ${entry.expanded ? "Hide" : "Show"}`;
+            toggle.textContent = `${entry.mode === "hotfix" ? "Hotfix" : entry.mode === "agent" ? "Agent" : entry.workspaceLabel} · ${new Date(entry.startedAt).toLocaleString()} · ${entry.status} · ${entry.expanded ? "Hide" : "Show"}`;
 
             toggle.title = toggle.textContent;
 
@@ -1376,7 +1376,7 @@
 
                 if (entry.mode === "shell") {
                     appendTestResults(details, entry.testResults, entry.shellNavigation.id,
-                        "Shell execution", entry);
+                        `${entry.workspaceLabel} execution`, entry);
 
                     appendInteractionTranscripts(details, entry);
                 }
@@ -1393,7 +1393,7 @@
 
                 if (entry.mode === "shell") {
                     configureNavigation(summary, entry, entry.shellNavigation.id,
-                        "whole Shell execution");
+                        `whole ${entry.workspaceLabel} execution`);
                 }
                 summary.textContent = `${getLineCount(entry.rawTotals).toLocaleString()} raw lines · ${entry.rawTotals.chars.toLocaleString()} raw chars`;
 
@@ -1456,13 +1456,14 @@
             .reverse();
     }
 
-    function start({ mode, input, outputView, inputSource, outputSource, inputView = "raw", selectedModule = null, effectiveSource = null, cwd = null, hotfixTargetSource = null }) {
+    function start({ mode, input, outputView, inputSource, outputSource, inputView = "raw", selectedModule = null, effectiveSource = null, cwd = null, hotfixTargetSource = null, runtimeProfile = null }) {
         outputOwners.clear();
         selectedNavigation = null;
 
         const entry = {
             id: nextId++,
             mode,
+            workspaceLabel: runtimeProfile?.workspaceLabel ?? "Shell",
             input: clone(input),
             inputSource: clone(inputSource),
             effectiveSource: typeof effectiveSource === "string" ? effectiveSource : null,
@@ -1503,12 +1504,15 @@
         };
 
         if (mode === "shell") {
-            entry.shellPlan = planShellSections(input);
+            // PowerShell source planning is interpreter-specific.
+            // Actual output headings remain available on every platform.
+            entry.shellPlan = runtimeProfile?.name === "powershell"
+                ? planShellSections(input) : [];
             entry.sections = entry.shellPlan.map(plan => plan.section);
 
             entry.shellNavigation = {
                 id: `shell-${entry.id}`,
-                title: "Shell execution",
+                title: `${entry.workspaceLabel} execution`,
                 kind: "shell-run",
                 status: "running",
                 children: [],
@@ -1544,7 +1548,7 @@
                 if (kind === "unknown") continue;
 
                 const detail = module.args?.path ||
-                    (["git", "exec", "echo", "pwsh"].includes(module.type) ? module.value : "") ||
+                    (["git", "exec", "echo", "pwsh", "bash"].includes(module.type) ? module.value : "") ||
                     (module.type === "help" ? module.args?.tool : "");
 
                 // Preserve stable invocation IDs and original source.
@@ -1637,7 +1641,7 @@
             addSectionText(current.rawTotals, text);
 
             // Only original human-readable output contributes to history
-            // statistics or nested PowerShell heading detection.
+            // statistics or output-driven heading detection.
             if (text) {
                 if (stream === "processed") {
                     if (current.mode === "shell") {
@@ -1786,7 +1790,7 @@
                 const section = entry.sections.find(item => item.id === identity.sectionId);
                 const tool = section?.children.find(item => item.id === identity.toolId);
 
-                if (!tool || !["pwsh", "exec"].includes(identity.toolName) ||
+                if (!tool || !["pwsh", "exec", "bash"].includes(identity.toolName) ||
                     entry.input?.[tool.moduleIndex]?.type !== identity.toolName) {
                     omittedSessions++;
                     continue;

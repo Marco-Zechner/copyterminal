@@ -22,7 +22,7 @@ Registration calculates a SHA-256 hash of the complete file using asynchronous, 
 
 Registration does not create an archive, modify the file, change the clipboard or upload anything.
 
-Create archives using existing PowerShell tools before registering them.
+Create archives using native platform tools before registering them.
 
 Successful registrations are delivered through the execution result infrastructure independently of textual output limits.
 

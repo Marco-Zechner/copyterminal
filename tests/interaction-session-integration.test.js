@@ -386,3 +386,254 @@ test("Scoped Stop cancels the original Agent run rather than submitting EOF", wi
     assert.doesNotMatch(run.latest().transcript, /UNEXPECTED-CONTINUATION/);
     assert.doesNotMatch(run.output, /UNEXPECTED-NEXT-TOOL\r?\n/);
 });
+
+const linuxOnly = { skip: process.platform !== "linux", timeout: 20000 };
+
+function bash(script) {
+    return ["~~:bash", "```bash", script, "```"];
+}
+
+test("Linux Shell interaction preserves partial prompts and locally echoed answers", linuxOnly, async t => {
+    const run = start(t, "shell", [
+        "printf 'FIRST> '",
+        "IFS= read -r -t 8 first || exit 7",
+        "printf 'SECOND> ' >&2",
+        "IFS= read -r -t 8 second || exit 8",
+        'printf "RESULT=%s\\n" "$((first + second))"',
+        "printf 'AFTER-CALCULATOR\\n'"
+    ].join("\n"));
+
+    await run.until(() => run.latest()?.transcript.includes("FIRST> "), "first Bash prompt");
+
+    const id = run.latest().id;
+
+    assert.equal(run.latest().identity.toolName, "shell");
+    assert.deepEqual(await run.operate(id, "send", "19\n", true), { ok: true });
+
+    await run.until(() => run.latest()?.transcript.includes("SECOND> "), "second Bash prompt");
+
+    assert.deepEqual(await run.operate(id, "send", "23\n", true), { ok: true });
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.equal(run.latest().type, "close");
+    assert.equal(run.latest().id, id);
+    assert.equal(run.latest().active, false);
+    assert.equal(run.latest().inputOpen, false);
+
+    assert.match(run.latest().transcript, /FIRST> 19\nSECOND> 23\nRESULT=42\nAFTER-CALCULATOR/);
+    assert.match(run.output, /FIRST> SECOND> RESULT=42/);
+    assert.match(run.processedOutput, /FIRST> 19\r?\nSECOND> 23\r?\nRESULT=42/);
+    assert.doesNotMatch(run.output, /FIRST> 19|SECOND> 23/);
+
+    assert.equal((await run.operate(id, "send", "late\n")).ok, false);
+});
+
+for (const echo of [true, false]) {
+    test(`Linux Agent interaction preserves ${echo ? "visible" : "private"} input policy`, linuxOnly, async t => {
+        const run = start(t, "agent", batch([
+            ...bash([
+                "printf 'Enter value: '",
+                "IFS= read -r -t 8 answer || exit 7",
+                'test -n "$answer" || exit 8',
+                "printf 'ANSWER-RECEIVED\\n'"
+            ].join("\n")),
+            "~~:echo AFTER-INTERACTION"
+        ]));
+
+        await run.until(() => run.latest()?.transcript.includes("Enter value: "), "Bash input prompt");
+
+        const session = run.latest();
+        const answer = echo ? "Grüße aus Österreich" : "private-linux-answer";
+
+        assert.equal(session.identity.toolName, "bash");
+        assert.deepEqual(await run.operate(session.id, "send", answer + "\n", echo), { ok: true });
+
+        const result = await run.finish();
+
+        assert.equal(result.code, 0, run.output);
+        assert.equal(run.latest().type, "close");
+        assert.match(run.output, /Enter value: ANSWER-RECEIVED/);
+        assert.match(run.processedOutput, /AFTER-INTERACTION/);
+        assert.ok(!run.output.includes(answer));
+
+        if (echo) {
+            assert.match(run.processedOutput, /Enter value: Grüße aus Österreich\r?\nANSWER-RECEIVED/);
+            assert.match(run.latest().transcript, /Enter value: Grüße aus Österreich\nANSWER-RECEIVED/);
+        } else {
+            assert.match(run.processedOutput, /Enter value: \r?\nANSWER-RECEIVED/);
+            assert.ok(!run.processedOutput.includes(answer));
+            assert.ok(!run.latest().transcript.includes(answer));
+        }
+    });
+}
+
+test("Linux Bash confirmation is detected before input submission", linuxOnly, async t => {
+    const run = start(t, "shell", [
+        "printf 'Proceed (Y/n)? ' >&2",
+        "IFS= read -r -t 8 answer || exit 7",
+        'printf "ANSWER=%s\\n" "$answer"',
+        "printf 'AFTER-CONFIRMATION\\n'"
+    ].join("\n"));
+
+    await run.until(() => run.latest()?.promptReason === "confirmation", "Bash confirmation detection");
+
+    const session = run.latest();
+
+    assert.equal(session.active, true);
+    assert.equal(session.inputOpen, true);
+    assert.match(session.transcript, /Proceed \(Y\/n\)\?/);
+    assert.doesNotMatch(session.transcript, /ANSWER=/);
+
+    assert.deepEqual(await run.operate(session.id, "send", "n\n", true), { ok: true });
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.match(run.latest().transcript, /Proceed \(Y\/n\)\? n\nANSWER=n\n/);
+    assert.match(run.output, /AFTER-CONFIRMATION/);
+});
+
+test("Linux Agent interaction snapshots remain available outside section output budgets", linuxOnly, async t => {
+    const run = start(t, "agent", batch([
+        '~~:section title="Hidden ordinary output" maxOutputChars=0',
+        ...bash([
+            "printf 'Enter UNBUDGETED-QUESTION> '",
+            "IFS= read -r -t 8 answer || exit 7",
+            'printf "UNBUDGETED-RESULT=%s\\n" "$answer"'
+        ].join("\n")),
+        '~~:section title="Continuation"',
+        "~~:echo CONTINUED-NORMALLY"
+    ]));
+
+    await run.until(
+        () => run.latest()?.promptReason === "input-label" &&
+            run.latest().transcript.includes("UNBUDGETED-QUESTION>"),
+        "unbudgeted Bash prompt detection"
+    );
+
+    const session = run.latest();
+
+    assert.equal(session.identity.toolName, "bash");
+    assert.equal(typeof session.identity.sectionId, "string");
+    assert.equal(typeof session.identity.toolId, "string");
+    assert.equal(typeof session.identity.cwd, "string");
+
+    assert.deepEqual(await run.operate(session.id, "send", "42\n"), { ok: true });
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.equal(run.latest().type, "close");
+    assert.match(run.latest().transcript, /UNBUDGETED-QUESTION>/);
+    assert.match(run.latest().transcript, /UNBUDGETED-RESULT=42/);
+    assert.match(run.output, /UNBUDGETED-QUESTION>/);
+    assert.match(run.output, /UNBUDGETED-RESULT=42/);
+    assert.match(run.output, /CONTINUED-NORMALLY/);
+
+    assert.doesNotMatch(run.processedOutput, /UNBUDGETED-QUESTION>/);
+    assert.doesNotMatch(run.processedOutput, /UNBUDGETED-RESULT=42/);
+    assert.match(run.processedOutput, /CONTINUED-NORMALLY/);
+    assert.match(run.processedOutput, /Limited output/);
+});
+
+test("Linux Bash and exec interaction sessions reject stale operations", linuxOnly, async t => {
+    const run = start(t, "agent", batch([
+        ...bash('printf "FIRST-SESSION> "; IFS= read -r -t 8 answer || exit 7; printf "FIRST=%s\\n" "$answer"'),
+        '~~:exec printf "SECOND-SESSION> " >&2; IFS= read -r -t 8 answer || exit 8; printf "SECOND=%s\\n" "$answer"'
+    ]));
+
+    await run.until(() => run.latest()?.transcript.includes("FIRST-SESSION>"), "first Bash session");
+
+    const first = run.latest();
+
+    assert.equal(first.identity.toolName, "bash");
+    assert.equal((await run.operate(first.id, "send", "alpha\n")).ok, true);
+
+    await run.until(
+        () => run.latest()?.id !== first.id && run.latest()?.transcript.includes("SECOND-SESSION>"),
+        "second exec session"
+    );
+
+    const second = run.latest();
+
+    assert.equal(second.identity.toolName, "exec");
+    assert.notEqual(first.id, second.id);
+    assert.notEqual(first.identity.toolId, second.identity.toolId);
+
+    for (const action of ["send", "end", "stop", "terminate", "view"]) {
+        assert.equal((await run.operate(first.id, action, "stale")).ok, false);
+    }
+
+    assert.equal((await run.operate(second.id, "send", "beta\n")).ok, true);
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.match(run.output, /FIRST=alpha\n/);
+    assert.match(run.output, /SECOND=beta\n/);
+
+    const closed = run.events.filter(event => event.type === "close");
+
+    assert.equal(closed.length, 2);
+    assert.equal(closed[0].id, first.id);
+    assert.equal(closed[1].id, second.id);
+    assert.match(closed[0].transcript, /FIRST=alpha\n/);
+    assert.match(closed[1].transcript, /SECOND=beta\n/);
+
+    assert.doesNotMatch(closed[0].transcript, /SECOND=beta/);
+    assert.doesNotMatch(closed[1].transcript, /FIRST=alpha/);
+});
+
+test("Linux interaction EOF closes input without losing subsequent output", linuxOnly, async t => {
+    const run = start(t, "shell", [
+        "printf 'EOF-QUESTION> '",
+        "answer=$(cat)",
+        "sleep 0.3",
+        'printf "RECEIVED=%s\\n" "$answer"'
+    ].join("\n"));
+
+    await run.until(() => run.latest()?.transcript.includes("EOF-QUESTION>"), "Bash EOF prompt");
+
+    const id = run.latest().id;
+
+    assert.equal((await run.operate(id, "send", "Grüße\n")).ok, true);
+    assert.equal((await run.operate(id, "end")).ok, true);
+
+    assert.equal(run.latest().inputOpen, false);
+    assert.equal(run.latest().active, true);
+    assert.equal((await run.operate(id, "send", "late\n")).ok, false);
+
+    const result = await run.finish();
+
+    assert.equal(result.code, 0, run.output);
+    assert.match(run.latest().transcript, /RECEIVED=Grüße\n/);
+    assert.equal(run.latest().type, "close");
+});
+
+test("Linux interaction Stop cancels the original Agent run", linuxOnly, async t => {
+    const run = start(t, "agent", batch([
+        ...bash([
+            "printf 'STOP-SESSION> '",
+            "IFS= read -r -t 8 answer",
+            "printf 'UNEXPECTED-CONTINUATION\\n'"
+        ].join("\n")),
+        "~~:echo UNEXPECTED-NEXT-TOOL"
+    ]));
+
+    await run.until(() => run.latest()?.transcript.includes("STOP-SESSION>"), "waiting Bash session");
+
+    const id = run.latest().id;
+
+    assert.equal((await run.operate(id, "stop")).ok, true);
+    assert.equal((await run.operate(id, "send", "late\n")).ok, false);
+
+    const result = await run.finish();
+
+    assert.equal(result.signal, "stopped");
+    assert.equal(run.latest().type, "close");
+    assert.equal(run.latest().inputOpen, false);
+    assert.doesNotMatch(run.latest().transcript, /UNEXPECTED-CONTINUATION/);
+    assert.doesNotMatch(run.output, /UNEXPECTED-NEXT-TOOL\r?\n/);
+});

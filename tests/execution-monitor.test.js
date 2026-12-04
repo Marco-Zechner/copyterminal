@@ -184,7 +184,7 @@ test("A previous tool's input cannot describe the current tool", () => {
 });
 
 test("Interactive tools report starting before input attachment", () => {
-    for (const name of ["exec", "pwsh"]) {
+    for (const name of ["exec", "pwsh", "bash"]) {
         const snapshot = agentSnapshot();
 
         snapshot.tool.name = name;

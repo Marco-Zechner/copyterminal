@@ -6,7 +6,7 @@ function getInputState(snapshot, input) {
     const { mode, tool, section } = snapshot;
 
     const interactiveTool = mode === "shell" ||
-        (mode === "agent" && ["exec", "pwsh"].includes(tool.name));
+        (mode === "agent" && ["exec", "pwsh", "bash"].includes(tool.name));
 
     if (!interactiveTool) return "unavailable";
 

@@ -73,6 +73,7 @@ test("Live validation conservatively skips external parse-time dependencies", as
     let calls = 0;
 
     const service = createShellDiagnosticService({
+        platform: "win32",
         execute: async () => {
             calls++;
             return EMPTY_RESULT;

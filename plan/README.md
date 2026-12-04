@@ -92,6 +92,19 @@ Tasks 01 through 21 were completed and verified as of 2026-12-03. Task 21 comple
 
 Task 22 completed on 2026-12-03 following a reported ripgrep stdin hang. The complete repository regression passed all 1,895 tests, with zero failures, cancellations or skips. Manual ripgrep, execution-monitor and skip acceptance passed. Documentation, final review and explicit commit authorization are complete.
 
+## Phase 9 - Cross-platform Linux support
+
+- [ ] 23 - [Cross-platform Linux support](23-cross-platform-linux-support.md)
+  - [ ] 23A - Platform audit and architecture
+  - [ ] 23B - Filesystem portability
+  - [ ] 23C - Bash runtime and tool integration
+  - [ ] 23D - Process lifecycle and interaction
+  - [ ] 23E - Renderer and diagnostics
+  - [ ] 23F - CLI and desktop integration
+  - [ ] 23G - Cross-platform verification
+
+Extend CopyTerminal to support native Windows and Linux execution using shared infrastructure. Use WSL for iterative Linux testing and native Fedora for final desktop acceptance.
+
 Previously deferred investigations and optional extensions remain outside the required scope unless explicitly reopened.
 
 ## Task workflow

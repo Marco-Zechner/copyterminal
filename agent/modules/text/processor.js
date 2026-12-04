@@ -1,3 +1,4 @@
+const { formatRuntimeMetadata } = require("../../../shell/runtime-metadata");
 const path = require("node:path");
 const os = require("node:os");
 const { randomUUID } = require("node:crypto");
@@ -66,6 +67,7 @@ function getToolArguments(module) {
         case "overwrite-lines":
             return { ...module.args, content: module.value, expectedContent: module.expectedContent };
         case "pwsh":
+        case "bash":
             return { script: module.value };
         case "read":
         case "delete":
@@ -87,7 +89,7 @@ function yieldExecution() {
     return new Promise(resolve => setTimeout(resolve, 1));
 }
 
-function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", powerShellVersion, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, onFileRegistered, nativeInteraction = false }) {
+function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", runtimeInfo, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, onFileRegistered, nativeInteraction = false }) {
     if (nativeInteraction && typeof onInputReady !== "function") {
         return { ok: false, error: "Native interactive execution requires an input handler." };
     }
@@ -535,8 +537,8 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
                     remainingTime: () => remainingTime(section),
                     checkpoint,
                     validCodeBlock: module.validCodeBlock,
-                    nativeInteraction: nativeInteraction === true && (module.type === "pwsh" || module.type === "exec"),
-                    onInputReady: typeof onInputReady === "function" && (module.type === "pwsh" || module.type === "exec")
+                    nativeInteraction: nativeInteraction === true && ["pwsh", "bash", "exec"].includes(module.type),
+                    onInputReady: typeof onInputReady === "function" && ["pwsh", "bash", "exec"].includes(module.type)
                         ? capability => {
                             function isCurrent() {
                                 return activeRun === state &&
@@ -883,10 +885,11 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         "========== RUN PREFIX ==========",
         `app-version: ${appVersion}`,
         `app-process-started: ${appStartedAt}`,
-        ...(powerShellVersion ? [`powershell-version: ${powerShellVersion}`] : []),
+        ...(runtimeInfo ? formatRuntimeMetadata(runtimeInfo) : []),
         ...(nativeInteraction ? ["execution-transport: native-interactive"] : []),
         `Root folder: ${rootFolder}`,
         `Available tools: ${availableTools.join(", ") || "(none)"}`,
+        ...(runtimeInfo?.unavailableScriptTool ? [`Platform-unavailable tools: ${runtimeInfo.unavailableScriptTool}`] : []),
         "Available directives: section",
         `Tool calls requested: ${stats.requestedToolCalls}`,
         `Started: ${new Date(startedAt).toLocaleString()}`,

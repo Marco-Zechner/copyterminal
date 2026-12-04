@@ -60,7 +60,7 @@ function run(args, context) {
         }
         checkpoint();
 
-        const displayRoot = String(args.path).replace(/\\/g, "/");
+        const displayRoot = process.platform === "win32" ? String(args.path).replace(/\\/g, "/") : String(args.path);
 
         if (rootStats.isSymbolicLink()) {
             return success(`LINK ${JSON.stringify(path.basename(root))} [not followed]\r\n`, undefined, {

@@ -8,6 +8,7 @@
         "overwrite-lines",
         "patch",
         "pwsh",
+        "bash",
         "exec",
         "tree",
         "git",

@@ -19,7 +19,7 @@ Everything after the invocation name is raw inline text, not key=value arguments
 
 Trims surrounding whitespace and removes one matching pair of outer single or double quotation marks, if present.
 
-Emits the resulting text with a line ending. Does not evaluate PowerShell expressions, expand variables or execute commands.
+Emits the resulting text with a line ending. Does not evaluate shell expressions, expand variables or execute commands.
 
 ## Limitations and errors
 

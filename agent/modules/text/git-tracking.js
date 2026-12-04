@@ -20,7 +20,7 @@ const READ_ONLY_TOOLS = new Set([
 async function runGit(cwd, args) {
     const { stdout } = await execute("git", args, {
         cwd, encoding: "utf8", windowsHide: true, timeout: 5000,
-        maxBuffer: 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }
+        maxBuffer: 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", LANGUAGE: "C" }
     });
 
     return stdout.replace(/[\r\n]+$/, "");

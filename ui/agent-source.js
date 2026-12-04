@@ -92,7 +92,7 @@
             const value = module.value ?? "";
 
             if (/[\r\n]/.test(value)) {
-                throw new Error(`${INVOCATION_PREFIX}exec must stay on one line. Use pwsh for multiline scripts.`);
+                throw new Error(`${INVOCATION_PREFIX}exec must stay on one line. Use pwsh for multiline scripts on Windows or bash on Linux.`);
             }
 
             // Retain the original invocation spelling, indentation,
@@ -150,7 +150,7 @@
                 getCodeFence(module.value, "", eol)
             ].join(eol);
         } else {
-            const language = module.type === "pwsh" ? "powershell" : module.type === "patch" ? "diff" : "";
+            const language = module.type === "pwsh" ? "powershell" : module.type === "bash" ? "bash" : module.type === "patch" ? "diff" : "";
 
             payload = getCodeFence(module.value, language, eol);
         }

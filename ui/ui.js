@@ -21,7 +21,15 @@
     let workspaceFindPanel = null;
     const clearButton = $("clearButton");
     const browseButton = $("browseButton");
+    const nativeProfile = window.RuntimeMetadata.describePlatform(window.copyTerminal.platform);
     const shellModeButton = $("shellMode");
+    shellModeButton.textContent = nativeProfile.workspaceLabel;
+
+    if (nativeProfile.name === "bash") {
+        $("inputText").placeholder = "Enter Bash commands...";
+        document.querySelector(".interactive-run-option").title =
+            "Auto keeps stdin open and streams native prompts. Non-interactive closes stdin immediately. Both use native Bash exit semantics.";
+    }
     const agentModeButton = $("agentMode");
     const toolsInputModeButton = $("toolsInputMode");
     const gridInputModeButton = $("gridInputMode");
@@ -318,7 +326,8 @@
     const documentHighlight = window.DocumentHighlight.create({
         getMode: () => state.mode,
         getParts: getInputSource,
-        getEditors: getInputEditors
+        getEditors: getInputEditors,
+        shellLanguage: nativeProfile.language
     });
 
     function getDiagnosticSnapshot() {
@@ -544,6 +553,7 @@
     const originalAgentModeTitle = agentModeButton.title;
 
     const wrongMode = window.WrongMode.create({
+        language: nativeProfile.language,
         getSnapshot: () => ({
             mode: state.mode,
             source: state.mode === "shell"
@@ -553,7 +563,7 @@
             agentModeButton.classList.toggle("wrong-mode-warning", Boolean(result));
 
             agentModeButton.title = result
-                ? `${result.message} Current input is in Shell mode. Check whether Agent mode is intended.`
+                ? `${result.message} Current input is in ${nativeProfile.workspaceLabel} mode. Check whether Agent mode is intended.`
                 : originalAgentModeTitle;
         }
     });
@@ -734,12 +744,12 @@
         saveActiveFragments();
 
         const fragments = kind === "input" ? inputFragments : outputFragments;
-        const modeName = state.mode === "shell" ? "Shell" : "Agent";
-        const otherName = state.mode === "shell" ? "Agent" : "Shell";
+        const modeName = state.mode === "shell" ? nativeProfile.workspaceLabel : "Agent";
+        const otherName = state.mode === "shell" ? "Agent" : nativeProfile.workspaceLabel;
 
         if (enabled !== fragments.isShared() && fragments.hasConflict()) {
             const message = enabled
-                ? `Shell and Agent have different ${kind} fragments.\n\nShare the current ${modeName} values? Independent values will be retained while sharing is enabled.`
+                ? `${nativeProfile.workspaceLabel} and Agent have different ${kind} fragments.\n\nShare the current ${modeName} values? Independent values will be retained while sharing is enabled.`
                 : `Keep the current shared ${kind} values in ${modeName} and restore the previously saved ${otherName} values?`;
 
             if (!window.confirm(message)) {
@@ -1231,7 +1241,7 @@
             menuModeHint.textContent = "Hotfix corrects the saved Agent document without executing it. Successful Fix clears the instructions and returns to Agent Raw. Failed corrections remain available for editing.";
         } else if (state.mode === "shell") {
             inputCenterTitle.textContent = "Raw input";
-            menuModeHint.textContent = "Shell joins nonempty input regions with a newline when needed.";
+            menuModeHint.textContent = `${nativeProfile.workspaceLabel} joins nonempty input regions with a newline when needed.`;
         } else if (usingRendered) {
             const grid = state.inputView === "grid";
 
@@ -2306,7 +2316,7 @@
 
             // Retry discovery if the runtime was unavailable at startup.
             // Successful runtime information remains cached.
-            if (appInfo.powerShell?.ok === false) {
+            if (appInfo.runtime?.ok === false) {
                 appInfo = await window.copyTerminal.getAppInfo();
             }
 
@@ -2366,6 +2376,7 @@
 
         state.displayedHistoryId = window.RunHistory.start({
             mode, input: historyInput, inputSource, outputSource,
+            runtimeProfile: nativeProfile,
             effectiveSource: payload, cwd,
             outputView: state.outputView,
             inputView: state.inputView,
@@ -2384,10 +2395,10 @@
 
             appendStructuralOutput([
                 "========== RUN PREFIX ==========",
-                "Mode: Shell",
+                `Mode: ${appInfo.runtime?.workspaceLabel ?? "Shell"}`,
                 `app-version: ${appInfo.version}`,
                 `app-process-started: ${appInfo.startedAt}`,
-                `powershell-version: ${appInfo.powerShell?.version ?? (appInfo.powerShell?.ok === false ? "unavailable" : "unknown")}`,
+                ...window.RuntimeMetadata.formatRuntimeMetadata(appInfo.runtime),
                 ...(nativeInteraction ? ["execution-transport: native-interactive"] : []),
                 `Working directory: ${workingDirectory}`,
                 `Started: ${new Date(startedAt).toLocaleString()}`,

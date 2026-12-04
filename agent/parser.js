@@ -3,7 +3,7 @@ const { normalizeSectionConfig } = require("./section-config");
 const { normalizeRgArgs } = require("./tools/rg/arguments");
 
 const RAW_COMMANDS = new Set(["echo", "git", "exec"]);
-const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "patch", "pwsh"]);
+const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "patch", "pwsh", "bash"]);
 
 function syntaxError(message, index, code, endIndex = index) {
     throw { agentParseError: true, message, index, code, endIndex };
@@ -266,7 +266,7 @@ function parseHeader(line, transportEscaped, toolNames) {
             const command = text.slice(cursor);
 
             if (!command.trim()) {
-                syntaxError("Exec requires a PowerShell command.", line.start + cursor);
+                syntaxError("Exec requires a command.", line.start + cursor);
             }
 
             return { type, args: {}, value: command };
@@ -342,8 +342,8 @@ function parseHeader(line, transportEscaped, toolNames) {
         }
     }
 
-    if (type === "pwsh" && Object.keys(args).length) {
-        syntaxError("pwsh accepts a fenced script, not header arguments.", offset, undefined, offset + raw.length);
+    if ((type === "pwsh" || type === "bash") && Object.keys(args).length) {
+        syntaxError(`${type} accepts a fenced script, not header arguments.`, offset, undefined, offset + raw.length);
     }
 
     return { type, args, value: raw };

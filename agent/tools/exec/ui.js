@@ -1,5 +1,9 @@
 window.AgentToolUI.exec = {
     render(module) {
+        const profile = window.RuntimeMetadata.describePlatform(window.copyTerminal?.platform);
+        const languageName = profile.name === "bash" ? "Bash"
+            : profile.name === "powershell" ? "PowerShell" : "native shell";
+
         const element = document.createElement("div");
         element.className = "agent-module";
 
@@ -16,7 +20,7 @@ window.AgentToolUI.exec = {
         const textarea = document.createElement("textarea");
         textarea.className = "agent-module-editor agent-exec-editor";
         textarea.value = module.value ?? "";
-        textarea.placeholder = "Single-line PowerShell command...";
+        textarea.placeholder = `Single-line ${languageName} command...`;
         textarea.spellcheck = false;
         textarea.rows = 1;
         textarea.setAttribute("wrap", "off");
@@ -35,8 +39,10 @@ window.AgentToolUI.exec = {
 
             textarea.setAttribute("aria-invalid", String(multiline || !command));
             textarea.title = multiline
-                ? "Exec accepts one line. Use pwsh for multiline scripts."
-                : !command ? "Exec requires a PowerShell command." : "";
+                ? profile.nativeScriptTool
+                    ? `Exec accepts one line. Use ${profile.nativeScriptTool} for multiline scripts.`
+                    : "Exec accepts one line."
+                : !command ? `Exec requires a ${languageName} command.` : "";
         }
 
         textarea.addEventListener("input", updateHeader);
@@ -45,7 +51,7 @@ window.AgentToolUI.exec = {
         content.append(textarea);
         window.LineEditor.attach(textarea, {
             source: module.value ?? "",
-            language: "powershell"
+            language: profile.language
         });
 
         element.append(header, content);

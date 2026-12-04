@@ -77,6 +77,8 @@ ipcMain.handle("terminal:start", (event, request) => {
     return { ok: true };
 });
 
+const nativeLineEnding = process.platform === "linux" ? "\n" : "\r\n";
+
 ipcMain.handle("terminal:interaction-operation", async (event, request) => {
     if (event.sender !== owner) {
         return { ok: false, error: "Wrong sender" };
@@ -84,11 +86,11 @@ ipcMain.handle("terminal:interaction-operation", async (event, request) => {
 
     calls.push({ ...request });
 
-    if (request.value === "DELAYED\r\n") {
+    if (request.value === "DELAYED" + nativeLineEnding) {
         return new Promise(resolve => { pendingReply = resolve; });
     }
 
-    if (request.value === "REJECT\r\n") {
+    if (request.value === "REJECT" + nativeLineEnding) {
         return { ok: false, error: "Simulated write failure" };
     }
 
@@ -543,7 +545,7 @@ async function main() {
         await until(() => $("interactiveProcessInput").value === "" && !$("interactiveProcessSend").disabled, "Send did not settle.");
     `);
 
-    assert(calls.at(-1)?.id === "first" && calls.at(-1)?.value === "19\r\n" &&
+    assert(calls.at(-1)?.id === "first" && calls.at(-1)?.value === "19" + nativeLineEnding &&
         calls.at(-1)?.echo === true, "Incorrect line submission or echo option.");
 
     await check("Empty input submits an actual newline", `
@@ -551,7 +553,7 @@ async function main() {
         await until(() => !$("interactiveProcessSend").disabled, "Empty input did not settle.");
     `);
 
-    assert(calls.at(-1)?.value === "\r\n", "Empty line not submitted.");
+    assert(calls.at(-1)?.value === nativeLineEnding, "Empty line not submitted.");
 
     await check("Local echo can be disabled for sensitive input", `
         const echo = $("interactiveProcessEcho");
@@ -569,7 +571,7 @@ async function main() {
         assert($("interactiveProcessInput").type === "text", "Ordinary input remains masked.");
     `);
 
-    assert(calls.at(-1)?.value === "private\r\n" && calls.at(-1)?.echo === false,
+    assert(calls.at(-1)?.value === "private" + nativeLineEnding && calls.at(-1)?.echo === false,
         "Sensitive input was submitted with local echo enabled.");
 
     await check("Failed writes retain input and show an error", `

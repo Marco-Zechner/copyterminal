@@ -147,8 +147,10 @@ function createDom() {
 
     const context = vm.createContext({ document, console, LineEditor });
     context.window = context;
+    context.copyTerminal = { platform: process.platform };
     const load = relative => vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", relative), "utf8"), context);
     load("agent/protocol.js");
+    load("shell/runtime-metadata.js");
     return { context, document, load };
 }
 function findElement(element, predicate) {
@@ -166,7 +168,9 @@ test("rendered payload editors use exact sources and appropriate highlighting op
     load("agent/modules/raw/ui.js");
     load("agent/tools/ui.js");
 
-    for (const name of ["write", "replace", "overwrite-lines", "patch", "pwsh", "exec", "git", "echo"]) {
+    load("agent/tools/script-ui.js");
+
+    for (const name of ["write", "replace", "overwrite-lines", "patch", "pwsh", "bash", "exec", "git", "echo"]) {
         load(`agent/tools/${name}/ui.js`);
     }
 
@@ -214,11 +218,20 @@ test("rendered payload editors use exact sources and appropriate highlighting op
             language: "powershell"
         },
         {
+            type: "bash",
+            args: {},
+            value: source,
+            fields: ["value"],
+            language: "bash"
+        },
+        {
             type: "exec",
             args: {},
-            value: '$value = "a=b"; Write-Output $value',
+            value: process.platform === "linux"
+                ? 'value="a=b"; printf "%s" "$value"'
+                : '$value = "a=b"; Write-Output $value',
             fields: ["value"],
-            language: "powershell"
+            language: process.platform === "linux" ? "bash" : "powershell"
         },
         {
             type: "git",

@@ -297,7 +297,7 @@ test("Executable discovery ignores relative PATH entries", t => {
     const name = process.platform === "win32" ? "rg.exe" : "rg";
     const executable = path.join(f.directory, name);
 
-    fs.writeFileSync(executable, "");
+    fs.writeFileSync(executable, "", { mode: 0o700 });
 
     assert.equal(resolveRgExecutable({
         PATH: [".", "relative", f.directory].join(path.delimiter)
@@ -305,6 +305,25 @@ test("Executable discovery ignores relative PATH entries", t => {
 
     assert.throws(() => resolveRgExecutable({ PATH: "." }), /not found on PATH/);
 });
+
+test("Linux ripgrep resolution respects literal PATH names and executable permissions",
+    { skip: process.platform !== "linux" }, t => {
+        const f = fixture(t);
+        const blocked = path.join(f.directory, "rg");
+        const bin = path.join(f.directory, "bin ");
+        const executable = path.join(bin, "rg");
+
+        fs.mkdirSync(bin);
+        fs.writeFileSync(blocked, "", { mode: 0o600 });
+        fs.writeFileSync(executable, "", { mode: 0o700 });
+
+        assert.equal(resolveRgExecutable({
+            PATH: [".", f.directory, bin].join(path.delimiter)
+        }), executable);
+
+        assert.throws(() => resolveRgExecutable({ PATH: f.directory }), /not found on PATH/);
+        assert.throws(() => resolveRgExecutable({ Path: bin }), /not found on PATH/);
+    });
 
 let installedRg = null;
 

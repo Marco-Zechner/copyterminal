@@ -44,7 +44,7 @@ test("Hotfix output clearly identifies virtual execution", () => {
     assert.match(raw, /Agent input is not executed/);
     assert.match(raw, /Agent document unchanged/);
     assert.match(raw, /END RUN/);
-    assert.doesNotMatch(raw, /Root folder:|powershell-version:|branch:/);
+    assert.doesNotMatch(raw, /Root folder:|platform:|runtime:|runtime-version:|branch:/);
 });
 
 test("Successful Hotfix reports a proposal without claiming editor publication", () => {

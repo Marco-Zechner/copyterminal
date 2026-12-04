@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Run Git directly through the shared PowerShell process infrastructure.
+Run Git through the shared native process infrastructure: PowerShell on Windows, Bash on Linux.
 
 ## Syntax
 
@@ -16,13 +16,13 @@ Run Git directly through the shared PowerShell process infrastructure.
 
 Raw inline Git arguments. Do not include the leading git executable name.
 
-A nonempty command is required. Quotes, flags and paths are interpreted by PowerShell and Git.
+A nonempty command is required. Quotes, flags and paths are interpreted by the native shell and Git.
 
 ## Behavior
 
 Runs `git` followed by the provided argument text in the selected root or home directory.
 
-Uses the same process execution, streaming, timeout and cancellation infrastructure as pwsh.
+Uses the same process execution, streaming, timeout and cancellation infrastructure as the native script tool (pwsh on Windows, bash on Linux).
 
 Actual Git exit codes are propagated. Nonzero codes produce structured failures.
 
