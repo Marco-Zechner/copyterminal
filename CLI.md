@@ -4,7 +4,11 @@ CopyTerminal can be launched from any directory using the global `copycli` comma
 
 ## Requirements
 
-CopyTerminal requires Windows, Node.js, its npm dependencies and the stable PowerShell 7.6 LTS runtime.
+CopyTerminal supports Windows and Linux. Both platforms require Node.js, npm, installed application dependencies, Git and ripgrep. Windows uses PowerShell 7.6 LTS; Linux uses native Bash.
+
+See [README.md](README.md) for installation requirements.
+
+### Windows runtime
 
 Install PowerShell using the official Windows MSI distribution. For example, from an external PowerShell window:
 
@@ -18,9 +22,17 @@ CopyTerminal discovers and validates the standard Program Files installation of 
 
 Shell, Agent process tools and live PowerShell diagnostics share the validated runtime. Execution headers report its version.
 
+### Linux runtime
+
+Linux requires native Bash at /usr/bin/bash or /bin/bash and a working graphical desktop environment. The Bash workspace, Agent bash tool, exec and Git use native Linux execution. Live Bash diagnostics perform non-executing syntax checks.
+
+The pwsh tool is unavailable on Linux, and the bash tool is unavailable on Windows. Both remain recognized by the shared Agent parser. Unsupported tools produce structured failures governed by section error policies.
+
+Execution headers report the platform, runtime and detected runtime version. The internal shell mode is displayed as Shell on Windows and Bash on Linux.
+
 ## Interactive execution
 
-The workspace defaults to the Auto input policy. Shell and Agent pwsh/exec processes start with stdin available and the direct native output transport.
+The workspace defaults to the Auto input policy. The native shell workspace and supported Agent pwsh/bash/exec processes start with stdin available and the direct native output transport.
 
 Likely input prompts automatically open the interactive terminal. The Interaction button is available during execution even when prompt recognition misses an input request.
 
@@ -30,9 +42,9 @@ Echo & record input is enabled by default. Submitted lines then appear in the te
 
 Recorded input participates in Agent compression and output limits, but is not counted as original process output or passed to test-result detection.
 
-The Non-interactive input policy is available for scripts that expect immediate stdin EOF or require the standard structured PowerShell diagnostic pipeline. Select the policy before Run. Git retains its standard non-interactive execution behavior.
+The Non-interactive input policy is available for scripts that expect immediate stdin EOF or, on Windows, require the standard structured PowerShell diagnostic pipeline. Select the policy before Run. Git retains its standard non-interactive execution behavior.
 
-Auto uses ErrorActionPreference=Stop by default, so unhandled PowerShell errors may terminate scripts earlier than under Non-interactive execution. Explicit error preference overrides can affect failure detection.
+On Windows, Auto uses ErrorActionPreference=Stop by default, so unhandled PowerShell errors may terminate scripts earlier than under Non-interactive execution. Explicit error preference overrides can affect failure detection. Linux retains ordinary Bash exit semantics without automatically enabling errexit, nounset or pipefail.
 
 Automatic prompt detection is heuristic. No input, EOF or cancellation is automatically initiated solely because a program appears to be waiting.
 
@@ -88,9 +100,9 @@ The native tool uses ripgrep's own regex engine, ignore rules and traversal beha
 
 Exit code 1 means no matches and does not fail the tool. Actual search failures continue to follow the selected section error policy.
 
-Direct, statically identifiable rg and rg.exe invocations inside exec are rejected before the command line executes, even when a path is supplied. PowerShell's AST distinguishes ordinary command invocations from strings and comments. Dynamic command names and aliases are not resolved.
+Direct, statically identifiable ripgrep invocations inside exec are rejected before the command line executes, even when a path is supplied. Windows uses PowerShell AST inspection; Linux uses Bash syntax inspection. Dynamic command names, aliases and arbitrary indirection are outside the safeguard's guaranteed scope.
 
-Use pwsh for intentional stdin searches and advanced native ripgrep options. Shell mode remains unrestricted. The restriction prevents accidental misuse; it is not a security boundary.
+Use pwsh on Windows or bash on Linux for intentional stdin searches and advanced native ripgrep options. Native Shell/Bash workspace execution remains unrestricted. The restriction prevents accidental misuse; it is not a security boundary.
 
 See built-in Help for rg and exec for the complete contracts.
 
@@ -106,7 +118,7 @@ Archives are in memory and follow the existing five-run History retention policy
 
 Disable Echo & record input before submitting sensitive information. The application does not locally record unrecorded input, but a program may still emit that information independently.
 
-The interactive terminal uses redirected streams, not a pseudoterminal. Programs requiring a real console or Read-Host may not work.
+The interactive terminal uses redirected streams, not a pseudoterminal. Programs requiring a real console or TTY may not work. PowerShell Read-Host is unsupported.
 
 Windows PowerShell 5.1 may remain installed but is not used as a fallback. CopyTerminal does not install or upgrade PowerShell automatically.
 
@@ -114,11 +126,14 @@ Restart CopyTerminal after installing or upgrading the runtime.
 
 ## Installation
 
-Run once from the CopyTerminal project directory:
+Run from the CopyTerminal project directory after installing the required runtimes:
 
-```powershell
+```sh
+npm install
 npm link
 ```
+
+The npm installation prefix must be writable and its command directory must be on PATH.
 
 This registers `copycli` in the global npm command directory.
 
@@ -133,7 +148,14 @@ copycli
 
 CopyTerminal starts with `C:\DevProjects\MyProject` as its root.
 
-The command launches a detached Electron process, so the PowerShell window can be closed independently.
+On Linux, use the same command from a native Bash terminal:
+
+```bash
+cd ~/DevProjects/MyProject
+copycli
+```
+
+The command launches a detached Electron process, so the originating terminal can be closed independently.
 
 ## Normal development startup
 
@@ -193,7 +215,7 @@ Multi-root footers report repository-specific tracking information. Read-only cl
 
 ### Safety boundary
 
-Controlled root management prevents accidental changes of execution root. It is not a filesystem sandbox. PowerShell, Exec and Git retain their existing filesystem capabilities.
+Controlled root management prevents accidental changes of execution root. It is not a filesystem sandbox. Native shell commands, Exec, Git and the supported script tool retain their existing filesystem capabilities.
 
 Agent tools cannot grant additional authorization through the root management interface. Do not circumvent a denied root switch using other tools.
 
@@ -201,11 +223,11 @@ For exact syntax and behavior, use the built-in Help for verify-root, switch-roo
 
 ## Native file clipboard transfer
 
-Agent batches can register an existing file for native Windows clipboard transfer:
+Agent batches can register an existing file for explicit native clipboard transfer:
 
     ~~:copy-file path="artifacts/screenshots.zip"
 
-Create archives using ordinary PowerShell tools before registering them. ZIP archives, images, text files and other regular files are supported.
+Create archives using native platform tools before registering them. ZIP archives, images, text files and other regular files are supported.
 
 Registration does not create an archive, change the clipboard or upload anything. After execution completes, click the highlighted Copy file button beside the ordinary Copy button, then paste into a receiving application using Ctrl+V.
 
@@ -213,13 +235,13 @@ The latest successful registration in an execution wins. A failed registration d
 
 Each application instance retains its own registrations within the five-run History lifecycle. Loading a historical execution restores its file reference, not a stored copy of the file. References are not persisted across application restarts.
 
-Files must be within the execution root at registration time. Missing files, directories, symbolic links, junctions and alternate data streams are rejected. Switching roots does not retarget previously registered paths.
+Files must be within the execution root at registration time. Missing files, directories, symbolic links and junctions are rejected. Windows alternate data streams are also rejected. Switching roots does not retarget previously registered paths.
 
 CopyTerminal rechecks authorization, file identity and SHA-256 contents before copying. Loading History does not grant additional root permissions. Missing, changed, replaced or no-longer-authorized files cannot be copied.
 
 The receiving application opens the referenced file independently, so changes after clipboard validation remain possible. Keep registered artifacts available and unchanged until the receiving application has consumed them.
 
-CopyTerminal uses Electron's native clipboard API without an additional native helper. ZIP and PNG transfer have been verified with Windows Explorer and the tested ChatGPT client. Other receiving applications may behave differently.
+CopyTerminal uses Electron's native clipboard API without an additional native helper. ZIP and PNG transfer have been verified with Windows Explorer and the tested ChatGPT client. Native Fedora clipboard interoperability remains pending. WSLg-to-Windows file transfer was unsuccessful during testing. Receiving applications and desktop clipboard implementations may behave differently.
 
 Ordinary Copy continues to copy text. Registered files are never automatically deleted.
 
