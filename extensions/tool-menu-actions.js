@@ -1,8 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const { isDeepStrictEqual } = require("node:util");
 
-const { buildExtensionCatalog } = require("./catalog");
-const { buildToolRegistrySnapshot } = require("./tool-registry");
+const { captureToolSettings, buildCombinedToolRegistry } = require("./tool-catalog");
 const { createToolReviewService, isRepairCandidate, prepareRepairReview } = require("./tool-review");
 const { MAX_TRUST_RECORDS } = require("./tool-trust-store");
 
@@ -15,6 +14,7 @@ function sameCandidate(first, second) {
         && second?.status === "definition-ready"
         && first.entry.identity === second.entry.identity
         && first.entry.directory === second.entry.directory
+        && isDeepStrictEqual(first.entry.origin, second.entry.origin)
         && isDeepStrictEqual(first.entry.manifest, second.entry.manifest)
         && isDeepStrictEqual(first.definition, second.definition);
 }
@@ -52,12 +52,7 @@ function createToolMenuActions({
     let busy = false;
 
     function settingsIdentity() {
-        const settings = config.load();
-
-        return Object.freeze({
-            root: settings.roots.tools,
-            override: settings.overrides.tools
-        });
+        return captureToolSettings(config);
     }
 
     function assertSettings(expected) {
@@ -67,8 +62,7 @@ function createToolMenuActions({
     }
 
     async function scan(settings) {
-        const catalog = await buildExtensionCatalog("tools", settings.root);
-        const snapshot = await buildToolRegistrySnapshot(catalog);
+        const snapshot = await buildCombinedToolRegistry(settings);
 
         assertSettings(settings);
 
@@ -174,7 +168,7 @@ function createToolMenuActions({
                         nextSelections.set(selectionId, Object.freeze({
                             id,
                             directory: entry.directory,
-                            root: currentSnapshot.canonicalRoot,
+                            root: entry.origin.root,
                             settings,
                             revision: revisionOf(record),
                             candidate,
@@ -188,7 +182,7 @@ function createToolMenuActions({
                     canReview = true;
                     nextSelections.set(selectionId, Object.freeze({
                         id, directory: entry.directory,
-                        root: currentSnapshot.canonicalRoot,
+                        root: entry.origin.root,
                         settings, candidate, repairOnly: true,
                         canReview: true, canEnable: false, canDisable: false
                     }));
@@ -198,6 +192,7 @@ function createToolMenuActions({
                     id,
                     directory: entry.directory,
                     relativePath: entry.relativePath,
+                    origin: entry.origin,
                     definitionStatus: candidate.status,
                     state,
                     selectionId,
@@ -216,6 +211,8 @@ function createToolMenuActions({
             return Object.freeze({
                 root: currentSnapshot.root,
                 canonicalRoot: currentSnapshot.canonicalRoot,
+                roots: currentSnapshot.roots,
+                canonicalRoots: currentSnapshot.canonicalRoots,
                 status: currentSnapshot.status,
                 complete: currentSnapshot.complete,
                 diagnostics: currentSnapshot.diagnostics,
@@ -251,7 +248,8 @@ function createToolMenuActions({
 
         if (observation.id !== selected.id
             || observation.approval?.root !== selected.root
-            || observation.approval?.directory !== selected.directory) {
+            || observation.approval?.directory !== selected.directory
+            || !isDeepStrictEqual(selected.candidate.entry.origin, observation.candidate?.entry.origin)) {
             throw staleSelection();
         }
     }
@@ -265,7 +263,7 @@ function createToolMenuActions({
                     const snapshot = await scan(selected.settings);
                     const current = snapshot.entries.find(item => item.entry.directory === selected.directory);
 
-                    if (snapshot.canonicalRoot !== selected.root
+                    if (current?.entry.origin.root !== selected.root
                         || !isDeepStrictEqual(current, selected.candidate)) throw staleSelection();
                 }
 

@@ -5,8 +5,8 @@ const { validateManifest } = require("./metadata");
 const { verifyDirectory } = require("./file-reader");
 const { validateToolDefinition } = require("./tool-definition");
 const { isReservedToolId } = require("./tool-names");
-const { buildExtensionCatalog } = require("./catalog");
-const { buildToolRegistrySnapshot } = require("./tool-registry");
+const { isDeepStrictEqual } = require("node:util");
+const { captureToolSettings, buildCombinedToolCatalog, buildCombinedToolRegistry } = require("./tool-catalog");
 
 function createStarterFiles(id) {
     if (typeof id !== "string" || id.length > 64
@@ -133,24 +133,32 @@ function createToolAuthoring({ config }) {
         checkpoint();
 
         const root = assertCurrentRoot(config, expectedRoot);
+        const settings = captureToolSettings(config);
+
+        function assertLocations() {
+            assertCurrentRoot(config, expectedRoot);
+            if (!isDeepStrictEqual(captureToolSettings(config), settings)) {
+                throw new Error("Configured extension locations changed during tool creation.");
+            }
+        }
 
         // Creating a configured storage root remains a separate explicit
         // management operation. Authoring never creates a missing root.
         await verifyDirectory(root);
 
-        const catalog = await buildExtensionCatalog("tools", root);
+        const catalog = await buildCombinedToolCatalog(settings, { checkpoint, signal: context.signal });
 
         if (!catalog.complete || catalog.status !== "ready") {
             throw new Error("Cannot create a tool in an unavailable or incomplete Tools catalog.");
         }
 
         if (catalog.entries.some(entry => entry.manifest?.id === id)) {
-            throw new Error(`Tool ID "${id}" already exists in the configured Tools catalog.`);
+            throw new Error(`Tool ID "${id}" already exists in the configured Tools or Skills catalog.`);
         }
 
         checkpoint();
 
-        assertCurrentRoot(config, expectedRoot);
+        assertLocations();
         assertOrdinaryDirectory(root);
 
         const directory = path.join(root, id);
@@ -162,7 +170,7 @@ function createToolAuthoring({ config }) {
         try {
             for (const file of files) {
                 checkpoint();
-                assertCurrentRoot(config, expectedRoot);
+                assertLocations();
                 assertOrdinaryDirectory(directory);
 
                 // All files are new. In particular, never replace an
@@ -174,11 +182,10 @@ function createToolAuthoring({ config }) {
 
             checkpoint();
 
-            const refreshed = await buildExtensionCatalog("tools", root);
-            const registry = await buildToolRegistrySnapshot(refreshed);
+            const registry = await buildCombinedToolRegistry(settings, { checkpoint, signal: context.signal });
 
             checkpoint();
-            assertCurrentRoot(config, expectedRoot);
+            assertLocations();
             assertOrdinaryDirectory(directory);
 
             const candidate = registry.entries.find(item =>

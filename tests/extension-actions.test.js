@@ -367,11 +367,14 @@ test("Extension IPC exposes only the intended management operations and reports 
         authorizeSender: event => event,
         toolMenu: {
             async load() {
-                const catalog = await buildExtensionCatalog("tools", f.config.load().roots.tools);
+                const catalog = await require("../extensions/tool-catalog").buildCombinedToolCatalog(f.config.load());
 
                 return {
                     root: catalog.root,
                     canonicalRoot: catalog.canonicalRoot,
+                    roots: catalog.roots,
+                    canonicalRoots: catalog.canonicalRoots,
+                    status: catalog.status,
                     complete: catalog.complete,
                     rows: []
                 };

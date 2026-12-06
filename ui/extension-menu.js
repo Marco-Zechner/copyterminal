@@ -193,10 +193,14 @@
                 const locationActions = element("div", "", "extension-location-actions");
                 locationActions.append(
                     button("Choose folder...", true, () => change(kind, "chooseExtensionRoot")),
-                    button("Create folder", catalog.status === "missing", () => change(kind, "createExtensionRoot")),
+                    button("Create folder", catalogs[kind].status === "missing", () => change(kind, "createExtensionRoot")),
                     button("Reset", settings.overrides[kind] !== null, () => change(kind, "resetExtensionRoot"))
                 );
                 section.append(locationActions);
+
+                if (kind === "tools" && catalogs.tools.status === "missing" && catalog.status !== "missing") {
+                    section.append(element("div", "Standalone Tools folder does not exist.", "side-card-text"));
+                }
 
                 if (catalog.status === "missing") {
                     section.append(element("div", "Folder does not exist.", "side-card-text"));
@@ -233,6 +237,12 @@
                     if (entry.relativePath !== name.textContent) item.append(element("div", entry.relativePath, "extension-relative-path"));
 
                     if (isTool) {
+                        if (entry.origin?.kind === "skill") {
+                            const ownerBadge = element("span", `Skill: ${entry.origin.skillId}`, "extension-badge");
+                            ownerBadge.dataset.state = "metadata-ready";
+                            ownerBadge.title = entry.origin.skillDirectory;
+                            badges.append(ownerBadge);
+                        }
                         if (entry.id) item.dataset.toolId = entry.id;
                         item.dataset.trustState = entry.state;
 

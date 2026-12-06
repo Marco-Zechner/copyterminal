@@ -229,8 +229,11 @@ test("Successful and failed extension management observations invalidate pending
     const actions = {
         async load() {
             return {
-                settings: { roots: { tools: "/tools" } },
-                catalogs: { tools: { canonicalRoot: "/tools" } }
+                settings: { roots: { tools: "/tools", skills: "/skills" } },
+                catalogs: {
+                    tools: { canonicalRoot: "/tools" },
+                    skills: { canonicalRoot: "/skills" }
+                }
             };
         },
         async chooseRoot() { return { cancelled: true }; },
@@ -242,7 +245,13 @@ test("Successful and failed extension management observations invalidate pending
         async load() {
             if (fail) throw new Error("Trust refresh failed.");
 
-            return { root: "/tools", canonicalRoot: "/tools", rows: [] };
+            return {
+                root: "/tools", canonicalRoot: "/tools",
+                roots: { tools: "/tools", skills: "/skills" },
+                canonicalRoots: { tools: "/tools", skills: "/skills" },
+                status: "ready", complete: true,
+                rows: []
+            };
         },
         async enable() { return {}; },
         async disable() { return {}; },

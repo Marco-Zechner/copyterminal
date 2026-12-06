@@ -125,8 +125,8 @@ async function createWithDynamicTools(snapshot, { toolIds, verifyAuthorization, 
     return createService({ definitions, selectedTools });
 }
 
-// Production remains built-in-only. The dynamic factory is an internal
-// backend composition interface, never a renderer-supplied capability.
+// The default service contains built-ins only. Production selects a
+// verified dynamic service through the application-owned authorized registry.
 module.exports = {
     ...createService(),
     createWithDynamicTools

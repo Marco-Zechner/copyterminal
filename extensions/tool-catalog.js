@@ -391,7 +391,29 @@ async function buildCombinedToolCatalog(settings, { signal, checkpoint, limits: 
     }
 }
 
+function captureToolSettings(config) {
+    const settings = config.load();
+
+    return Object.freeze({
+        roots: Object.freeze({ tools: settings.roots.tools, skills: settings.roots.skills }),
+        overrides: Object.freeze({ tools: settings.overrides.tools, skills: settings.overrides.skills })
+    });
+}
+
+async function buildCombinedToolRegistry(settings, context = {}) {
+    const catalog = await buildCombinedToolCatalog(settings, context);
+    const { buildToolRegistrySnapshot } = require("./tool-registry");
+    const snapshot = await buildToolRegistrySnapshot(catalog);
+    context.signal?.throwIfAborted();
+    context.checkpoint?.();
+    context.signal?.throwIfAborted();
+
+    return Object.freeze({
+        ...snapshot, roots: catalog.roots, canonicalRoots: catalog.canonicalRoots
+    });
+}
+
 module.exports = {
-    buildCombinedToolCatalog,
+    buildCombinedToolCatalog, buildCombinedToolRegistry, captureToolSettings,
     MAX_CONFLICT_LOCATIONS
 };

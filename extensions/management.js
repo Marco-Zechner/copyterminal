@@ -1,7 +1,6 @@
 const { createToolAuthoring } = require("./tool-authoring");
 const { createSkillService } = require("./skill-service");
-const { buildExtensionCatalog } = require("./catalog");
-const { buildToolRegistrySnapshot } = require("./tool-registry");
+const { buildCombinedToolRegistry } = require("./tool-catalog");
 const { EXTENSION_KINDS } = require("./config");
 const { success, failure } = require("../agent/tools/tool-result");
 const { toolCall } = require("../agent/tools/file-utils");
@@ -13,6 +12,7 @@ function summarizeCandidate(candidate) {
         id: candidate.entry.manifest?.id ?? null,
         directory: candidate.entry.directory,
         relativePath: candidate.entry.relativePath,
+        origin: candidate.entry.origin,
         status: candidate.status,
         definition: candidate.definition,
         diagnostics: candidate.diagnostics
@@ -31,11 +31,7 @@ function createExtensionManagementTool({ config }) {
         checkpoint();
 
         const settings = config.load();
-        const catalog = await buildExtensionCatalog("tools", settings.roots.tools);
-
-        checkpoint();
-
-        const registry = await buildToolRegistrySnapshot(catalog);
+        const registry = await buildCombinedToolRegistry(settings, { checkpoint });
 
         checkpoint();
 
@@ -118,6 +114,8 @@ function createExtensionManagementTool({ config }) {
 
             const registryDetails = {
                 root: registry.root,
+                roots: registry.roots,
+                canonicalRoots: registry.canonicalRoots,
                 status: registry.status,
                 complete: registry.complete,
                 diagnostics: registry.diagnostics

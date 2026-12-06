@@ -2,8 +2,7 @@ const { createHash } = require("node:crypto");
 const { isDeepStrictEqual } = require("node:util");
 
 const agent = require("../agent");
-const { buildExtensionCatalog } = require("./catalog");
-const { buildToolRegistrySnapshot } = require("./tool-registry");
+const { captureToolSettings, buildCombinedToolRegistry } = require("./tool-catalog");
 
 function createAuthorizedAgentRegistry({ config, store, trust }) {
     if (!config || typeof config.load !== "function"
@@ -14,12 +13,7 @@ function createAuthorizedAgentRegistry({ config, store, trust }) {
     }
 
     function settingsIdentity() {
-        const settings = config.load();
-
-        return Object.freeze({
-            root: settings.roots.tools,
-            override: settings.overrides.tools
-        });
+        return captureToolSettings(config);
     }
 
     function enabledRecords() {
@@ -92,11 +86,7 @@ function createAuthorizedAgentRegistry({ config, store, trust }) {
             documentation.set(record.id, observation.documentation);
         }
 
-        const catalog = await buildExtensionCatalog("tools", settings.root);
-
-        check();
-
-        const snapshot = await buildToolRegistrySnapshot(catalog);
+        const snapshot = await buildCombinedToolRegistry(settings, { signal, checkpoint });
 
         check();
         assertSettings(settings);
@@ -106,7 +96,7 @@ function createAuthorizedAgentRegistry({ config, store, trust }) {
 
             if (!snapshot.complete || snapshot.status !== "ready"
                 || matching.length !== 1
-                || snapshot.canonicalRoot !== observation.approval.root
+                || matching[0].entry.origin.root !== observation.approval.root
                 || !isDeepStrictEqual(matching[0], observation.candidate)) {
                 throw new Error(`Tool discovery changed during Agent registry construction: ${id}.`);
             }

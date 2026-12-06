@@ -2,8 +2,7 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { isDeepStrictEqual, TextDecoder } = require("node:util");
 
-const { buildExtensionCatalog } = require("./catalog");
-const { buildToolRegistrySnapshot } = require("./tool-registry");
+const { captureToolSettings, buildCombinedToolRegistry } = require("./tool-catalog");
 const { fingerprintToolBundle } = require("./tool-fingerprint");
 const { readVerifiedFile } = require("./file-reader");
 const { validateManifest, MAX_MANIFEST_BYTES } = require("./metadata");
@@ -13,6 +12,7 @@ function sameCandidate(first, second) {
         && second?.status === "definition-ready"
         && first.entry.identity === second.entry.identity
         && first.entry.directory === second.entry.directory
+        && isDeepStrictEqual(first.entry.origin, second.entry.origin)
         && isDeepStrictEqual(first.entry.manifest, second.entry.manifest)
         && isDeepStrictEqual(first.definition, second.definition);
 }
@@ -113,12 +113,7 @@ function createToolTrustService({
     }
 
     function settingsIdentity() {
-        const settings = config.load();
-
-        return Object.freeze({
-            root: settings.roots.tools,
-            override: settings.overrides.tools
-        });
+        return captureToolSettings(config);
     }
 
     function assertSettings(expected) {
@@ -130,11 +125,7 @@ function createToolTrustService({
     async function scan(settings, check) {
         check();
 
-        const catalog = await buildExtensionCatalog("tools", settings.root);
-
-        check();
-
-        const snapshot = await buildToolRegistrySnapshot(catalog);
+        const snapshot = await buildCombinedToolRegistry(settings, { checkpoint: check });
 
         check();
         assertSettings(settings);
@@ -158,7 +149,7 @@ function createToolTrustService({
         const currentSnapshot = await scan(settings, check);
         const current = findCandidate(currentSnapshot, candidate.entry.manifest.id);
 
-        if (currentSnapshot.canonicalRoot !== snapshot.canonicalRoot
+        if (!isDeepStrictEqual(currentSnapshot.canonicalRoots, snapshot.canonicalRoots)
             || !sameCandidate(candidate, current)) {
             throw new Error("Tool discovery or definition changed during fingerprinting.");
         }
@@ -210,7 +201,7 @@ function createToolTrustService({
 
         const approval = Object.freeze({
             id: current.entry.manifest.id,
-            root: currentSnapshot.canonicalRoot,
+            root: current.entry.origin.root,
             directory: bundle.directory,
             fingerprintVersion: bundle.version,
             fingerprint: bundle.fingerprint
@@ -253,7 +244,7 @@ function createToolTrustService({
         }
 
         if (record?.state === "enabled"
-            && (record.root !== snapshot.canonicalRoot
+            && (record.root !== candidate.entry.origin.root
                 || record.directory !== candidate.entry.directory)) {
             // Observe an installation change before any further await.
             invalidate(record);
@@ -319,7 +310,8 @@ function createToolTrustService({
         }
 
         if (review !== undefined && (!observations.has(review)
-            || review.id !== id || !sameApproval(review.approval, before.approval))) {
+            || review.id !== id || !sameApproval(review.approval, before.approval)
+            || !sameCandidate(review.candidate, before.candidate))) {
             throw new Error("Reviewed tool version changed or is unavailable. Refresh Review before enabling.");
         }
 
@@ -347,7 +339,7 @@ function createToolTrustService({
         check();
         assertCanChange();
 
-        if (!sameApproval(before.approval, after.approval)) {
+        if (!sameApproval(before.approval, after.approval) || !sameCandidate(before.candidate, after.candidate)) {
             throw new Error("Tool changed during approval. Review the current version and retry.");
         }
 

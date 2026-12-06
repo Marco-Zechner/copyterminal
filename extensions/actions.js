@@ -119,8 +119,8 @@ function registerExtensionIpc(ipcMain, actions, { toolMenu, authorizeSender, onR
         const result = await actions.load();
         const tools = await toolMenu.load();
 
-        if (result.settings.roots.tools !== tools.root
-            || result.catalogs.tools.canonicalRoot !== tools.canonicalRoot) {
+        if (["tools", "skills"].some(kind => result.settings.roots[kind] !== tools.roots[kind]
+            || (tools.complete && result.catalogs[kind].canonicalRoot !== tools.canonicalRoots[kind]))) {
             throw new Error("Tool location changed during Menu refresh. Refresh and retry.");
         }
 
@@ -134,7 +134,7 @@ function registerExtensionIpc(ipcMain, actions, { toolMenu, authorizeSender, onR
 
         const result = await operation(kind);
 
-        if (kind === "tools" && result.cancelled !== true) {
+        if (["tools", "skills"].includes(kind) && result.cancelled !== true) {
             try {
                 await toolMenu.load();
             } catch (error) {
