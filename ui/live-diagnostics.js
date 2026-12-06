@@ -122,12 +122,14 @@
             void pump();
         }
 
-        function refresh() {
+        function refresh(force = false) {
             if (disposed) return;
 
             const next = readSnapshot();
 
-            if (sameSnapshot(current, next)) return;
+            // Registry changes can invalidate diagnostics even when
+            // the physical input and execution mode are unchanged.
+            if (force !== true && sameSnapshot(current, next)) return;
 
             cancelPending();
             current = next;

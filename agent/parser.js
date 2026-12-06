@@ -1,6 +1,9 @@
 const { INVOCATION_PREFIX, START_MARKER, END_MARKER, INVALID_MARKER, findInvalidation } = require("./protocol");
 const { normalizeSectionConfig } = require("./section-config");
 const { normalizeRgArgs } = require("./tools/rg/arguments");
+const { isReservedToolId } = require("../extensions/tool-names");
+const { normalizeArguments: normalizeManagementArguments } = require("../extensions/management-arguments");
+const { validateToolDefinition, normalizeToolInvocation } = require("../extensions/tool-definition");
 
 const RAW_COMMANDS = new Set(["echo", "git", "exec"]);
 const FENCED_TOOLS = new Set(["write", "replace", "overwrite-lines", "patch", "pwsh", "bash"]);
@@ -328,6 +331,14 @@ function parseHeader(line, transportEscaped, toolNames) {
         }
     }
 
+    if (type === "extensions") {
+        try {
+            normalizeManagementArguments(args);
+        } catch (error) {
+            syntaxError(error.message, offset, "AGENT_EXTENSION_ARGUMENT", offset + raw.length);
+        }
+    }
+
     if (type === "copy-file" && (Object.keys(args).length !== 1
         || typeof args.path !== "string" || !args.path.trim())) {
         syntaxError("copy-file requires exactly one nonempty path argument.",
@@ -380,7 +391,7 @@ function parseFence(lines, index, end, transportEscaped, endOffset) {
         lines[openingIndex].start, undefined, lines[openingIndex].end);
 }
 
-function parseBody(source, lines, first, end, transportEscaped, toolNames, boundaryMarker, label) {
+function parseBody(source, lines, first, end, transportEscaped, toolNames, boundaryMarker, label, dynamicDefinitions) {
     const modules = [];
     let unknownStart = null;
 
@@ -444,7 +455,49 @@ function parseBody(source, lines, first, end, transportEscaped, toolNames, bound
 
         i++;
 
-        if (FENCED_TOOLS.has(module.type)) {
+        const dynamicDefinition = dynamicDefinitions?.get(module.type);
+
+        if (module.type === "help" && dynamicDefinitions?.size) {
+            module.dynamicHelpNames = [...dynamicDefinitions.keys()].sort();
+        }
+
+        if (dynamicDefinition) {
+            module.dynamicTool = true;
+            module.payloadMode = dynamicDefinition.payload;
+            module.dynamicDefinition = dynamicDefinition;
+
+            let payload;
+
+            if (dynamicDefinition.payload === "text") {
+                const block = parseFence(lines, i, end, transportEscaped, source.length);
+
+                i = block.nextIndex;
+                payload = block.value;
+                module.value = payload;
+            }
+
+            // Do not accidentally interpret an extra invocation payload
+            // as an unrelated standalone fenced example.
+            let following = i;
+
+            while (following < end && !decodedLine(lines[following], transportEscaped).trim()) {
+                following++;
+            }
+
+            if (following < end && openingFence(decodedLine(lines[following], transportEscaped))) {
+                const message = dynamicDefinition.payload === "none"
+                    ? `Dynamic tool ${module.type} does not accept a fenced payload.`
+                    : `Dynamic tool ${module.type} accepts exactly one fenced payload.`;
+
+                syntaxError(message, lines[following].start, "AGENT_DYNAMIC_PAYLOAD", lines[following].end);
+            }
+
+            try {
+                normalizeToolInvocation(dynamicDefinition, module.args, payload);
+            } catch (error) {
+                syntaxError(error.message, line.start, "AGENT_DYNAMIC_ARGUMENT", line.end);
+            }
+        } else if (FENCED_TOOLS.has(module.type)) {
             const block = parseFence(lines, i, end, transportEscaped, source.length);
 
             i = block.nextIndex;
@@ -611,7 +664,7 @@ function extractHotfix(source) {
     };
 }
 
-function parseEnvelope(source, toolNames, { startMarker, endMarker, boundaryMarker, label, checkInvalidation }) {
+function parseEnvelope(source, toolNames, { startMarker, endMarker, boundaryMarker, label, checkInvalidation, dynamicDefinitions = null }) {
     if (typeof source !== "string") {
         return { ok: false, error: "Invalid input.", line: 1, column: 1 };
     }
@@ -659,7 +712,7 @@ function parseEnvelope(source, toolNames, { startMarker, endMarker, boundaryMark
             ? detectTransport(lines, start.index, end.index)
             : false;
 
-        const body = parseBody(source, lines, start.index + 1, end?.index ?? lines.length, transportEscaped, toolNames, boundaryMarker, label);
+        const body = parseBody(source, lines, start.index + 1, end?.index ?? lines.length, transportEscaped, toolNames, boundaryMarker, label, dynamicDefinitions);
 
         if (!end) {
             syntaxError(`Missing ${endMarker} marker.`, source.length);
@@ -713,10 +766,38 @@ function parseEnvelope(source, toolNames, { startMarker, endMarker, boundaryMark
     }
 }
 
-function parse(source, toolNames) {
-    return parseEnvelope(source, toolNames, {
+function prepareDynamicDefinitions(toolNames, definitions) {
+    if (!(definitions instanceof Map)) {
+        throw new TypeError("Dynamic tool definitions must be supplied as a Map.");
+    }
+
+    const names = new Set(toolNames);
+    const schemas = new Map();
+
+    for (const [name, definition] of definitions) {
+        if (typeof name !== "string" || name.length > 64
+            || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name)) {
+            throw new Error("Invalid dynamic tool invocation name.");
+        }
+
+        if (names.has(name) || isReservedToolId(name)) {
+            throw new Error(`Conflicting or reserved dynamic tool name: ${name}`);
+        }
+
+        schemas.set(name, validateToolDefinition(definition));
+        names.add(name);
+    }
+
+    return { names, schemas };
+}
+
+function parse(source, toolNames, definitions = new Map()) {
+    const { names, schemas } = prepareDynamicDefinitions(toolNames, definitions);
+
+    return parseEnvelope(source, names, {
         startMarker: START_MARKER, endMarker: END_MARKER,
-        boundaryMarker: marker, label: "Agent", checkInvalidation: true
+        boundaryMarker: marker, label: "Agent", checkInvalidation: true,
+        dynamicDefinitions: schemas
     });
 }
 

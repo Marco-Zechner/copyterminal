@@ -1,0 +1,338 @@
+/* Extension management: compact directory controls, tool cards,
+   semantic validation states and isolated Review presentation. */
+
+#extensionPanel {
+    --extension-surface: #1c2028;
+    --extension-border: #343b48;
+    --extension-text: #e2e8f0;
+    --extension-muted: #9da9ba;
+    --extension-blue: #93c5fd;
+    --extension-green: #86efac;
+    --extension-amber: #fbbf24;
+    --extension-red: #fca5a5;
+}
+
+#extensionGroups {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+#extensionGroups .extension-section {
+    min-width: 0;
+    gap: 8px;
+}
+
+#extensionGroups .extension-section + .extension-section {
+    padding-top: 16px;
+    border-top: 1px solid var(--extension-border);
+}
+
+#extensionGroups .extension-section > .allowed-roots-heading {
+    color: var(--extension-text);
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+}
+
+#extensionGroups .extension-location {
+    padding: 9px 10px;
+    margin: 0;
+    border: 1px solid var(--extension-border);
+    border-radius: 6px;
+    background: var(--extension-surface);
+    color: var(--extension-muted);
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+#extensionGroups .extension-location-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#extensionGroups .extension-location-actions > button {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 30px;
+    margin: 0;
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+#extensionGroups .extension-location-actions > button:first-child {
+    flex-grow: 2;
+}
+
+#extensionGroups .extension-count {
+    color: var(--extension-muted);
+    font-size: 11px;
+    letter-spacing: 0.035em;
+    text-transform: uppercase;
+    margin-top: 3px;
+}
+
+#extensionGroups .extension-entry-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+#extensionGroups .extension-entry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    padding: 11px 12px;
+    margin: 0;
+    border: 1px solid var(--extension-border);
+    border-radius: 7px;
+    background: var(--extension-surface);
+}
+
+#extensionGroups .extension-entry > strong {
+    flex-basis: 100%;
+    min-width: 0;
+    color: var(--extension-text);
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+#extensionGroups .extension-entry[data-trust-state="enabled"] {
+    border-left: 3px solid #22c55e;
+}
+
+#extensionGroups .extension-entry[data-trust-state="untrusted"] {
+    border-left: 3px solid #eab308;
+}
+
+#extensionGroups .extension-entry[data-trust-state="changed"],
+#extensionGroups .extension-entry[data-trust-state="invalid"],
+#extensionGroups .extension-entry[data-trust-state="invalid-definition"],
+#extensionGroups .extension-entry[data-trust-state="conflict"],
+#extensionGroups .extension-entry[data-trust-state="reserved"],
+#extensionGroups .extension-entry[data-trust-state="unavailable"],
+#extensionGroups .extension-entry[data-trust-state="platform-unavailable"] {
+    border-left: 3px solid #ef4444;
+}
+
+#extensionGroups .extension-entry[data-trust-state="disabled"] {
+    border-left: 3px solid #6b7280;
+}
+
+#extensionGroups .extension-badges {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+#extensionGroups .extension-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 3px 7px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 550;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    color: var(--extension-muted);
+    background: #252a34;
+}
+
+#extensionGroups .extension-badge::before {
+    content: "";
+    display: inline-block;
+    flex: 0 0 5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+#extensionGroups .extension-badge[data-state="metadata-ready"],
+#extensionGroups .extension-badge[data-state="definition-ready"] {
+    color: var(--extension-blue);
+    background: #1d3046;
+    border-color: #375476;
+}
+
+#extensionGroups .extension-badge[data-state="enabled"] {
+    color: var(--extension-green);
+    background: #1c372b;
+    border-color: #37644a;
+}
+
+#extensionGroups .extension-badge[data-state="untrusted"] {
+    color: var(--extension-amber);
+    background: #392f1c;
+    border-color: #705925;
+}
+
+#extensionGroups .extension-badge[data-state="changed"],
+#extensionGroups .extension-badge[data-state="invalid"],
+#extensionGroups .extension-badge[data-state="invalid-definition"],
+#extensionGroups .extension-badge[data-state="conflict"],
+#extensionGroups .extension-badge[data-state="reserved"],
+#extensionGroups .extension-badge[data-state="unavailable"],
+#extensionGroups .extension-badge[data-state="platform-unavailable"] {
+    color: var(--extension-red);
+    background: #3a242b;
+    border-color: #78444c;
+}
+
+#extensionGroups .extension-badge[data-state="disabled"] {
+    color: #b0b8c5;
+    background: #292e37;
+    border-color: #49515f;
+}
+
+#extensionGroups .extension-relative-path,
+#extensionGroups .extension-diagnostic {
+    flex-basis: 100%;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+#extensionGroups .extension-relative-path {
+    color: var(--extension-muted);
+}
+
+#extensionGroups .extension-diagnostic {
+    color: var(--extension-red);
+    background: #2d2026;
+    border-radius: 4px;
+    padding: 7px 8px;
+    box-sizing: border-box;
+}
+
+#extensionGroups .extension-entry > button {
+    width: auto;
+    min-width: 72px;
+    min-height: 30px;
+    margin: 3px 0 0;
+    padding: 5px 12px;
+    font-size: 12px;
+    border-radius: 5px;
+}
+
+#extensionGroups .extension-entry > button[role="switch"][aria-checked="false"] {
+    color: var(--extension-green);
+    background: #243a2d;
+    border-color: #3c674b;
+}
+
+#extensionGroups .extension-entry > button[role="switch"][aria-checked="true"] {
+    color: var(--extension-red);
+    background: #35272d;
+    border-color: #72464e;
+}
+
+#extensionGroups button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+#extensionGroups button:not(:disabled):hover {
+    filter: brightness(1.15);
+}
+
+#extensionGroups button:focus-visible,
+#extensionPanel #refreshExtensions:focus-visible,
+#extensionReviewOutput button:focus-visible,
+#extensionReviewText:focus-visible {
+    outline: 2px solid #93c5fd;
+    outline-offset: 2px;
+}
+
+#extensionStatus[data-state="success"] {
+    color: var(--extension-green);
+}
+
+#extensionStatus[data-state="error"] {
+    color: var(--extension-red);
+}
+
+#extensionStatus[data-state="loading"] {
+    color: var(--extension-blue);
+}
+
+/* Review content remains plain, selectable text. Only the surrounding
+   presentation is styled, so clipboard contents stay byte-for-byte intact. */
+
+#extensionReviewOutput {
+    box-sizing: border-box;
+    overflow: auto;
+    box-shadow: 0 24px 70px #0009;
+}
+
+#extensionReviewOutput::backdrop {
+    background: #080a0ecc;
+}
+
+#extensionReviewTitle {
+    margin: 0 0 8px;
+    color: #93c5fd;
+    font-size: 19px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+#extensionReviewDescription {
+    margin: 0 0 16px;
+    color: #b7c1d0;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+#extensionReviewText {
+    padding: 12px;
+    border: 1px solid #3a4250;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.55;
+    tab-size: 4;
+}
+
+#extensionReviewStatus {
+    color: #b7c1d0;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+#extensionReviewCopy,
+#extensionReviewClose {
+    min-height: 34px;
+    padding: 6px 15px;
+    border-radius: 5px;
+}
+
+#extensionReviewCopy {
+    background: #263d57;
+    color: #bfdbfe;
+    border: 1px solid #44658a;
+}
+
+#extensionReviewClose {
+    background: #2b303a;
+    color: #e2e8f0;
+    border: 1px solid #444d5c;
+}
+
+#extensionReviewOutput button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}

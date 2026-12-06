@@ -113,16 +113,21 @@ Task 23 implementation and automated Windows/WSL Linux verification are complete
 
 - [ ] 24 - [Dynamic tools, skills and contextual reminders](24-dynamic-tools-skills-reminders.md)
   - [ ] 24A - Shared extension infrastructure
-  - [ ] 24B - Dynamic tools
-  - [ ] 24C - Skills and progressive LOD retrieval
-  - [ ] 24D - Contextual reminders and detection
-  - [ ] 24E - Integration and verification
+  - [ ] 24B - Dynamic tools and authoring
+  - [ ] 24C - Tool review, trust and activation
+  - [ ] 24D - Skills and progressive LOD retrieval
+  - [ ] 24E - Contextual reminders and detection
+  - [ ] 24F - Integration and verification
 
 Allow reusable executable tools, progressively retrieved skills and contextual reminders to be discovered and updated without restarting CopyTerminal.
 
-Extension storage must remain independent of the selected project root by default. Reuse shared discovery, configuration and validation infrastructure while maintaining explicit trust boundaries for executable content.
+Extension storage remains independent of the selected project root by default. Dynamic tools require explicit user trust, content fingerprinting and reviewable source inventories. Skills and reminders use the shared discovery infrastructure without automatically activating executable code.
 
-Task 24 is planned and has not been implemented.
+Task 24A shared extension infrastructure is implemented in the working tree. Configuration, discovery, metadata validation, document reading, catalogs, management IPC and extension-root Menu controls are available.
+
+Windows and WSL Linux each passed 101 extension tests and 96 workspace browser scenarios. Eight Windows manual extension Menu checks passed.
+
+Proceed with 24B. Keep 24A open until its remaining execution-time lifecycle and native Linux acceptance requirements are verified during subsequent phases. Dynamic execution, trust fingerprints and tool Review actions are not yet implemented.
 
 ## Phase 11 - Native file transfer usability
 
@@ -133,6 +138,22 @@ Provide a file manager reveal action beside Copy file as an alternative drag-and
 Native Fedora testing reportedly confirmed Linux file clipboard functionality, but pasting into ChatGPT under Wayland was unsuccessful. Drag-and-drop works. The cause of the receiving application's clipboard behavior remains unconfirmed.
 
 Task 25 is implemented and has passed complete Windows and WSL Linux regression testing. The implementation is prepared for v1.0.1. Native Fedora Show file acceptance remains pending.
+
+## Phase 12 - Inspection and review ergonomics
+
+- [ ] 26 - [Tree file line counts](26-tree-file-line-counts.md)
+
+Extend tree output to show logical line counts for text files. This also supports compact, useful source inventories for dynamic tool reviews.
+
+Task 26 is planned and has not been implemented.
+
+## Phase 13 - Reusable LLM guidance
+
+- [ ] 27 - [Guide Prompt and compact project instructions](27-guide-prompt.md)
+
+Add a Guide Prompt button beside Find that copies a detailed reusable collaboration guide directly to the clipboard. Keep SystemPrompt concise and Help authoritative.
+
+Prioritize Task 27A through 27D after completing the current management-tool integration and before continuing Task 24B.5. Complete extension-specific guidance integration alongside Task 24.
 
 ## Task workflow
 

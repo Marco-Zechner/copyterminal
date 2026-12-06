@@ -111,6 +111,13 @@ test("Only exclusively read-only Agent tool combinations qualify", () => {
         { type: "help" }
     ]), true);
 
+    for (const args of [{}, { action: "list-skills" }, { action: "search-skills", query: "git" }, { action: "get-skill", id: "github", lod: "0" }, { action: "validate-tool", id: "example" }]) {
+        assert.equal(isReadOnlyAgentRun([{ type: "extensions", args }]), true);
+    }
+    for (const args of [{ action: "create-tool", id: "example", expectedRoot: process.cwd() }, { action: "get-skill", id: "github" }, { action: "unknown" }, null]) {
+        assert.equal(isReadOnlyAgentRun([{ type: "extensions", args }]), false);
+    }
+    assert.equal(isReadOnlyAgentRun([{ type: "read", dynamicTool: true }]), false);
     assert.equal(isReadOnlyAgentRun([{ type: "write" }]), false);
     assert.equal(isReadOnlyAgentRun([{ type: "exec" }]), false);
     assert.equal(isReadOnlyAgentRun([{ type: "git", value: "commit -m test" }]), false);

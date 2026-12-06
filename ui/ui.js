@@ -503,6 +503,7 @@
         const usingHotfix = state.mode === "hotfix";
 
         runButton.disabled = state.isRunning || state.preparing || state.invalidated || fileOperation;
+        refreshSkillControl();
         window.InteractiveProcess.setOptionDisabled(usingHotfix || state.isRunning || state.preparing);
         toolsInputModeButton.disabled = !usesRenderedProtocol() || state.invalidated;
         gridInputModeButton.disabled = toolsInputModeButton.disabled;
@@ -578,6 +579,7 @@
 
     function setStatus(message, kind = "") {
         status.textContent = message;
+        status.title = String(message ?? "");
         status.dataset.state = kind;
     }
 
@@ -603,7 +605,16 @@
     rootFolder.addEventListener("change", () => gitStatusController?.rootChanged());
     rootFolder.addEventListener("copyterminal-root-changed", () => gitStatusController?.rootChanged());
 
+    const removeAgentRegistryListener = window.copyTerminal.onAgentRegistryChanged(() => {
+        if (state.mode === "agent") {
+            // Preserve unsynchronized rendered edits, source fragments,
+            // selection and History. Only invalidate diagnostic results.
+            liveDiagnostics.refresh(true);
+        }
+    });
+
     window.addEventListener("beforeunload", () => {
+        removeAgentRegistryListener();
         gitStatusController?.dispose();
         liveDiagnostics.dispose();
         documentHighlight.dispose();
@@ -616,8 +627,10 @@
     }
 
 
-    function reportAgentParseError(result, source, action) {
-        const diagnostic = window.AgentDiagnostics.formatParseError(result, source, action);
+    function displayWorkspaceDiagnostic(diagnostic) {
+        // A pre-execution diagnostic is not part of an execution.
+        // Never append it to History or to an active process transcript.
+        if (state.isRunning) return false;
 
         state.displayedHistoryId = null;
         refreshFileCopy();
@@ -631,10 +644,27 @@
         output.scrollTop = 0;
         output.scrollLeft = 0;
         ensureLineEditorRefresh(output);
+        return true;
+    }
+
+    function reportWorkspaceError(summary, detail) {
+        const diagnostic = String(detail ?? "Unknown error.");
+        const displayed = displayWorkspaceDiagnostic(`[${summary}]\r\n\r\n${diagnostic}`);
+        setStatus(displayed ? `${summary} · See output` : summary, "error");
+
+        // A late asynchronous rejection must not overwrite running output.
+        // Retain its full explanation as a tooltip in that case.
+        if (!displayed) status.title = diagnostic;
+    }
+
+    function reportAgentParseError(result, source, action) {
+        const diagnostic = window.AgentDiagnostics.formatParseError(result, source, action);
+        const displayed = displayWorkspaceDiagnostic(diagnostic);
 
         setStatus(result.code === "AGENT_INVALIDATED"
             ? "Agent batch invalidated"
             : "Agent syntax error", "error");
+        if (!displayed) status.title = diagnostic;
     }
 
     function setRunning(running) {
@@ -1193,7 +1223,7 @@
 
             if (!parsed.ok) {
                 if (mode === "hotfix") {
-                    setStatus(`Hotfix syntax error: ${parsed.error}. Correct the instructions in Raw.`, "error");
+                    reportWorkspaceError("Hotfix syntax error", `${parsed.error}\r\n\r\nCorrect the instructions in Raw.`);
                 } else {
                     reportAgentParseError(parsed, source, view === "grid" ? "Grid" : "Tools");
                 }
@@ -1420,8 +1450,45 @@
         return true;
     }
 
+    let historicalAgentBindings = null;
+
+    function confirmHistoricalToolVersions(modules) {
+        if (!historicalAgentBindings) return true;
+
+        const differences = new Map();
+
+        for (const module of modules) {
+            if (module.dynamicTool !== true || !historicalAgentBindings.has(module.type)) continue;
+
+            const before = historicalAgentBindings.get(module.type);
+            const after = module.dynamicBinding;
+
+            if (!after) throw new Error(`Missing prepared version for ${module.type}.`);
+
+            if (!before || ["root", "directory", "fingerprintVersion", "fingerprint"].some(key => before[key] !== after[key])) {
+                differences.set(module.type, { before, after });
+            }
+        }
+
+        if (!differences.size) return true;
+
+        const describe = binding => binding
+            ? `${JSON.stringify(binding.directory)}\nSHA-256: ${binding.fingerprint}`
+            : "Historical version was not recorded.";
+
+        const details = [...differences].map(([id, { before, after }]) =>
+            `${id}\nHistorical: ${describe(before)}\nCurrent: ${describe(after)}`).join("\n\n");
+
+        return window.confirm(`The restored Agent document references different dynamic tool versions.\n\n${details}\n\nRun using the currently approved versions?`);
+    }
+
     window.RunHistory.init(entry => {
         if (!setMode(entry.mode)) return;
+
+        if (entry.mode === "agent") {
+            historicalAgentBindings = Array.isArray(entry.input)
+                ? new Map(entry.input.filter(module => module.dynamicTool === true).map(module => [module.type, module.dynamicBinding ?? null])) : null;
+        }
 
         showInputView("raw");
 
@@ -1458,6 +1525,7 @@
         state.processedOutput = entry.processedOutput ?? "";
         window.OutputModel.restoreMetadata(state, entry);
         setOutputView(entry.outputView ?? "processed");
+        refreshSkillControl();
         setStatus(`Loaded ${entry.mode} history`, "success");
     }, navigateHistoryEntry);
 
@@ -1583,7 +1651,7 @@
 
                 return true;
             } catch (error) {
-                setStatus(`Root selection failed: ${error.message}`, "error");
+                reportWorkspaceError("Root selection failed", error.message);
 
                 return false;
             }
@@ -1630,7 +1698,7 @@
                 setStatus("Root folder saved", "success");
             }
         } catch (error) {
-            setStatus(`Folder selection failed: ${error?.message ?? error}`, "error");
+            reportWorkspaceError("Folder selection failed", error?.message ?? error);
         }
     });
 
@@ -1669,7 +1737,7 @@
         }
 
         if (!extracted.ok) {
-            setStatus(`Hotfix extraction failed: ${extracted.error}. Clipboard source was not applied.`, "error");
+            reportWorkspaceError("Hotfix extraction failed", `${extracted.error}\r\n\r\nClipboard source was not applied.`);
             return true;
         }
 
@@ -1678,13 +1746,13 @@
         const combined = extracted.kind === "combined";
 
         if (state.mode === "agent" && state.inputView !== "raw") {
-            setStatus("Return to Agent Raw before extracting a Hotfix document. Existing rendered edits were retained.", "error");
+            reportWorkspaceError("Paste rejected", "Return to Agent Raw before extracting a Hotfix document. Existing rendered edits were retained.");
             return true;
         }
 
         if (options.wholeDocument === false &&
             (combined || state.mode === "hotfix")) {
-            setStatus("Select the entire editor before pasting a complete protocol document.", "error");
+            reportWorkspaceError("Paste rejected", "Select the entire editor before pasting a complete protocol document.");
             return true;
         }
 
@@ -1700,7 +1768,7 @@
             const parts = getInputSource("agent");
 
             if (parts.prefix || parts.suffix) {
-                setStatus("Combined Hotfix paste requires empty Agent prefix and suffix. Preserve or move those fragments before retrying.", "error");
+                reportWorkspaceError("Paste rejected", "Combined Hotfix paste requires empty Agent prefix and suffix. Preserve or move those fragments before retrying.");
                 return true;
             }
 
@@ -1722,7 +1790,7 @@
         // Switching away from a rendered Agent view must synchronize its
         // outstanding edits successfully before replacing any document.
         if (!setMode("hotfix")) {
-            setStatus("Unable to select Hotfix mode. Existing documents were retained.", "error");
+            reportWorkspaceError("Paste rejected", "Unable to select Hotfix mode. Existing documents were retained.");
             return true;
         }
 
@@ -1813,7 +1881,7 @@
                 refreshInputState();
                 setStatus("Pasted", "success");
             } catch (error) {
-                setStatus(`Paste failed: ${error?.message ?? error}`, "error");
+                reportWorkspaceError("Paste failed", error?.message ?? error);
             }
         })();
     }
@@ -1827,7 +1895,7 @@
         if (state.viewBusy || state.preparing || state.isRunning) return;
 
         if (state.mode === "hotfix" && state.inputView !== "raw") {
-            setStatus("Return to Hotfix Raw before pasting. Existing rendered edits were retained.", "error");
+            reportWorkspaceError("Paste rejected", "Return to Hotfix Raw before pasting. Existing rendered edits were retained.");
             return;
         }
 
@@ -1874,7 +1942,7 @@
             showInputView("raw");
             setStatus("Pasted into Agent raw input", "success");
         } catch (error) {
-            setStatus(`Paste failed: ${error?.message ?? error}`, "error");
+            reportWorkspaceError("Paste failed", error?.message ?? error);
         }
     });
 
@@ -2182,7 +2250,7 @@
             inputSource = getInputSource("hotfix");
             outputSource = getOutputSource("hotfix");
         } catch (error) {
-            setStatus(`Unable to prepare Hotfix: ${error.message}`, "error");
+            reportWorkspaceError("Unable to prepare Hotfix", error.message);
             return;
         } finally {
             state.preparing = false;
@@ -2263,6 +2331,7 @@
         const nativeInteraction = window.InteractiveProcess.isEnabled();
         const focusBeforeRun = document.activeElement;
         let payload, historyInput, inputSource, outputSource, appInfo;
+        let preparationId, registryWarning;
         let confirmationShown = false;
 
         state.preparing = true;
@@ -2282,7 +2351,7 @@
             historyInput = source;
 
             if (mode === "agent") {
-                const parsed = await window.copyTerminal.parseAgentInput(source);
+                const parsed = await window.copyTerminal.prepareAgentInput(source);
 
                 if (!validatePreparedRun({ mode, source, cwd }, "parsing")) return;
 
@@ -2298,6 +2367,19 @@
                 }
 
                 historyInput = parsed.modules;
+                preparationId = parsed.preparationId;
+                registryWarning = parsed.registryWarning;
+
+                if (typeof preparationId !== "string" || !preparationId) {
+                    throw new Error("Agent preparation did not return an execution ticket.");
+                }
+
+                if (!confirmHistoricalToolVersions(historyInput)) {
+                    setStatus("Historical tool version change cancelled");
+                    return;
+                }
+
+                if (!validatePreparedRun({ mode, source, cwd }, "tool version confirmation")) return;
             }
 
             confirmationShown = window.RunHistory.findDuplicates({ mode, source }).length > 0;
@@ -2350,7 +2432,7 @@
             if (!validatePreparedRun({ mode, source, cwd }, "preparation")) return;
 
         } catch (error) {
-            setStatus(`Unable to prepare run: ${error.message}`, "error");
+            reportWorkspaceError("Unable to prepare run", error.message);
             return;
         } finally {
             state.preparing = false;
@@ -2387,6 +2469,7 @@
 
         state.runOutputSuffix = outputSource.suffix;
         appendOutput(outputSource.prefix);
+        if (registryWarning) appendStructuralOutput(`[Registry warning] ${registryWarning}\r\n`);
         state.shellRun = null;
 
         if (state.mode === "shell") {
@@ -2413,7 +2496,7 @@
         setStatus("Running...", "running");
 
         try {
-            const result = await window.copyTerminal.start(mode, payload, cwd, nativeInteraction);
+            const result = await window.copyTerminal.start(mode, payload, cwd, nativeInteraction, preparationId);
 
             if (!result.ok) {
                 appendStructuralOutput(`[Error] ${result.error}\r\n`);
@@ -2422,6 +2505,8 @@
                 window.RunHistory.finish({ code: null, signal: "start-failed" });
                 setRunning(false);
                 setStatus("Ready", "error");
+            } else if (mode === "agent") {
+                historicalAgentBindings = new Map(historyInput.filter(module => module.dynamicTool === true).map(module => [module.type, module.dynamicBinding ?? null]));
             }
         } catch (error) {
             appendStructuralOutput(`[Error] ${error.message}\r\n`);
@@ -2493,7 +2578,29 @@
         return window.RunHistory.getFileRegistration(state.displayedHistoryId);
     }
 
+    function getDisplayedSkillAttachments() {
+        if (state.isRunning || state.displayedHistoryId === null) return null;
+        return window.RunHistory.getSkillAttachments(state.displayedHistoryId, state.rawOutput, state.processedOutput);
+    }
+
+    function getDisplayedSkillTarget() {
+        if (state.preparing || state.viewBusy || fileOperation) return null;
+        const attachments = getDisplayedSkillAttachments();
+        return attachments === null ? null : { id: state.displayedHistoryId, attachments };
+    }
+
+    function refreshSkillControl() {
+        const button = $("skillAttachmentsButton");
+        const target = getDisplayedSkillTarget();
+        const count = getDisplayedSkillAttachments()?.length ?? 0;
+        button.disabled = !target;
+        button.textContent = count ? `Skills (${count})` : "Skills";
+        button.title = target ? "Browse, preview and attach skills to this output. Copy includes attached context."
+            : "Complete an execution to attach skills.";
+    }
+
     function refreshFileCopy() {
+        refreshSkillControl();
         const registration = getDisplayedFileRegistration();
         const unavailable = Boolean(fileOperation) || !registration;
 
@@ -2599,8 +2706,48 @@
 
     refreshFileCopy();
 
+    const guidePromptButton = $("guidePromptButton");
+
+    guidePromptButton.addEventListener("click", async () => {
+        if (guidePromptButton.disabled) return;
+
+        guidePromptButton.disabled = true;
+
+        try {
+            const result = await window.copyTerminal.copyGuidePrompt();
+
+            if (result?.ok !== true) {
+                throw new Error(result?.error || "Clipboard copy did not report success.");
+            }
+
+            setStatus("Guide prompt copied to clipboard", "success");
+        } catch (error) {
+            setStatus(`Guide prompt copy failed: ${error.message}`, "error");
+        } finally {
+            guidePromptButton.disabled = false;
+        }
+    });
+
+    const skillBrowser = window.SkillBrowser.createSkillBrowser(document, window.copyTerminal, {
+        model: window.SkillAttachments,
+        getTarget: getDisplayedSkillTarget,
+        setAttachments(targetId, attachments) {
+            if (getDisplayedSkillTarget()?.id !== targetId || !window.RunHistory.setSkillAttachments(
+                targetId, state.rawOutput, state.processedOutput, attachments)) {
+                throw new Error("The displayed execution changed. Reopen Skills.");
+            }
+            refreshSkillControl();
+        }
+    });
+    $("skillAttachmentsButton").addEventListener("click", () => {
+        if (!skillBrowser.open()) setStatus("Skills are unavailable or another retrieval is finishing.", "error");
+    });
+    refreshSkillControl();
+
     copyButton.addEventListener("click", async () => {
-        const text = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
+        const transcript = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
+        const attachments = getDisplayedSkillAttachments() ?? [];
+        const text = window.SkillAttachments.composeCopy(transcript, attachments);
 
         if (!text) {
             setStatus("Output is empty");
@@ -2608,8 +2755,9 @@
         }
 
         try {
-            await window.copyTerminal.copy(text);
-            setStatus("Output copied", "success");
+            const result = await window.copyTerminal.copy(text);
+            if (result?.ok === false) throw new Error(result.error || "Clipboard copy failed.");
+            setStatus(attachments.length ? "Output and attached skills copied" : "Output copied", "success");
         } catch {
             setStatus("Copy failed", "error");
         }

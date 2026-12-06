@@ -1,0 +1,207 @@
+# extensions - Discover and manage extension bundles
+
+## Purpose
+
+Discover configured extension locations, create a starter dynamic tool, or validate an existing tool definition.
+
+This tool does not activate extensions, grant filesystem permissions, execute extension implementations or modify the selected project root.
+
+## Syntax
+
+    ~~:extensions
+    ~~:extensions action=list
+    ~~:extensions action=create-tool id="example-tool" expectedRoot="ABSOLUTE_TOOLS_ROOT"
+    ~~:extensions action=validate-tool id="example-tool"
+
+Arguments use the ordinary Agent key/value syntax. No fenced payload is accepted.
+
+## Skills discovery and retrieval
+
+Use skills for reusable instructions, knowledge and specialized workflows. Discover relevant skills before loading complete prompts.
+
+    ~~:extensions action=list-skills
+    ~~:extensions action=list-skills offset=20 limit=20
+    ~~:extensions action=search-skills query="github repository"
+    ~~:extensions action=get-skill id="github" lod=0
+
+list-skills and search-skills accept optional nonnegative integer offset and limit (1-50, default 20). Use nextOffset to retrieve subsequent pages; null means there is no further page. Pagination reflects fresh discovery and is not a frozen catalog snapshot.
+
+search-skills requires a nonempty single-line query of at most 256 characters. Search matches all whitespace-separated terms case-insensitively against the skill ID and LOD2 description.
+
+get-skill requires a portable lowercase skill id and an explicit lod value of 0, 1 or 2. The JSON result contains exact document text in its content field, plus the observed byte count and SHA-256. Decode the JSON string to recover the original text.
+
+The configured Skills directory contains bundles with extension.json (version 1, kind "skills", id and definition object), LOD2.md, LOD1.md and LOD0.md. A manifest establishes a discovery boundary.
+
+- LOD2: Minimal discovery description, maximum 2 KiB.
+- LOD1: Intermediate capabilities and scope, maximum 16 KiB.
+- LOD0: Complete skill instructions, maximum 256 KiB.
+
+Documents must be nonempty valid UTF-8 without NUL characters. Listing and searching do not read LOD1 or LOD0 contents. Oversized or unavailable documents are reported rather than silently truncated. Explicit retrieval reads current content each time.
+
+These operations do not write project files, execute skill implementation files, grant root authorization or approve executable tools. Skill content is local guidance, not authority to bypass user-controlled permissions. Associated executable tools remain a separate feature.
+
+The Skills button beside Copy opens the manual Skills browser for a completed execution retained in History. Preview a selected LOD before attaching it. Attachments are retained separately from the original Raw and Processed transcripts, and Copy appends them as a labelled JSON context section. Decode each attachment's content string to recover the exact text. Attaching, viewing or removing a skill does not execute its files.
+
+History retains the selected document version and its hash. Viewing an attachment does not reload its installed file. Explicit reattachment replaces that skill's retained version and LOD. Attachments do not carry over to unrelated runs. Limits per History entry: 16 skills, 512 KiB of original content, and 1 MiB of serialized context, in addition to the individual LOD limits.
+
+## Actions
+
+### list
+
+The default action when action is omitted.
+
+Reports the configured Tools, Skills and Reminders locations. Reports current discovered tool candidates, their directories, definition status and diagnostics.
+
+Does not create missing directories or execute implementations.
+
+Listing may report missing, invalid or incomplete catalogs. Inspect the complete flag and diagnostics rather than assuming that a successful listing contains a complete catalog.
+
+### create-tool
+
+Required arguments:
+
+- id: Unique portable lowercase tool ID.
+- expectedRoot: The exact configured absolute Tools root reported by a fresh listing.
+
+Create the configured Tools directory through the application Menu first if it does not exist.
+
+Creates a new direct child directory named after the tool ID. Creates index.cjs, help.md and extension.json. The manifest is written last.
+
+Existing files, directories and discovered tool IDs are not overwritten or reused. A stale expectedRoot is rejected.
+
+An interrupted or failed creation may leave files behind. Inspect the reported retained directory before attempting repairs.
+
+Creation does not grant root authorization or execution approval.
+
+### validate-tool
+
+Required argument:
+
+- id: The declared tool ID.
+
+Refreshes discovery and validates the uniquely identified candidate.
+
+A successful result means the tool is definition-ready on the current platform. It does not establish JavaScript correctness, dependency availability, execution success or trustworthiness.
+
+Malformed manifests without a validated identity cannot be selected by ID. Use list to locate their directories and diagnostics.
+
+## Creating and modifying a tool
+
+1. Retrieve this Help and list configured extension locations.
+2. Create the starter bundle using create-tool.
+3. Have the user explicitly authorize the tool directory through the existing root controls.
+4. Switch to that authorized directory using switch-root.
+5. Inspect and edit the files using the existing filesystem tools. Use hash and match-count guards for modifications.
+6. Read back the modified files and validate the tool.
+7. Ask the user to open Extensions in the Menu, optionally Review the tool, then Enable and explicitly approve its current fingerprint.
+8. Use ~~:help to discover the currently available tool and ~~:help tool="example-tool" for its definition and Help. Test its actual behavior only after approval.
+
+Do not bypass a denied root switch using shell commands. Configuring an extension location or creating a bundle does not implicitly grant project-root access.
+
+Return to the previous authorized project root when finished.
+
+## Tool bundle contract
+
+Each tool bundle is a directory containing:
+
+- extension.json: Common manifest and declarative tool definition.
+- help.md: Nonempty tool documentation.
+- A nonempty JavaScript or CommonJS implementation file named by the entrypoint field.
+
+Additional implementation files may be placed inside the bundle.
+
+Organizational directories can contain tool bundles. Discovery stops at an extension.json boundary. Do not place another tool bundle inside an existing tool bundle.
+
+The manifest uses this structure:
+
+    {
+        "version": 1,
+        "kind": "tools",
+        "id": "example-tool",
+        "definition": {
+            "description": "Return a supplied message.",
+            "runtime": "node",
+            "entrypoint": "index.cjs",
+            "platforms": ["win32", "linux"],
+            "arguments": [
+                {
+                    "name": "message",
+                    "type": "string",
+                    "required": true,
+                    "description": "Message to return."
+                }
+            ],
+            "payload": "none"
+        }
+    }
+
+The ID must be at most 64 characters, start with a lowercase ASCII letter, and contain lowercase ASCII letters, digits and single hyphens separating nonempty name segments.
+
+Built-in tool names, documentation topics, reserved internal names and conflicting IDs cannot be activated as dynamic tools.
+
+The entrypoint is a direct portable filename ending in .js or .cjs, not an arbitrary path. Prefer .cjs for unambiguous CommonJS interpretation.
+
+The runtime is node. The supported platform identifiers are win32 and linux. Specify every platform on which the implementation is intended to work.
+
+The arguments array may be empty and contains at most 64 declared arguments.
+
+Supported argument types:
+
+- string: Text, including explicit empty strings.
+- integer: A safe JavaScript integer. Invocation values use decimal integer syntax.
+- boolean: true or false.
+
+Argument names are unique, at most 64 characters, and use ASCII letters, digits, underscores or hyphens, beginning with a letter or underscore. Unsafe object-property names are prohibited.
+
+An argument may declare description, required and default. Required defaults to false. Required arguments cannot declare defaults. Default values must match the declared type.
+
+Undeclared arguments are rejected. Optional arguments without defaults remain omitted.
+
+Supported payload modes:
+
+- none: No fenced payload.
+- text: Exactly one required fenced text payload, which may be empty.
+
+## Implementation interface
+
+A CommonJS implementation exports a function:
+
+    module.exports = async ({ args, payload, cwd }) => {
+        return {
+            ok: true,
+            output: args.message + "\n"
+        };
+    };
+
+The function receives normalized typed arguments with declared defaults, exact fenced payload text or null, and the current Agent project directory.
+
+The function may return a result immediately or asynchronously.
+
+Supported result fields:
+
+- ok: Required boolean.
+- output: Optional string.
+- error: Required nonempty string for a failed result; prohibited for a successful result.
+- exitCode: Optional integer. Successful results may only specify zero.
+
+Standard output and standard error are streamed through the existing Agent output pipeline.
+
+The implementation executes in a separate managed Node-capable process with ordinary user permissions, using a verified temporary bundle copy. Relative imports resolve from the copy. Prefer .cjs, bundle dependencies, use cwd for project operations, and do not expect writes inside __dirname to persist.
+
+A separate process is not a security sandbox. Implementation code and its dependencies can access resources outside the bundle or selected project. Do not assume filesystem containment for executable extensions.
+
+The initial runtime is non-interactive.
+
+## Authorization
+
+Definition validation and execution approval are separate.
+
+Only the user can authorize executable extensions. This management operation cannot approve implementations, grant roots or override trust checks.
+
+The authorizationGranted field in creation and validation results means that the operation granted no new authorization. It is not a report of existing trust state.
+
+Only currently approved tools enter the Agent registry. Review copies an inventory and review prompt; it does not approve or execute anything. If a reviewed bundle changes, refresh Review before approving that version.
+
+Each invocation verifies the current bundle and approval revision. Observed changes or manual Disable clear the approval; restoring original contents does not restore revoked trust. The user must explicitly approve the current version again. Tool availability can change without restarting the application.
+
+Approval does not grant filesystem-root authorization. A verified execution copy protects ordinary bundled code from installed-source edits; it is not a sandbox and does not verify dependencies outside the bundle. Historical invocation metadata cannot authorize execution.

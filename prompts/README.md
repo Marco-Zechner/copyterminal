@@ -1,6 +1,28 @@
 # CopyTerminal Workflow Prompts
 
-These prompts help restore productive coding-agent behavior when an ongoing conversation drifts away from the intended workflow.
+## Recommended: Guide Prompt
+
+Click Guide Prompt beside Find in the application toolbar to copy the comprehensive collaboration guide directly to the system clipboard.
+
+Paste or attach the copied text to a new conversation or an ongoing conversation whose behavior needs correction.
+
+The application combines guide-prompt.md with a generated header containing the running version, platform, runtime and registered capabilities.
+
+Copying the guide does not execute its examples, start an Agent run, change the selected root, or replace input, output or History.
+
+## Instruction architecture
+
+- plan/SystemPrompt.txt: Compact persistent project instructions and documentation discovery.
+- guide-prompt.md: Detailed collaboration workflow, examples, verification and recovery guidance.
+- Agent Help: Authoritative current tool syntax, arguments and behavior.
+
+Install the compact SystemPrompt in the project's instruction settings. Use Guide Prompt as an on-demand onboarding or correction message.
+
+The detailed guide has no 8000-character project-instruction limit. Keep it focused, accurate and consistent with current Help.
+
+## Specialized workflow prompts
+
+The following optional prompts remain useful for correcting a specific behavioral problem without supplying the complete guide.
 
 They supplement the current CopyTerminal project instructions. They do not replace the tool protocol, repository-specific requirements or safety rules.
 

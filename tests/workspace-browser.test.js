@@ -6,7 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const electron = require("electron");
 
-test("actual workspace preserves source across highlighting and execution preparation", { timeout: 120000 }, () => {
+test("actual workspace preserves source across highlighting and execution preparation", { timeout: 180000 }, () => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "copyterminal-workspace-test-"));
 
     try {
@@ -23,7 +23,7 @@ test("actual workspace preserves source across highlighting and execution prepar
             env,
             encoding: "utf8",
             windowsHide: true,
-            timeout: 105000,
+            timeout: 165000,
             maxBuffer: 1024 * 1024
         });
 
@@ -32,7 +32,7 @@ test("actual workspace preserves source across highlighting and execution prepar
         if (result.error) assert.fail(`${result.error.message}\n${output}`);
 
         assert.equal(result.status, 0, output);
-        assert.match(output, /WORKSPACE_BROWSER_TESTS_PASSED=96\b/, output);
+        assert.match(output, /WORKSPACE_BROWSER_TESTS_PASSED=120\b/, output);
 
         console.log(output.trim());
     } finally {

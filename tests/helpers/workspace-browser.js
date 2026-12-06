@@ -169,7 +169,7 @@ ipcMain.handle("diagnostics:shell", (_event, source) => {
     return result;
 });
 
-ipcMain.handle("agent:parse", (_event, source) => {
+function parseWorkspaceAgent(source) {
     parsedSources.push(source);
 
     const parsed = agent.parse(source);
@@ -179,6 +179,25 @@ ipcMain.handle("agent:parse", (_event, source) => {
     }
 
     return parsed;
+}
+
+ipcMain.handle("agent:parse", (_event, source) => parseWorkspaceAgent(source));
+
+let workspacePreparation = null;
+let workspacePreparationSequence = 0;
+
+ipcMain.handle("agent:prepare", async (event, source) => {
+    workspacePreparation = null;
+
+    const parsed = await parseWorkspaceAgent(source);
+
+    if (!parsed.ok) return parsed;
+
+    const id = `workspace-preparation-${++workspacePreparationSequence}`;
+
+    workspacePreparation = { id, source, owner: event.sender };
+
+    return { ...parsed, preparationId: id, toolBindings: [] };
 });
 
 ipcMain.handle("hotfix:parse", (_event, source) => hotfix.parse(source));
@@ -279,6 +298,21 @@ ipcMain.handle("copy-file", async (_event, id) => {
     return { ok: true };
 });
 
+const guideCopies = [];
+ipcMain.handle("guide-prompt:copy", () => {
+    const { copyGuidePrompt } = require("../../guide-prompt");
+    return copyGuidePrompt({
+        version: "workspace-test",
+        runtime: { ...require("../../shell/runtime-metadata").describePlatform(process.platform), ok: true, version: "test-runtime" },
+        copyText: async text => {
+            guideCopies.push(text);
+            return guideCopies.length === 1
+                ? { ok: true }
+                : { ok: false, error: "Fixture clipboard busy." };
+        }
+    });
+});
+
 ipcMain.handle("copy-text", (_event, text) => {
     copiedOutput.push(text);
 
@@ -309,7 +343,20 @@ ipcMain.handle("terminal:execution-skip", (event, request) => {
 });
 
 ipcMain.handle("terminal:start", (event, request) => {
-    runs.push(request);
+    if (request.mode === "agent") {
+        assert.ok(workspacePreparation, "Agent Run bypassed preparation.");
+        assert.equal(request.preparationId, workspacePreparation.id);
+        assert.equal(request.input, workspacePreparation.source);
+        assert.equal(event.sender, workspacePreparation.owner);
+
+        workspacePreparation = null;
+
+        const { preparationId, ...executionRequest } = request;
+
+        runs.push(executionRequest);
+    } else {
+        runs.push(request);
+    }
     parsedSourceAtRun.push(parsedSources.at(-1));
 
     const sender = event.sender;
@@ -547,6 +594,8 @@ async function verifyWorkspace(data) {
     }
 
     async function check(name, operation) {
+        window.__workspaceTestScenario = name;
+        console.info("WORKSPACE_TEST_SCENARIO " + name);
         await operation();
         results.push(name);
     }
@@ -1454,10 +1503,26 @@ async function verifyWorkspace(data) {
             assert(editor.title.includes(linux ? "Use bash" : "Use pwsh"),
                 "Multiline Exec guidance references the wrong script tool");
 
+            const beforeRejectedExecHistoryCount = document.querySelectorAll("[data-history-load]").length;
+
+            $("status").textContent = "Awaiting multiline Exec rejection";
             $("runButton").click();
 
-            await until(() => $("status").textContent.includes("exec must stay on one line"),
-                "Multiline Exec edit was not rejected");
+            await until(() => $("status").textContent === "Unable to prepare run · See output",
+                "Multiline Exec edit did not receive a concise rejection status");
+
+            equal($("status").dataset.state, "error", "Rejected Exec did not report an error state");
+
+            assert($("outputText").value.includes("exec must stay on one line"),
+                "Detailed multiline Exec rejection was missing from output");
+
+            assert($("outputText").value.includes("Use pwsh for multiline scripts on Windows or bash on Linux."),
+                "Output diagnostic omitted the cross-platform script tool guidance");
+
+            equal(document.querySelectorAll("[data-history-load]").length, beforeRejectedExecHistoryCount,
+                "Invalid Exec preparation created or removed execution History");
+
+            assert($("stopButton").disabled, "Invalid Exec preparation started an execution");
 
             equal($("toolsInputMode").getAttribute("aria-pressed"), "true",
                 "Rejected edit unexpectedly discarded Tools view");
@@ -1489,13 +1554,13 @@ async function verifyWorkspace(data) {
             equal(value("inputPrefix"), "@agent-start", "Exec edit changed prefix");
             equal(value("inputSuffix"), "@agent-end", "Exec edit changed suffix");
         } finally {
-            if ($("toolsInputMode").getAttribute("aria-pressed") === "true") {
-                $("rawInputMode").click();
+            // Restore only after returning to Raw. A failed assertion in
+            // Tools must remain visible, not trigger a cleanup confirmation.
+            if ($("rawInputMode").getAttribute("aria-pressed") === "true") {
+                setEditor("inputPrefix", original.prefix);
+                setEditor("agentRawInput", original.raw);
+                setEditor("inputSuffix", original.suffix);
             }
-
-            setEditor("inputPrefix", original.prefix);
-            setEditor("agentRawInput", original.raw);
-            setEditor("inputSuffix", original.suffix);
         }
     });
 
@@ -5205,12 +5270,50 @@ app.whenReady().then(async () => {
             contextIsolation: true,
             nodeIntegration: false,
             sandbox: true,
-            backgroundThrottling: false
+            backgroundThrottling: false,
+            disableDialogs: true
         }
     });
 
+    const scenarioPrefix = "WORKSPACE_TEST_SCENARIO ";
+    const dialogPrefix = "WORKSPACE_UNEXPECTED_DIALOG ";
+
+    window.webContents.on("console-message", event => {
+        const message = event.message;
+        if (typeof message !== "string") return;
+
+        if (message.startsWith(scenarioPrefix)) {
+            fs.writeSync(1, `START: ${message.slice(scenarioPrefix.length)}\n`);
+        } else if (message.startsWith(dialogPrefix)) {
+            fs.writeSync(2, `${message}\n`);
+            app.exit(1);
+        }
+    });
+
+    async function installDialogGuard() {
+        await window.webContents.executeJavaScript(`
+            (() => {
+                window.__workspaceTestScenario = "Workspace setup";
+
+                function unexpected(kind, message) {
+                    const error = new Error("Unexpected test dialog: " + kind + ": " + String(message));
+                    console.error(${JSON.stringify(dialogPrefix)} + JSON.stringify({
+                        scenario: window.__workspaceTestScenario, kind,
+                        message: String(message), stack: error.stack
+                    }));
+                    throw error;
+                }
+
+                window.confirm = message => unexpected("confirm", message);
+                window.alert = message => unexpected("alert", message);
+                window.prompt = message => unexpected("prompt", message);
+            })()
+        `);
+    }
+
     try {
         await window.loadFile(path.join(__dirname, "../../ui/index.html"));
+        await installDialogGuard();
 
         const data = {
             shellPrefix, shellRaw, shellSuffix,
@@ -5349,6 +5452,7 @@ app.whenReady().then(async () => {
         assert.deepEqual(createSettingsConfig(settingsFile).load(), expectedSettings);
 
         await window.loadFile(path.join(__dirname, "../../ui/index.html"));
+        await installDialogGuard();
 
         const restored = await window.webContents.executeJavaScript(`
             (async () => {
@@ -5388,6 +5492,31 @@ app.whenReady().then(async () => {
             fs.writeSync(1, `PASS: ${result}\n`);
         }
 
+        const { verifyExtensionManagementWorkspace } = require("./extension-management-workspace");
+        const managementResults = await window.webContents.executeJavaScript(
+            `(${verifyExtensionManagementWorkspace.toString()})()`
+        );
+
+        const { verifyGuidePromptWorkspace } = require("./guide-prompt-workspace");
+        const guideRunCount = runs.length;
+        const guideHotfixCount = hotfixRequests.length;
+        const guideOutputCount = copiedOutput.length;
+
+        const guideResults = await window.webContents.executeJavaScript(
+            `(${verifyGuidePromptWorkspace.toString()})()`
+        );
+
+        assert.equal(runs.length, guideRunCount);
+        assert.equal(hotfixRequests.length, guideHotfixCount);
+        assert.equal(copiedOutput.length, guideOutputCount);
+        assert.equal(guideCopies.length, 2);
+        assert.equal(guideCopies[0], guideCopies[1]);
+        assert.match(guideCopies[0], /app-version: workspace-test/);
+
+        results.push(...managementResults, ...guideResults);
+        for (const result of [...managementResults, ...guideResults]) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
         const { verifyFileClipboardWorkspace } = require("./file-clipboard-workspace");
 
         const clipboardResults = await window.webContents.executeJavaScript(
@@ -5592,6 +5721,441 @@ app.whenReady().then(async () => {
 
         for (const result of monitorResults) {
             fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const { prepareDynamicToolFixtures, verifyDynamicToolEdits, verifyDynamicAdditionalEdits } = require("./dynamic-tool-fixtures");
+        const { verifyDynamicToolWorkspace } = require("./dynamic-tool-workspace");
+        const { verifyDynamicHelpWorkspace } = require("./dynamic-help-workspace");
+
+        const dynamicFixtures = prepareDynamicToolFixtures();
+        const dynamicRunCount = runs.length;
+        const dynamicHotfixCount = hotfixRequests.length;
+
+        async function executeDynamicAcceptance(label, helper) {
+            fs.writeSync(1, `START: ${label}\n`);
+
+            const response = await window.webContents.executeJavaScript(`
+                (async () => {
+                    try {
+                        const value = await (${helper.toString()})(${JSON.stringify(dynamicFixtures)});
+
+                        return { ok: true, value };
+                    } catch (error) {
+                        return {
+                            ok: false,
+                            name: String(error?.name ?? "Error"),
+                            message: String(error?.message ?? error),
+                            stack: String(error?.stack ?? error)
+                        };
+                    }
+                })()
+            `);
+
+            assert.equal(response?.ok, true,
+                `${label} failed in renderer:\n${response?.stack ?? response?.message ?? "Missing renderer response."}`);
+
+            fs.writeSync(1, `RENDERER PASSED: ${label}\n`);
+
+            return response.value;
+        }
+
+        const dynamicAcceptance = await executeDynamicAcceptance(
+            "Dynamic tool editor acceptance", verifyDynamicToolWorkspace
+        );
+
+        verifyDynamicToolEdits(dynamicFixtures, dynamicAcceptance.returnedEdits);
+
+        fs.writeSync(1, "PASS: Dynamic editor output reparses against the authoritative schema\n");
+
+        const dynamicHelpAcceptance = await executeDynamicAcceptance(
+            "Dynamic Help and payload acceptance", verifyDynamicHelpWorkspace
+        );
+
+        assert.deepEqual(dynamicHelpAcceptance.payloadEdits.map(edit => edit.name), [
+            "mixed endings with initial CRLF",
+            "LF-only source"
+        ]);
+
+        const expectedPayloadLines = [
+            "new first line",
+            "`".repeat(3),
+            "literal fence inside payload",
+            "世界"
+        ];
+
+        for (const [index, edit] of dynamicHelpAcceptance.payloadEdits.entries()) {
+            const expectedPayload = expectedPayloadLines.join(index === 0 ? "\r\n" : "\n");
+
+            assert.equal(edit.expectedPayload, expectedPayload,
+                `Unexpected payload expectation: ${edit.name}`);
+
+            verifyDynamicAdditionalEdits(edit.payloadSource,
+                dynamicHelpAcceptance.helpSource, expectedPayload);
+
+            fs.writeSync(1, `PASS: Dynamic Help and payload output reparse successfully (${edit.name})\n`);
+        }
+
+        assert.equal(runs.length, dynamicRunCount, "Dynamic editor acceptance unexpectedly executed an Agent run.");
+        assert.equal(hotfixRequests.length, dynamicHotfixCount, "Dynamic editor acceptance unexpectedly executed Hotfix.");
+
+        const dynamicResults = [...dynamicAcceptance.results, ...dynamicHelpAcceptance.results];
+
+        assert.equal(dynamicResults.length, 7);
+
+        results.push(...dynamicResults);
+
+        for (const result of dynamicResults) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const { verifyDynamicHistoryWorkspace } = require("./dynamic-history-workspace");
+        const historyParseStart = parsedSources.length;
+        const historyRunStart = runs.length;
+        const historyHotfixStart = hotfixRequests.length;
+
+        const dynamicHistoryResults = await executeDynamicAcceptance(
+            "Dynamic History restoration acceptance", verifyDynamicHistoryWorkspace
+        );
+
+        assert.equal(dynamicHistoryResults.length, 2);
+
+        assert.ok(parsedSources.slice(historyParseStart)
+            .filter(source => source === dynamicFixtures.source).length >= 2,
+        "Restored History invocations were not revalidated by the current parser.");
+
+        assert.equal(runs.length, historyRunStart,
+            "Historical metadata bypassed current registry validation.");
+
+        assert.equal(hotfixRequests.length, historyHotfixStart,
+            "Historical acceptance unexpectedly executed Hotfix.");
+
+        results.push(...dynamicHistoryResults);
+
+        for (const result of dynamicHistoryResults) {
+            fs.writeSync(1, `PASS: ${result}\n`);
+        }
+
+        const { createApplicationExtensionManagement } = require("../../extensions/application-management");
+        const { definition: menuToolDefinition } = require("./dynamic-tool-fixtures");
+        const { verifyDynamicToolMenuWorkspace } = require("./dynamic-tool-menu-workspace");
+        const menuPath = require("node:path");
+        const menuTemporary = fs.mkdtempSync(menuPath.join(require("node:os").tmpdir(), "copyterminal-menu-acceptance-"));
+
+        try {
+            const root = fs.realpathSync.native(menuTemporary);
+            const tools = menuPath.join(root, "tools");
+            const data = menuPath.join(root, "data");
+
+            for (const id of ["menu-example-tool", "menu-broken-tool"]) {
+                const directory = menuPath.join(tools, id);
+
+                fs.mkdirSync(directory, { recursive: true });
+
+                fs.writeFileSync(menuPath.join(directory, "extension.json"), JSON.stringify({
+                    version: 1, kind: "tools", id, definition: menuToolDefinition()
+                }));
+
+                fs.writeFileSync(menuPath.join(directory, "help.md"), "# Menu acceptance fixture\n");
+
+                if (id === "menu-example-tool") {
+                    fs.writeFileSync(menuPath.join(directory, "index.cjs"),
+                        'throw new Error("Menu acceptance must never execute this implementation.");');
+                }
+            }
+
+            const confirmations = [];
+            const reviewCopies = [];
+            const runCount = runs.length;
+            const hotfixCount = hotfixRequests.length;
+
+            const management = createApplicationExtensionManagement({
+                sharedDataDirectory: data,
+                ipcMain,
+                authorizeSender(event) {
+                    if (event.sender !== window.webContents
+                        || event.senderFrame !== window.webContents.mainFrame) {
+                        throw new Error("Unexpected Menu acceptance sender.");
+                    }
+
+                    return { window, frame: event.senderFrame };
+                },
+                assertIdle() {
+                    assert.equal(runs.length, runCount);
+                    assert.equal(hotfixRequests.length, hotfixCount);
+                },
+                async showOpenDialog() {
+                    assert.fail("Menu trust acceptance unexpectedly opened a folder picker.");
+                },
+                async showMessageBox(owner, options) {
+                    assert.equal(owner, window);
+                    assert.equal(options.defaultId, 0);
+                    assert.equal(options.cancelId, 0);
+
+                    confirmations.push(options);
+
+                    // Exercise the real asynchronous IPC boundary without
+                    // requiring a human to interact with a test dialog.
+                    await new Promise(resolve => setTimeout(resolve, 100));
+
+                    assert.ok(confirmations.length <= 2);
+
+                    return { response: confirmations.length === 1 ? 0 : 1 };
+                },
+                async copyText(text) {
+                    reviewCopies.push(text);
+
+                    return { ok: true };
+                }
+            });
+
+            management.config.save({ tools });
+
+            const explicitReviewCopies = [];
+
+            // Earlier workspace clipboard scenarios have already settled.
+            // Capture explicit dialog copies through the real preload bridge.
+            ipcMain.removeHandler("copy-text");
+            ipcMain.handle("copy-text", (event, text) => {
+                assert.equal(event.sender, window.webContents);
+                assert.equal(typeof text, "string");
+
+                explicitReviewCopies.push(text);
+
+                return { ok: true };
+            });
+
+            const menuResults = await executeDynamicAcceptance(
+                "Dynamic tool Menu acceptance", verifyDynamicToolMenuWorkspace
+            );
+
+            assert.equal(menuResults.length, 4);
+            assert.equal(confirmations.length, 2);
+            assert.equal(reviewCopies.length, 3);
+            assert.deepEqual(explicitReviewCopies, reviewCopies);
+
+            assert.match(reviewCopies[0], /CopyTerminal tool repair and security review/);
+            assert.match(reviewCopies[0], /Approval eligibility: none/);
+            assert.match(reviewCopies[1], /CopyTerminal tool security and improvement review/);
+            assert.match(reviewCopies[2], /CopyTerminal tool improvement review/);
+
+            const fingerprint = /Bundle SHA-256: ([0-9a-f]{64})/.exec(reviewCopies[1])?.[1];
+
+            assert.ok(fingerprint);
+            assert.ok(reviewCopies[2].includes(fingerprint));
+            assert.ok(confirmations.every(options => options.detail.includes(fingerprint)));
+
+            const record = management.store.get("menu-example-tool");
+
+            assert.equal(record.state, "disabled");
+            assert.equal(record.fingerprint, null);
+            assert.equal(management.store.get("menu-broken-tool"), null);
+            assert.equal(management.isBusy(), false);
+
+            assert.equal(runs.length, runCount);
+            assert.equal(hotfixRequests.length, hotfixCount);
+
+            results.push(...menuResults);
+
+            for (const result of menuResults) {
+                fs.writeSync(1, `PASS: ${result}\n`);
+            }
+
+            // The earlier Menu fixture deliberately does not execute
+            // extensions. Replace its handlers for a separate acceptance
+            // scenario using the real authorized Agent registry.
+            for (const channel of [
+                "extensions:load", "extensions:choose-root",
+                "extensions:reset-root", "extensions:create-root",
+                "extensions:review-tool", "extensions:enable-tool",
+                "extensions:disable-tool", "agent:parse",
+                "agent:prepare", "diagnostics:agent", "terminal:start"
+            ]) {
+                ipcMain.removeHandler(channel);
+            }
+
+            const { createAuthorizedAgentRegistry } = require("../../extensions/authorized-agent");
+            const { createLiveAgentRegistry } = require("../../extensions/live-agent");
+            const { registerAgentRegistryIpc } = require("../../extensions/agent-registry-ipc");
+            const { verifyLiveAgentWorkspace } = require("./live-agent-workspace");
+
+            const liveTools = menuPath.join(root, "live-tools");
+            const liveData = menuPath.join(root, "live-data");
+            const liveDirectory = menuPath.join(liveTools, "live-example-tool");
+            const marker = menuPath.join(root, "live-worker-marker.txt");
+
+            fs.mkdirSync(liveDirectory, { recursive: true });
+
+            fs.writeFileSync(menuPath.join(liveDirectory, "extension.json"), JSON.stringify({
+                version: 1, kind: "tools", id: "live-example-tool", definition: menuToolDefinition()
+            }));
+            fs.writeFileSync(menuPath.join(liveDirectory, "help.md"), "# Live registry acceptance fixture\n");
+            fs.writeFileSync(menuPath.join(liveDirectory, "index.cjs"), [
+                'const fs = require("node:fs");',
+                `fs.appendFileSync(${JSON.stringify(marker)}, "launched\\n");`,
+                'module.exports = ({ args, payload }) => ({',
+                '    ok: true, output: "LIVE_EXECUTION:" + args.message + ":" + args.count + ":" + payload',
+                '});'
+            ].join("\n"));
+
+            let executingLive = false;
+            let liveConfirmations = 0;
+            let liveRuns = 0;
+
+            function authorizeLiveSender(event) {
+                assert.equal(event.sender, window.webContents);
+                assert.equal(event.senderFrame, window.webContents.mainFrame);
+
+                return { window, frame: event.senderFrame };
+            }
+
+            function assertLiveIdle() {
+                if (executingLive) throw new Error("Live acceptance worker is running.");
+            }
+
+            const liveManagement = createApplicationExtensionManagement({
+                sharedDataDirectory: liveData,
+                ipcMain,
+                authorizeSender: authorizeLiveSender,
+                assertIdle: assertLiveIdle,
+                async showOpenDialog() {
+                    assert.fail("Unexpected live acceptance folder picker.");
+                },
+                async showMessageBox(owner, options) {
+                    assert.equal(owner, window);
+                    assert.equal(options.defaultId, 0);
+                    assert.equal(options.cancelId, 0);
+
+                    liveConfirmations++;
+
+                    return { response: 1 };
+                },
+                async copyText() {
+                    return { ok: true };
+                },
+                onRegistryChanged() {
+                    live.invalidate();
+                    window.webContents.send("agent:registry-changed");
+                }
+            });
+
+            liveManagement.config.save({ tools: liveTools });
+
+            const live = createLiveAgentRegistry({
+                registry: createAuthorizedAgentRegistry(liveManagement)
+            });
+
+            function assertCanPrepareLive() {
+                assertLiveIdle();
+
+                if (liveManagement.isBusy()) {
+                    throw new Error("Live extension management is in progress.");
+                }
+            }
+
+            const registryIpc = registerAgentRegistryIpc(ipcMain, {
+                live,
+                authorizeSender: authorizeLiveSender,
+                assertCanPrepare: assertCanPrepareLive
+            });
+
+            ipcMain.handle("terminal:start", async (event, request) => {
+                let prepared;
+
+                try {
+                    prepared = registryIpc.consume(event, request);
+                } catch (error) {
+                    return { ok: false, error: error.message, code: error.code };
+                }
+
+                executingLive = true;
+
+                try {
+                    assert.equal(request.cwd, liveTools);
+                    assert.equal(request.mode, "agent");
+
+                    const output = [];
+                    let settle;
+                    const completed = new Promise(resolve => { settle = resolve; });
+
+                    const started = prepared.snapshot.service.run({
+                        input: request.input,
+                        cwd: request.cwd,
+                        extensionConfig: liveManagement.config,
+                        onOutput(value) {
+                            output.push(String(value ?? ""));
+                        },
+                        onExit: settle
+                    });
+
+                    if (started?.ok !== true) return started;
+
+                    liveRuns++;
+
+                    const exit = await completed;
+
+                    return { ok: true, exit, output: output.join("") };
+                } finally {
+                    executingLive = false;
+                }
+            });
+
+            const liveResults = await executeDynamicAcceptance(
+                "Live authorized Agent registry acceptance", verifyLiveAgentWorkspace
+            );
+
+            assert.equal(liveResults.length, 3);
+            assert.equal(liveConfirmations, 1);
+            assert.equal(liveRuns, 1);
+            assert.equal(fs.readFileSync(marker, "utf8"), "launched\n");
+            assert.equal(liveManagement.store.get("live-example-tool").state, "disabled");
+            assert.equal(liveManagement.store.get("live-example-tool").fingerprint, null);
+            assert.equal(liveManagement.isBusy(), false);
+            assert.equal(executingLive, false);
+            assert.equal(runs.length, runCount);
+            assert.equal(hotfixRequests.length, hotfixCount);
+
+            results.push(...liveResults);
+
+            for (const result of liveResults) {
+                fs.writeSync(1, `PASS: ${result}\n`);
+            }
+
+            const { runHistoricalAcceptance } = require("./historical-version-workspace");
+            const historicalResults = await runHistoricalAcceptance({
+                ipcMain, window, registryIpc, management: liveManagement,
+                live, tools: liveTools, directory: liveDirectory, marker,
+                setExecuting: value => { executingLive = value; },
+                executeDynamicAcceptance
+            });
+
+            assert.equal(liveConfirmations, 3);
+            assert.equal(executingLive, false);
+            assert.equal(liveManagement.isBusy(), false);
+
+            results.push(...historicalResults);
+
+            for (const result of historicalResults) {
+                fs.writeSync(1, `PASS: ${result}\n`);
+            }
+
+            const { runSkillAttachmentAcceptance } = require("./skill-attachments-workspace");
+            const skillResults = await runSkillAttachmentAcceptance({
+                ipcMain, window, config: liveManagement.config,
+                directory: root, executeDynamicAcceptance,
+                assertIdle() {
+                    if (executingLive || liveManagement.isBusy()) {
+                        throw new Error("Acceptance application is busy.");
+                    }
+                }
+            });
+
+            results.push(...skillResults);
+
+            for (const result of skillResults) {
+                fs.writeSync(1, `PASS: ${result}\n`);
+            }
+        } finally {
+            fs.rmSync(menuTemporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         }
 
         fs.writeSync(1, `WORKSPACE_BROWSER_TESTS_PASSED=${results.length}\n`);

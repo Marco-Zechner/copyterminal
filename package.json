@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --test"
+    "test": "node --test --test-concurrency=4"
   },
   "devDependencies": {
     "electron": "^45.4.1"

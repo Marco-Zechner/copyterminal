@@ -168,13 +168,23 @@ async function verifyHotfixClipboardWorkspace(data) {
         await check("Malformed combined clipboard source preserves both documents", async () => {
             selectMode("agent");
 
+            const beforeDiagnosticHistoryCount = document.querySelectorAll("[data-history-load]").length;
             const beforeAgent = value("agentRawInput");
             const beforeHotfix = value("hotfixInput");
 
             $("pasteButton").click();
 
-            await until(() => $("status").textContent.includes("Hotfix extraction failed"),
-                "Malformed clipboard source was not rejected");
+            await until(() => $("status").textContent === "Hotfix extraction failed · See output",
+                "Malformed clipboard source did not receive a concise failure status");
+
+            assert($("outputText").value.includes("[Hotfix extraction failed]"),
+                "Extraction diagnostic was not displayed in output");
+            assert($("outputText").value.includes("Clipboard source was not applied."),
+                "Extraction diagnostic omitted the rejected-paste explanation");
+            equal(document.querySelectorAll("[data-history-load]").length, beforeDiagnosticHistoryCount,
+                "Rejected clipboard extraction created or removed execution History");
+            equal(getComputedStyle($("status")).textOverflow, "ellipsis",
+                "Status messages are not protected against toolbar overflow");
 
             equal(value("agentRawInput"), beforeAgent,
                 "Malformed extraction modified Agent source");
@@ -197,8 +207,11 @@ async function verifyHotfixClipboardWorkspace(data) {
 
             $("pasteButton").click();
 
-            await until(() => $("status").textContent.includes("requires empty Agent prefix and suffix"),
-                "Combined paste did not reject existing fragments");
+            await until(() => $("status").textContent === "Paste rejected · See output"
+                && $("outputText").value.includes("requires empty Agent prefix and suffix"),
+                "Combined paste did not reject existing fragments with detailed output");
+            equal($("status").dataset.state, "error", "Fragment conflict did not report an error");
+            assert($("outputText").value.includes("Preserve or move those fragments"), "Fragment resolution guidance was lost");
 
             equal(value("agentRawInput"), beforeAgent,
                 "Fragment conflict modified Agent Raw");
@@ -225,8 +238,10 @@ async function verifyHotfixClipboardWorkspace(data) {
             assert(nativePaste("agentRawInput", data.combined),
                 "Protocol paste was not intercepted");
 
-            await until(() => $("status").textContent.includes("Select the entire editor"),
-                "Partial-selection combined paste was not rejected");
+            await until(() => $("status").textContent === "Paste rejected · See output"
+                && $("outputText").value.includes("Select the entire editor"),
+                "Partial-selection combined paste was not rejected with detailed output");
+            equal($("status").dataset.state, "error", "Partial-selection rejection did not report an error");
 
             equal(value("agentRawInput"), beforeAgent,
                 "Partial-selection paste modified Agent source");

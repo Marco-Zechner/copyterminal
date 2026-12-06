@@ -6,7 +6,7 @@ const registeredTools = new Set(toolNames);
 const MAX_SOURCE_LENGTH = 1024 * 1024;
 const MAX_DIAGNOSTICS = 100;
 
-function diagnoseAgent(source, { platform = process.platform } = {}) {
+function diagnoseAgent(source, { platform = process.platform, definitions = new Map() } = {}) {
     if (typeof source !== "string") {
         return { ok: false, error: "Diagnostic input must be text." };
     }
@@ -24,7 +24,7 @@ function diagnoseAgent(source, { platform = process.platform } = {}) {
         return { ok: true, diagnostics: [], omitted: 0 };
     }
 
-    const result = parse(source, registeredTools);
+    const result = parse(source, registeredTools, definitions);
 
     if (!result.ok) {
         return {

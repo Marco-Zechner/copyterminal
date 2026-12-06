@@ -174,7 +174,17 @@ function isReadOnlyAgentRun(modules) {
     if (!tools.length) return false;
 
     return tools.every(module => {
+        if (module.dynamicTool === true) return false;
         if (READ_ONLY_TOOLS.has(module.type)) return true;
+        if (module.type === "extensions") {
+            try {
+                const { normalizeArguments } = require("../../../extensions/management-arguments");
+                const { action } = normalizeArguments(module.args === undefined ? {} : module.args);
+                return ["list", "validate-tool", "list-skills", "search-skills", "get-skill"].includes(action);
+            } catch {
+                return false;
+            }
+        }
         if (module.type !== "git") return false;
 
         const command = String(module.value ?? "").trim();

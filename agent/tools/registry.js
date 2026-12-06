@@ -18,7 +18,8 @@
         "verify-root",
         "switch-root",
         "allowed-roots",
-        "copy-file"
+        "copy-file",
+        "extensions"
     ]);
 
     // Documentation-only topics are deliberately not registered

@@ -139,6 +139,10 @@
         const { ARGUMENTS, TARGET } = window.HotfixSchema;
 
         for (const module of sourceModules) {
+            if (module.dynamicTool === true) {
+                throw new Error("Dynamic tools are not supported in Hotfix.");
+            }
+
             if (module.type === "text" || module.type === "section") continue;
 
             if (!Object.hasOwn(ARGUMENTS, module.type)) {
@@ -180,7 +184,13 @@
             rendered = window.AgentModuleUI.text.render(module.value, module.type);
             getter = () => ({ type: "text", value: rendered.getValue() });
         } else {
-            const toolUI = window.AgentToolUI[module.type];
+            const toolUI = module.dynamicTool === true
+                ? window.AgentDynamicToolUI
+                : window.AgentToolUI[module.type];
+
+            if (module.dynamicTool === true && !toolUI) {
+                throw new Error("Dynamic tool rendering is unavailable. Return to Raw.");
+            }
 
             if (!toolUI) {
                 rendered = window.AgentModuleUI.raw.render(module.value ?? "", "unknown");
@@ -345,10 +355,13 @@
     function sameModuleContent(a, b) {
         const fields = [
             "type", "value", "oldContent", "newContent",
-            "expectedContent", "validCodeBlock", "transportEscaped"
+            "expectedContent", "validCodeBlock", "transportEscaped",
+            "dynamicTool", "payloadMode"
         ];
 
         return fields.every(key => a[key] === b[key])
+            && JSON.stringify(a.dynamicDefinition ?? null) === JSON.stringify(b.dynamicDefinition ?? null)
+            && JSON.stringify(a.dynamicHelpNames ?? []) === JSON.stringify(b.dynamicHelpNames ?? [])
             && JSON.stringify(comparableArgs(a.args)) === JSON.stringify(comparableArgs(b.args));
     }
 

@@ -58,6 +58,13 @@ function buildExecutionPlan(input, tools) {
 }
 
 function getToolArguments(module) {
+    if (module.dynamicTool === true) {
+        return {
+            args: module.args,
+            payload: module.payloadMode === "text" ? module.value : undefined
+        };
+    }
+
     switch (module.type) {
         case "write":
         case "patch":
@@ -79,6 +86,7 @@ function getToolArguments(module) {
         case "switch-root":
         case "allowed-roots":
         case "copy-file":
+        case "extensions":
             return module.args;
         default:
             return module.value;

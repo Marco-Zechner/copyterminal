@@ -1618,6 +1618,24 @@
         return entry.fileRegistration ?? null;
     }
 
+    function completedOutput(entryId, raw, processed) {
+        const entry = entries.find(item => item.id === entryId);
+        return entry && entry !== current && entry.status !== "running"
+            && entry.rawOutput === raw && entry.processedOutput === processed ? entry : null;
+    }
+
+    function getSkillAttachments(entryId, raw, processed) {
+        const entry = completedOutput(entryId, raw, processed);
+        return entry ? entry.skillAttachments ?? Object.freeze([]) : null;
+    }
+
+    function setSkillAttachments(entryId, raw, processed, attachments) {
+        const entry = completedOutput(entryId, raw, processed);
+        if (!entry) return false;
+        entry.skillAttachments = window.SkillAttachments.snapshot(attachments);
+        return true;
+    }
+
     function appendOutput(text, stream = "ui", processedText = text, metadata = null) {
         if (!current || (!text && !processedText)) return;
 
@@ -1950,6 +1968,8 @@
     window.RunHistory = {
         setFileRegistration,
         getFileRegistration,
+        getSkillAttachments,
+        setSkillAttachments,
         getOutputTarget,
         init(callback, navigationCallback = null) {
             onLoad = callback;

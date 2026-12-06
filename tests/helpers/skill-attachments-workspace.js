@@ -1,0 +1,276 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const { createSkillService } = require("../../extensions/skill-service");
+const { registerSkillIpc } = require("../../extensions/skill-ipc");
+const attachmentModel = require("../../ui/skill-attachments");
+
+async function verifySkillAttachmentsWorkspace() {
+    const results = [];
+    const history = window.RunHistory;
+    const api = window.copyTerminal;
+    const get = id => document.getElementById(id);
+    const skills = get("skillAttachmentsButton");
+    const dialog = get("skillBrowser");
+    const status = get("status");
+    const browserStatus = get("skillBrowserStatus");
+    const output = get("outputText");
+
+    function assert(condition, message) {
+        if (!condition) throw new Error(message);
+    }
+
+    function equal(actual, expected, message) {
+        assert(actual === expected,
+            `${message}\nExpected: ${JSON.stringify(expected)}\nActual: ${JSON.stringify(actual)}`);
+    }
+
+    async function until(predicate, message) {
+        const deadline = performance.now() + 15000;
+
+        while (!predicate()) {
+            assert(performance.now() < deadline,
+                `${message}\nWorkspace: ${status.textContent}\nSkills: ${browserStatus.textContent}`);
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+    }
+
+    async function createHistory(label, raw, processed) {
+        const source = ["@agent-" + "start", `~~:echo ${label}`, "@agent-" + "end"].join("\n");
+        const parsed = await api.parseAgentInput(source);
+        assert(parsed.ok, parsed.error || "Fixture input did not parse.");
+
+        const id = history.start({
+            mode: "agent", input: parsed.modules,
+            inputSource: { prefix: "", raw: source, suffix: "" },
+            outputSource: { prefix: "", suffix: "" },
+            effectiveSource: source, outputView: "processed"
+        });
+
+        equal(history.getSkillAttachments(id, "", ""), null, "Running entry exposed attachments.");
+
+        history.appendOutput(raw, "ui", processed);
+        history.finish({ code: 0, signal: null });
+
+        return { id, source, raw, processed };
+    }
+
+    async function load(entry) {
+        const button = document.querySelector(`[data-history-load="${entry.id}"]`);
+        assert(button, "Missing fixture History entry.");
+        button.click();
+
+        await until(() => status.textContent === "Loaded agent history" && !skills.disabled,
+            "History did not restore an attachable execution.");
+
+        equal(output.value, entry.processed, "History changed its original output.");
+        equal(window.LineEditor.getValue(get("agentRawInput")), entry.source, "History changed input source.");
+    }
+
+    async function open() {
+        skills.click();
+
+        await until(() => dialog.open && browserStatus.textContent === "Skills catalog updated.",
+            "Skills browser did not load the real catalog.");
+    }
+
+    async function close() {
+        get("skillBrowserClose").click();
+        await until(() => !dialog.open && get("skillBrowserPreviewText").value === "", "Skills browser did not close.");
+    }
+
+    async function copy(expected) {
+        status.textContent = "Awaiting fixture copy";
+        get("copyButton").click();
+
+        await until(() => status.textContent === expected, "Output copy did not settle.");
+    }
+
+    async function preview(level, expectedContent) {
+        const card = dialog.querySelector('[data-skill-id="github"]');
+        assert(card, "Missing GitHub skill in browser.");
+
+        card.querySelector("select").value = String(level);
+        card.querySelector('[data-skill-preview="github"]').click();
+
+        await until(() => !get("skillBrowserPreview").hidden
+            && browserStatus.textContent.includes("before attaching"),
+        "Selected skill preview did not settle.");
+
+        equal(get("skillBrowserPreviewText").value, expectedContent.replace(/\r\n|\r/g, "\n"),
+            "Preview returned the wrong document.");
+    }
+
+    const first = await createHistory("SKILL_ATTACHMENT_FIRST", "RAW_FIRST\n", "PROCESSED_FIRST\n");
+    const second = await createHistory("SKILL_ATTACHMENT_SECOND", "RAW_SECOND\n", "PROCESSED_SECOND\n");
+
+    await load(first);
+    await open();
+
+    equal(dialog.querySelectorAll("[data-skill-id]").length, 2, "Unexpected discovery count.");
+
+    get("skillBrowserQuery").value = "git repository";
+    get("skillBrowserSearchButton").click();
+
+    await until(() => dialog.querySelectorAll("[data-skill-id]").length === 1,
+        "Literal Skills search did not filter the catalog.");
+
+    await preview(0, "Original full instructions.\r\nGrüße 世界\r");
+
+    equal(skills.textContent, "Skills", "Preview implicitly attached the skill.");
+
+    get("skillBrowserAttach").click();
+
+    await until(() => skills.textContent === "Skills (1)", "Attachment count did not update.");
+
+    const retained = history.getSkillAttachments(first.id, first.raw, first.processed);
+
+    equal(retained.length, 1, "Missing History attachment.");
+    equal(retained[0].content, "Original full instructions.\r\nGrüße 世界\r", "History normalized the document.");
+
+    equal(history.getSkillAttachments(first.id, "wrong transcript", first.processed), null,
+        "A mismatching transcript exposed attachments.");
+
+    await close();
+
+    equal(output.value, first.processed, "Attachment rewrote processed output.");
+
+    await copy("Output and attached skills copied");
+
+    get("rawOutputMode").click();
+
+    await until(() => output.value === first.raw, "Raw output did not remain intact.");
+    await copy("Output and attached skills copied");
+
+    results.push("Manual Skills browser retrieves exact LOD content and attaches context without altering Raw or Processed output");
+
+    await load(second);
+
+    equal(skills.textContent, "Skills", "Attachment leaked into another History entry.");
+    await copy("Output copied");
+
+    await load(first);
+
+    equal(skills.textContent, "Skills (1)", "Historical attachment was not restored.");
+    await open();
+
+    dialog.querySelector('[data-skill-view="github"]').click();
+
+    equal(get("skillBrowserPreviewText").value, "Original full instructions.\nGrüße 世界\n",
+        "Viewing a retained attachment silently loaded newer disk contents.");
+    equal(get("skillBrowserAttach").hidden, true, "Viewing retained content exposed an implicit replacement.");
+
+    await preview(0, "Updated full instructions.");
+
+    get("skillBrowserAttach").click();
+
+    await until(() => history.getSkillAttachments(first.id, first.raw, first.processed)?.[0]?.content
+        === "Updated full instructions.", "Explicit reattachment did not replace the version.");
+
+    equal(retained[0].content, "Original full instructions.\r\nGrüße 世界\r", "Reattachment mutated an older snapshot.");
+
+    await close();
+    await copy("Output and attached skills copied");
+
+    await open();
+
+    dialog.querySelector('[data-skill-remove="github"]').click();
+
+    await until(() => skills.textContent === "Skills", "Removing the attachment did not update its count.");
+
+    await close();
+    await copy("Output copied");
+
+    equal(output.value, first.processed, "Removing context changed original output.");
+
+    results.push("History isolates skill attachments and preserves retained versions until explicit reattachment or removal");
+
+    return results;
+}
+
+async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory, executeDynamicAcceptance, assertIdle }) {
+    const skills = path.join(directory, "manual-skills");
+    fs.mkdirSync(skills, { recursive: true });
+
+    function bundle(id, description, full) {
+        const folder = path.join(skills, id);
+        fs.mkdirSync(folder);
+
+        fs.writeFileSync(path.join(folder, "extension.json"), JSON.stringify({
+            version: 1, kind: "skills", id, definition: {}
+        }));
+        fs.writeFileSync(path.join(folder, "LOD2.md"), description);
+        fs.writeFileSync(path.join(folder, "LOD1.md"), "Intermediate instructions.");
+        fs.writeFileSync(path.join(folder, "LOD0.md"), full);
+        fs.writeFileSync(path.join(folder, "index.cjs"), 'throw new Error("UNEXPECTED_SKILL_EXECUTION");');
+
+        return folder;
+    }
+
+    const original = "Original full instructions.\r\nGrüße 世界\r";
+    const updated = "Updated full instructions.";
+    const github = bundle("github", "Git repository workflow.", original);
+    bundle("testing", "Regression testing workflow.", "Testing instructions.");
+
+    config.save({ skills });
+
+    const ipc = registerSkillIpc(ipcMain, {
+        service: createSkillService({ config }),
+        assertIdle,
+        authorizeSender(event) {
+            assert.equal(event.sender, window.webContents);
+            assert.equal(event.senderFrame, window.webContents.mainFrame);
+            return { window, frame: event.senderFrame };
+        }
+    });
+
+    const copies = [];
+
+    ipcMain.removeHandler("copy-text");
+    ipcMain.handle("copy-text", (event, text) => {
+        assert.equal(event.sender, window.webContents);
+        assert.equal(typeof text, "string");
+        copies.push(text);
+
+        // Update the installed skill after the original snapshot is
+        // attached. Viewing History must never silently fetch this text.
+        if (copies.length === 1) fs.writeFileSync(path.join(github, "LOD0.md"), updated);
+
+        return { ok: true };
+    });
+
+    const results = await executeDynamicAcceptance("Manual Skills attachment acceptance", verifySkillAttachmentsWorkspace);
+
+    function verifyCopy(text, transcript, content) {
+        assert.ok(text.startsWith(transcript + attachmentModel.BEGIN));
+        assert.ok(text.endsWith(attachmentModel.END));
+
+        const data = JSON.parse(text.slice(
+            transcript.length + attachmentModel.BEGIN.length, -attachmentModel.END.length));
+
+        assert.equal(data.kind, "attached-skill-context");
+        assert.equal(data.attachments.length, 1);
+
+        const attachment = data.attachments[0];
+
+        assert.equal(attachment.id, "github");
+        assert.equal(attachment.lod, 0);
+        assert.equal(attachment.content, content);
+        assert.equal(attachment.bytes, Buffer.byteLength(content));
+        assert.equal(attachment.sha256, createHash("sha256").update(content).digest("hex"));
+    }
+
+    assert.equal(results.length, 2);
+    assert.equal(copies.length, 5);
+    verifyCopy(copies[0], "PROCESSED_FIRST\n", original);
+    verifyCopy(copies[1], "RAW_FIRST\n", original);
+    assert.equal(copies[2], "PROCESSED_SECOND\n");
+    verifyCopy(copies[3], "PROCESSED_FIRST\n", updated);
+    assert.equal(copies[4], "PROCESSED_FIRST\n");
+    assert.equal(ipc.isBusy(), false);
+
+    return results;
+}
+
+module.exports = { runSkillAttachmentAcceptance };

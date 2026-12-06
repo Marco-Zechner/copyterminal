@@ -287,6 +287,20 @@ ipcMain.handle("allowed-roots:remove", (_event, request) => {
 
 ipcMain.handle("copy-text", (_event, value) => fileClipboard.copyText(value));
 
+const { copyGuidePrompt } = require("./guide-prompt");
+
+ipcMain.handle("guide-prompt:copy", async () => {
+    try {
+        return await copyGuidePrompt({
+            version: app.getVersion(),
+            runtime: getRuntimeInfo(),
+            copyText: fileClipboard.copyText
+        });
+    } catch (error) {
+        return { ok: false, error: error?.message || String(error) };
+    }
+});
+
 ipcMain.handle("copy-file", async (event, id) => {
     try {
         return await fileClipboard.copyFile(event.sender, id);
@@ -309,25 +323,89 @@ ipcMain.handle("app:info", () => ({
     startedAt: APP_STARTED_AT,
     runtime: getRuntimeInfo()
 }));
-ipcMain.handle("agent:parse", (_event, input) => modules.agent.parse(input));
 ipcMain.handle("hotfix:parse", (_event, input) => modules.hotfix.parse(input));
 ipcMain.handle("hotfix:extract", (_event, input) => modules.hotfix.extract(input));
 
-const { diagnoseAgent } = require("./agent/diagnostics");
 const { createShellDiagnosticService } = require("./shell/diagnostics");
 const { getRuntimeInfo } = require("./shell/command-runtime");
 const { createInteractionRun } = require("./shell/interaction-session");
 
 const shellDiagnostics = createShellDiagnosticService();
-
 ipcMain.handle("diagnostics:shell", (_event, source) => shellDiagnostics.diagnose(source));
 
+const { createApplicationExtensionManagement } = require("./extensions/application-management");
+const { createAuthorizedAgentRegistry } = require("./extensions/authorized-agent");
+const { createLiveAgentRegistry } = require("./extensions/live-agent");
+const { registerAgentRegistryIpc } = require("./extensions/agent-registry-ipc");
 
-ipcMain.handle("diagnostics:agent", (_event, source) => {
-    try {
-        return diagnoseAgent(source);
-    } catch (error) {
-        return { ok: false, error: error.message ?? String(error) };
+function authorizeMainWindow(event) {
+    const sender = event.sender;
+
+    if (!sender || sender.isDestroyed()) {
+        throw new Error("The requesting window is unavailable.");
+    }
+
+    const window = BrowserWindow.fromWebContents(sender);
+
+    if (!window || window.isDestroyed() || window.webContents !== sender
+        || !event.senderFrame || event.senderFrame !== sender.mainFrame) {
+        throw new Error("This operation requires the application's main window.");
+    }
+
+    return { window, frame: event.senderFrame };
+}
+
+function assertExtensionIdle() {
+    if (activeMode || finishingRun || shutdown.isClosing() || fileClipboard.isBusy()) {
+        throw new Error("Extension changes require an idle application.");
+    }
+}
+
+const extensionManagement = createApplicationExtensionManagement({
+    sharedDataDirectory: sharedUserDataDirectory,
+    ipcMain, authorizeSender: authorizeMainWindow,
+    assertIdle() {
+        assertExtensionIdle();
+        if (skillIpc.isBusy()) throw new Error("Manual Skills retrieval is in progress.");
+    },
+    onRegistryChanged() {
+        liveAgent.invalidate();
+
+        for (const window of BrowserWindow.getAllWindows()) {
+            try {
+                if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+                    window.webContents.send("agent:registry-changed");
+                }
+            } catch (error) {
+                // A window can disappear while a management operation
+                // settles. Notification failure cannot undo that operation.
+                console.warn(`Unable to deliver Agent registry change: ${error.message}`);
+            }
+        }
+    },
+    showOpenDialog: (window, options) => dialog.showOpenDialog(window, options),
+    showMessageBox: (window, options) => dialog.showMessageBox(window, options),
+    copyText: fileClipboard.copyText
+});
+
+const extensionConfig = extensionManagement.config;
+const { createSkillService } = require("./extensions/skill-service");
+const { registerSkillIpc } = require("./extensions/skill-ipc");
+const skillIpc = registerSkillIpc(ipcMain, {
+    service: createSkillService({ config: extensionConfig }),
+    authorizeSender: authorizeMainWindow,
+    assertIdle() {
+        assertExtensionIdle();
+        if (extensionManagement.isBusy()) throw new Error("Extension management is in progress.");
+    }
+});
+const liveAgent = createLiveAgentRegistry({ registry: createAuthorizedAgentRegistry(extensionManagement) });
+const agentRegistryIpc = registerAgentRegistryIpc(ipcMain, {
+    live: liveAgent, authorizeSender: authorizeMainWindow,
+    assertCanPrepare() {
+        assertExtensionIdle();
+        if (extensionManagement.isBusy()) throw new Error("Extension management is in progress.");
+        if (skillIpc.isBusy()) throw new Error("Manual Skills retrieval is in progress.");
     }
 });
 
@@ -370,6 +448,13 @@ ipcMain.handle("hotfix:start", (event, request) => {
 
     if (activeMode || finishingRun) {
         return { ok: false, error: "A process is already running." };
+    }
+
+    if (extensionManagement.isBusy()) {
+        return { ok: false, error: "An extension management operation is still in progress." };
+    }
+    if (skillIpc.isBusy()) {
+        return { ok: false, error: "Manual Skills retrieval is still in progress." };
     }
 
     if (fileClipboard.isBusy()) {
@@ -455,6 +540,13 @@ ipcMain.handle("terminal:start", (event, request) => {
 
     if (activeMode) return { ok: false, error: "A process is already running." };
 
+    if (extensionManagement.isBusy()) {
+        return { ok: false, error: "An extension management operation is still in progress." };
+    }
+    if (skillIpc.isBusy()) {
+        return { ok: false, error: "Manual Skills retrieval is still in progress." };
+    }
+
     if (fileClipboard.isBusy()) {
         return { ok: false, error: "A file or clipboard operation is still in progress." };
     }
@@ -480,13 +572,16 @@ ipcMain.handle("terminal:start", (event, request) => {
     }
 
     let readOnly = false;
+    let executionModule = modules[mode];
 
     if (mode === "agent") {
         try {
-            const parsed = modules.agent.parse(request.input);
-            readOnly = parsed.ok && isReadOnlyAgentRun(parsed.modules);
-        } catch {
-            readOnly = false;
+            const prepared = agentRegistryIpc.consume(event, request);
+            executionModule = prepared.snapshot.service;
+            readOnly = !prepared.parsed.modules.some(module => module.dynamicTool === true)
+                && isReadOnlyAgentRun(prepared.parsed.modules);
+        } catch (error) {
+            return { ok: false, error: error.message, code: error.code };
         }
     }
 
@@ -522,7 +617,7 @@ ipcMain.handle("terminal:start", (event, request) => {
 
         activeInteraction = interaction;
 
-        const result = modules[mode].run({
+        const result = executionModule.run({
             input: request.input,
             cwd: request.cwd,
             nativeInteraction,
@@ -533,6 +628,7 @@ ipcMain.handle("terminal:start", (event, request) => {
             getGitTracking: () => runTracker.get(),
             prepareGitTracking: mode === "agent" ? () => runTracker.waitForVisits() : undefined,
             rootAuthorization: mode === "agent" ? executionRootAuthorization : undefined,
+            extensionConfig: mode === "agent" ? extensionConfig : undefined,
             onFileRegistered: mode === "agent" ? reference => {
                 if (activeFileRun !== fileRun || activeSender !== sender
                     || activeMode !== mode || finishingRun || shutdown.isClosing()

@@ -403,3 +403,67 @@ test("Malformed diagnostic responses cannot create invalid editor ranges", () =>
         ok: false, error: "Parser unavailable."
     });
 });
+
+test("Registry invalidation revalidates unchanged Agent source and removes obsolete diagnostics", async () => {
+    const f = fixture();
+
+    f.edit("unchanged Agent source", "agent");
+    f.tick();
+
+    await f.resolve(0, invalid());
+
+    assert.equal(f.last().phase, "complete");
+    assert.equal(f.last().result.diagnostics.length, 1);
+
+    f.controller.refresh(true);
+
+    assert.equal(f.last().phase, "pending");
+    assert.equal(f.last().result, null);
+    assert.equal(f.last().snapshot.source, "unchanged Agent source");
+
+    f.tick();
+
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.calls[1].source, f.calls[0].source);
+
+    await f.resolve(1, VALID);
+
+    assert.equal(f.last().phase, "complete");
+    assert.deepEqual(f.last().result, VALID);
+
+    f.controller.refresh();
+    f.tick();
+
+    assert.equal(f.calls.length, 2);
+});
+
+test("A diagnostic response from an earlier registry cannot overwrite the refreshed state", async () => {
+    const f = fixture();
+
+    f.edit("identical Agent source", "agent");
+    f.tick();
+
+    f.controller.refresh(true);
+    f.tick();
+
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.last().phase, "pending");
+
+    await f.resolve(0, invalid());
+
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.last().phase, "pending");
+    assert.equal(f.last().result, null);
+    assert.equal(f.calls[1].source, f.calls[0].source);
+
+    await f.resolve(1, VALID);
+
+    assert.deepEqual(f.last().result, VALID);
+
+    f.controller.refresh(true);
+    f.controller.dispose();
+    f.tick();
+
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.controller.getState(), null);
+});

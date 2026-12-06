@@ -1,7 +1,12 @@
 window.AgentToolUI.help = {
     render(module, options = {}) {
-        const { toolNames, topicNames } = options.mode === "hotfix"
+        const { toolNames: builtInNames, topicNames } = options.mode === "hotfix"
             ? options : window.AgentToolRegistry;
+
+        const toolNames = options.mode === "hotfix"
+            ? builtInNames
+            : [...builtInNames, ...(module.dynamicHelpNames ?? [])];
+
         const originalArgs = module.args ?? {};
 
         const element = document.createElement("div");
