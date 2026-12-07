@@ -5967,7 +5967,8 @@ app.whenReady().then(async () => {
                 "extensions:load", "extensions:choose-root",
                 "extensions:reset-root", "extensions:create-root",
                 "extensions:review-tool", "extensions:enable-tool",
-                "extensions:disable-tool", "agent:parse",
+                "extensions:disable-tool", "extensions:set-reminder-policy",
+                "agent:parse",
                 "agent:prepare", "diagnostics:agent", "terminal:start"
             ]) {
                 ipcMain.removeHandler(channel);

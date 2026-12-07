@@ -235,6 +235,43 @@ async function verifySkillAttachmentsWorkspace() {
     equal(history.getReminderReport(reminded.id, reminded.raw, reminded.processed).entries[0].content,
         "Use guarded file tools when appropriate.", "Historical guidance changed after retrieval.");
 
+    // Exercise the real authorized Menu IPC, not a renderer-only mock.
+    const panel = get("extensionPanel");
+    const wasOpen = panel.open;
+    panel.open = true;
+    get("refreshExtensions").click();
+
+    const globalSwitch = () => panel.querySelector('[aria-label="Contextual reminders"]');
+    const individualSwitch = () => panel.querySelector('[aria-label="Reminder prefer-guarded-file-tools"]');
+
+    async function waitPolicy(globalEnabled, individuallyEnabled) {
+        await until(() => globalSwitch()?.getAttribute("aria-checked") === String(globalEnabled)
+            && individualSwitch()?.getAttribute("aria-checked") === String(individuallyEnabled)
+            && !globalSwitch().disabled && !individualSwitch().disabled && !get("refreshExtensions").disabled,
+        "Reminder Menu policy did not settle.");
+    }
+
+    await waitPolicy(true, true);
+    globalSwitch().click();
+    await waitPolicy(false, true);
+    individualSwitch().click();
+    await waitPolicy(false, false);
+    globalSwitch().click();
+    await waitPolicy(true, false);
+    individualSwitch().click();
+    await waitPolicy(true, true);
+
+    const row = panel.querySelector('[data-reminder-id="prefer-guarded-file-tools"]');
+    assert(row.textContent.includes("Cooldown: 3 runs"), "Reminder definition omitted its cooldown.");
+    assert(!Array.from(row.querySelectorAll("button")).some(button =>
+        ["Review", "Enable", "Disable"].includes(button.textContent)),
+    "Reminder exposed executable approval controls.");
+
+    panel.open = wasOpen;
+    equal(output.value, reminded.processed, "Changing policy altered historical output.");
+    equal(history.getReminderReport(reminded.id, reminded.raw, reminded.processed), retainedReport,
+        "Changing policy replaced the historical reminder snapshot.");
+
     results.push("History isolates skill attachments and preserves retained versions until explicit reattachment or removal");
 
     return results;
@@ -274,6 +311,14 @@ async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory
     bundle("testing", "Regression testing workflow.", "Testing instructions.");
 
     config.save({ skills });
+
+    const reminder = path.join(config.load().roots.reminders, "prefer-guarded-file-tools");
+    fs.mkdirSync(reminder, { recursive: true });
+    fs.writeFileSync(path.join(reminder, "extension.json"), JSON.stringify({
+        version: 1, kind: "reminders", id: "prefer-guarded-file-tools",
+        definition: { detector: "native-file-tool", cooldownRuns: 3 }
+    }));
+    fs.writeFileSync(path.join(reminder, "reminder.md"), "Use guarded file tools when appropriate.");
 
     const ipc = registerSkillIpc(ipcMain, {
         service: createSkillService({ config }),
@@ -346,6 +391,12 @@ async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory
     }
     assert.equal(copies[7], "PROCESSED_SECOND\n");
     assert.equal(ipc.isBusy(), false);
+
+    const policy = config.reminderPolicy.load();
+    assert.equal(policy.enabled, true);
+    assert.deepEqual(policy.disabledIds, []);
+    assert.ok(policy.revision, "Reminder switches did not persist a policy revision.");
+    assert.deepEqual(policy.deliveries, [], "Menu operations must not claim reminder deliveries.");
 
     return results;
 }

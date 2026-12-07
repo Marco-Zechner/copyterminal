@@ -167,7 +167,7 @@
         }
 
         function render(result) {
-            const { settings, catalogs, toolMenu } = result;
+            const { settings, catalogs, toolMenu, reminderMenu } = result;
 
             if (!toolMenu || !Array.isArray(toolMenu.rows)) {
                 throw new Error("Missing tool management snapshot.");
@@ -177,7 +177,9 @@
             groups.replaceChildren();
 
             for (const kind of KINDS) {
-                const catalog = kind === "tools" ? { ...toolMenu, entries: toolMenu.rows } : catalogs[kind];
+                const catalog = kind === "tools" ? { ...toolMenu, entries: toolMenu.rows }
+                    : kind === "reminders" && reminderMenu ? { ...catalogs.reminders, entries: reminderMenu.entries }
+                    : catalogs[kind];
                 const section = element("section", "", "allowed-roots-body extension-section");
 
                 section.setAttribute("aria-label", LABELS[kind]);
@@ -197,6 +199,21 @@
                     button("Reset", settings.overrides[kind] !== null, () => change(kind, "resetExtensionRoot"))
                 );
                 section.append(locationActions);
+                if (kind === "reminders") {
+                    const policy = reminderMenu?.policy;
+                    if (policy) {
+                        const actions = element("div", "", "extension-location-actions");
+                        const toggle = button(policy.enabled ? "Disable all reminders" : "Enable all reminders", true,
+                            () => run(async () => check(await api.setReminderPolicy({ enabled: !policy.enabled })), "Updating reminder policy..."));
+                        toggle.setAttribute("role", "switch");
+                        toggle.setAttribute("aria-checked", String(policy.enabled));
+                        toggle.setAttribute("aria-label", "Contextual reminders");
+                        actions.append(toggle);
+                        section.append(actions);
+                    } else {
+                        section.append(element("div", "Reminder settings unavailable.", "extension-diagnostic"));
+                    }
+                }
 
                 if (kind === "tools" && catalogs.tools.status === "missing" && catalog.status !== "missing") {
                     section.append(element("div", "Standalone Tools folder does not exist.", "side-card-text"));
@@ -224,13 +241,15 @@
                 for (const entry of catalog.entries) {
                     const item = element("div", "", "side-card-text extension-entry");
                     const isTool = kind === "tools";
-                    const name = element("strong", (isTool ? entry.id : entry.manifest?.id) ?? entry.relativePath);
+                    const name = element("strong", (isTool || kind === "reminders" ? entry.id ?? entry.manifest?.id : entry.manifest?.id) ?? entry.relativePath);
                     const validation = isTool ? entry.definitionStatus : entry.status;
 
                     item.setAttribute("role", "listitem");
                     item.title = entry.directory;
                     const badges = element("div", "", "extension-badges");
-                    const validationBadge = element("span", STATUS_LABELS[validation] ?? validation, "extension-badge");
+                    const validationLabel = kind === "reminders" && validation === "invalid-definition"
+                        ? "Invalid reminder definition" : STATUS_LABELS[validation] ?? validation;
+                    const validationBadge = element("span", validationLabel, "extension-badge");
                     validationBadge.dataset.state = validation;
                     badges.append(validationBadge);
                     item.append(name, badges);
@@ -282,6 +301,23 @@
                                 toggle.setAttribute("aria-label", `Approval for ${entry.id}`);
                                 item.append(toggle);
                             }
+                        }
+                    }
+
+                    if (kind === "reminders" && entry.status === "definition-ready" && entry.definition) {
+                        const policy = reminderMenu?.policy;
+                        item.dataset.reminderId = entry.id;
+                        item.append(element("div", `Detector: ${entry.definition.detector} · Priority: ${entry.definition.priority} · Cooldown: ${entry.definition.cooldownRuns} runs`, "extension-relative-path"));
+                        if (policy) {
+                            const enabled = !policy.disabledIds.includes(entry.id);
+                            item.append(element("div", !enabled ? "Individually disabled"
+                                : policy.enabled ? "Enabled" : "Enabled individually; globally disabled", "extension-relative-path"));
+                            const toggle = button(enabled ? "Disable reminder" : "Enable reminder", true,
+                                () => run(async () => check(await api.setReminderPolicy({ id: entry.id, enabled: !enabled })), "Updating reminder policy..."));
+                            toggle.setAttribute("role", "switch");
+                            toggle.setAttribute("aria-checked", String(enabled));
+                            toggle.setAttribute("aria-label", `Reminder ${entry.id}`);
+                            item.append(toggle);
                         }
                     }
 

@@ -189,5 +189,6 @@ function createReminderService({ config }) {
 }
 
 module.exports = {
-    createReminderService, MAX_REMINDER_BYTES, REMINDER_FILENAME
+    createReminderService, MAX_REMINDER_BYTES, REMINDER_FILENAME,
+    describeReminderCandidate: describe
 };

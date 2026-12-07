@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const { EXTENSION_KINDS } = require("./config");
 const { buildExtensionCatalog } = require("./catalog");
+const { describeReminderCandidate } = require("./reminder-service");
 
 function assertKind(kind) {
     if (!EXTENSION_KINDS.includes(kind)) {
@@ -28,10 +29,21 @@ function createExtensionActions({ config, chooseDirectory, assertCanChange = () 
             throw new Error("Extension locations changed during discovery. Refresh and try again.");
         }
 
-        return Object.freeze({
-            settings,
-            catalogs: Object.freeze(Object.fromEntries(results))
+        const catalogs = Object.freeze(Object.fromEntries(results));
+        let policy = null;
+        try {
+            const observed = config.reminderPolicy.load();
+            policy = Object.freeze({ enabled: observed.enabled, disabledIds: observed.disabledIds });
+        } catch {
+            // A damaged reminder policy must not prevent tool management
+            // or directory selection. Evaluation also fails closed.
+        }
+        const reminderMenu = Object.freeze({
+            policy,
+            entries: Object.freeze(catalogs.reminders.entries.map(describeReminderCandidate))
         });
+
+        return Object.freeze({ settings, catalogs, reminderMenu });
     }
 
     async function withChange(kind, operation) {
@@ -97,7 +109,38 @@ function createExtensionActions({ config, chooseDirectory, assertCanChange = () 
         });
     }
 
-    return Object.freeze({ load, chooseRoot, resetRoot, createRoot });
+    async function setReminderPolicy(request) {
+        if (!request || typeof request !== "object" || Array.isArray(request)
+            || typeof request.enabled !== "boolean"
+            || Object.keys(request).some(key => !["id", "enabled"].includes(key))
+            || !Object.hasOwn(request, "enabled")) {
+            throw new Error("Invalid reminder setting request.");
+        }
+
+        return withChange("reminders", async () => {
+            if (Object.hasOwn(request, "id")) {
+                const settings = config.load();
+                const catalog = await buildCatalog("reminders", settings.roots.reminders);
+                assertCanChange();
+                const current = config.load();
+                if (current.roots.reminders !== settings.roots.reminders
+                    || current.overrides.reminders !== settings.overrides.reminders) {
+                    throw new Error("Reminders location changed. Refresh and retry.");
+                }
+                const matches = catalog.entries.filter(entry => entry.manifest?.id === request.id);
+                if (!catalog.complete || matches.length !== 1
+                    || describeReminderCandidate(matches[0]).status !== "definition-ready") {
+                    throw new Error("Reminder is not uniquely definition-ready.");
+                }
+                config.reminderPolicy.setReminderEnabled(request.id, request.enabled);
+            } else {
+                config.reminderPolicy.setGlobalEnabled(request.enabled);
+            }
+            return { reminderPolicyChanged: true };
+        });
+    }
+
+    return Object.freeze({ load, chooseRoot, resetRoot, createRoot, setReminderPolicy });
 }
 
 function registerExtensionIpc(ipcMain, actions, { toolMenu, authorizeSender, onRegistryChanged = () => {} } = {}) {
@@ -162,7 +205,8 @@ function registerExtensionIpc(ipcMain, actions, { toolMenu, authorizeSender, onR
         "extensions:create-root": kind => changeLocation(actions.createRoot, kind),
         "extensions:review-tool": id => manageTool(toolMenu.review, id),
         "extensions:enable-tool": id => manageTool(toolMenu.enable, id),
-        "extensions:disable-tool": id => manageTool(toolMenu.disable, id)
+        "extensions:disable-tool": id => manageTool(toolMenu.disable, id),
+        "extensions:set-reminder-policy": request => actions.setReminderPolicy(request)
     };
 
     for (const [channel, action] of Object.entries(handlers)) {

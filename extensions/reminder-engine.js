@@ -3,6 +3,7 @@ const { isDeepStrictEqual } = require("node:util");
 
 const { createReminderService } = require("./reminder-service");
 const { detectNativeFileTool } = require("./reminder-native-file-tool");
+const { isEligible } = require("./reminder-policy");
 
 const MAX_RECORDS = 4096;
 const MAX_NATIVE_CANDIDATES = 8;
@@ -92,6 +93,7 @@ function sameInstallation(catalog, candidate, document) {
 function createReminderEngine({
     config,
     service,
+    policy = config?.reminderPolicy,
     detect = detectNativeFileTool,
     timeoutMs = MAX_EVALUATION_MS
 } = {}) {
@@ -156,8 +158,10 @@ function createReminderEngine({
 
             const selected = collectCandidates(records);
             limited = selected.limited;
+            const observedPolicy = policy?.beginRun();
+            check();
 
-            if (!selected.candidates.length) return report();
+            if (observedPolicy?.enabled === false || !selected.candidates.length) return report();
 
             let catalog;
 
@@ -178,7 +182,8 @@ function createReminderEngine({
             const matching = catalog.entries
                 .filter(row => row.status === "definition-ready"
                     && row.definition?.detector === "native-file-tool"
-                    && isReminderId(row.id))
+                    && isReminderId(row.id)
+                    && (!policy || isEligible(observedPolicy, catalog.canonicalRoot, row.id, row.definition.cooldownRuns)))
                 .sort((first, second) => second.definition.priority - first.definition.priority
                     || compareText(first.id, second.id));
 
@@ -262,6 +267,18 @@ function createReminderEngine({
             }
 
             check();
+
+            if (policy && entries.length) {
+                // Recheck the configured root before claiming guidance.
+                // Claims are synchronous and locked; no further asynchronous
+                // work occurs between a successful claim and report creation.
+                if (config && config.load().roots.reminders !== catalog.root) {
+                    throw new Error("Reminder location changed before delivery.");
+                }
+                const claimed = new Set(policy.claim(observedPolicy, catalog.canonicalRoot, entries));
+                entries.splice(0, entries.length, ...entries.filter(entry => claimed.has(entry.id)));
+            }
+
             return report();
         } catch {
             // Cancellation discards partial observations rather than

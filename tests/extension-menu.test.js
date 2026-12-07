@@ -2,6 +2,45 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createExtensionMenu } = require("../ui/extension-menu");
 
+test("Reminder controls reflect persisted policy without exposing executable approval actions", async () => {
+    const f = fixture();
+    const id = "prefer-guarded-file-tools";
+    f.current.catalogs.reminders.status = "ready";
+    f.current.reminderMenu = {
+        policy: { enabled: true, disabledIds: [] },
+        entries: [{ id, directory: "/reminders/example", relativePath: "example",
+            status: "definition-ready", diagnostics: [],
+            definition: { detector: "native-file-tool", priority: 50, cooldownRuns: 3 } }]
+    };
+    f.api.setReminderPolicy = async request => {
+        f.calls.push(["reminder-policy", request]);
+        const policy = f.current.reminderMenu.policy;
+        if (request.id) policy.disabledIds = request.enabled ? [] : [request.id];
+        else policy.enabled = request.enabled;
+        return { ok: true, reminderPolicyChanged: true };
+    };
+
+    await f.menu.refresh();
+    assert.match(texts(f.section("reminders")), /Cooldown: 3 runs/);
+    const global = f.button("reminders", "Disable all reminders");
+    assert.equal(global.attributes["aria-checked"], "true");
+    await global.fire("click");
+    assert.equal(f.button("reminders", "Enable all reminders").attributes["aria-checked"], "false");
+    assert.match(texts(f.section("reminders")), /globally disabled/);
+    await f.button("reminders", "Disable reminder").fire("click");
+    assert.equal(f.button("reminders", "Enable reminder").attributes["aria-checked"], "false");
+    assert.match(texts(f.section("reminders")), /Individually disabled/);
+    assert.equal(descendants(f.section("reminders")).some(node =>
+        node.tagName === "button" && ["Review", "Enable", "Disable"].includes(node.textContent)), false);
+    assert.deepEqual(f.calls.filter(call => call[0] === "reminder-policy"), [
+        ["reminder-policy", { enabled: false }], ["reminder-policy", { id, enabled: false }]
+    ]);
+
+    f.current.reminderMenu.policy = null;
+    await f.menu.refresh();
+    assert.match(texts(f.section("reminders")), /Reminder settings unavailable/);
+});
+
 const KINDS = ["tools", "skills", "reminders"];
 
 class Element {

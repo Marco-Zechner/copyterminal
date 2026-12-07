@@ -192,7 +192,8 @@ function createExtensionConfig(sharedDataDirectory) {
         return withConfigLock(file, () => saveUnlocked(validated));
     }
 
-    return Object.freeze({ load, save });
+    const reminderPolicy = require("./reminder-policy").createReminderPolicy(dataDirectory);
+    return Object.freeze({ load, save, reminderPolicy });
 }
 
 module.exports = {

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     reviewExtensionTool: selectionId => ipcRenderer.invoke("extensions:review-tool", selectionId),
     enableExtensionTool: selectionId => ipcRenderer.invoke("extensions:enable-tool", selectionId),
     disableExtensionTool: selectionId => ipcRenderer.invoke("extensions:disable-tool", selectionId),
+    setReminderPolicy: request => ipcRenderer.invoke("extensions:set-reminder-policy", request),
     listSkills: request => ipcRenderer.invoke("skills:list", request),
     searchSkills: request => ipcRenderer.invoke("skills:search", request),
     getSkill: request => ipcRenderer.invoke("skills:get", request),
