@@ -118,6 +118,24 @@
         return retained;
     }
 
+    function select(report, excludedIds = []) {
+        const retained = snapshot(report);
+        if (!Array.isArray(excludedIds) || excludedIds.length > MAX_ENTRIES
+            || new Set(excludedIds).size !== excludedIds.length
+            || excludedIds.some(id => !retained?.entries.some(entry => entry.id === id))) {
+            throw new Error("Invalid contextual reminder selection.");
+        }
+
+        if (!retained || !excludedIds.length) return retained;
+
+        const excluded = new Set(excludedIds);
+        return Object.freeze({
+            entries: Object.freeze(retained.entries.filter(entry => !excluded.has(entry.id))),
+            diagnostics: Object.freeze(retained.diagnostics.filter(item => !excluded.has(item.id))),
+            limited: retained.limited
+        });
+    }
+
     function composeCopy(transcript, report) {
         if (typeof transcript !== "string") throw new Error("Expected an execution transcript.");
 
@@ -131,7 +149,7 @@
     }
 
     const api = Object.freeze({
-        BEGIN, END, MAX_ENTRIES, MAX_CONTEXT_BYTES, snapshot, composeCopy
+        BEGIN, END, MAX_ENTRIES, MAX_CONTEXT_BYTES, snapshot, select, composeCopy
     });
 
     if (typeof module === "object" && module.exports) module.exports = api;

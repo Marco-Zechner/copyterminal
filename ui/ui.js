@@ -1578,9 +1578,12 @@
         void gitStatusController?.refresh();
         finishRunOutput();
         window.RunHistory.setFileRegistration(fileRegistration);
+        // Agent settlement is authoritative, even if Stop was requested
+        // while advisory evaluation or completion delivery was pending.
+        const completionSignal = state.mode === "agent" || !state.stopRequested ? signal : "stopped";
         window.RunHistory.finish({
-            code, signal: state.stopRequested ? "stopped" : signal, testResults, interactionArchive,
-            reminderReport: state.stopRequested ? undefined : reminderReport
+            code, signal: completionSignal, testResults, interactionArchive,
+            reminderReport: completionSignal ? undefined : reminderReport
         });
 
         // History finalizes partial Shell lines and execution states
@@ -1589,7 +1592,7 @@
 
         setRunning(false);
 
-        if (state.stopRequested) {
+        if (completionSignal === "stopped") {
             setStatus("Stopped");
         } else if (code === 0) {
             setStatus("Finished · exit 0", "success");
@@ -2579,9 +2582,26 @@
         return window.RunHistory.getFileRegistration(state.displayedHistoryId);
     }
 
-    function getDisplayedReminderReport() {
+    function getDisplayedReminderSelection() {
         if (state.isRunning || state.displayedHistoryId === null) return null;
-        return window.RunHistory.getReminderReport(state.displayedHistoryId, state.rawOutput, state.processedOutput);
+        return window.RunHistory.getReminderSelection(state.displayedHistoryId, state.rawOutput, state.processedOutput);
+    }
+
+    function getDisplayedReminderTarget() {
+        if (state.preparing || state.viewBusy || fileOperation) return null;
+        const selection = getDisplayedReminderSelection();
+        return selection?.report.entries.length ? { id: state.displayedHistoryId, ...selection } : null;
+    }
+
+    function refreshReminderControl() {
+        const button = $("reminderViewerButton");
+        const selection = getDisplayedReminderSelection();
+        const total = selection?.report.entries.length ?? 0;
+        const included = total - (selection?.excludedIds.length ?? 0);
+        button.hidden = total === 0;
+        button.disabled = !getDisplayedReminderTarget();
+        button.textContent = total === included ? `Reminders (${total})` : `Reminders (${included}/${total})`;
+        button.title = "View contextual reminders and choose which ones Copy includes.";
     }
 
     function getDisplayedSkillAttachments() {
@@ -2596,6 +2616,7 @@
     }
 
     function refreshSkillControl() {
+        refreshReminderControl();
         const button = $("skillAttachmentsButton");
         const target = getDisplayedSkillTarget();
         const count = getDisplayedSkillAttachments()?.length ?? 0;
@@ -2748,12 +2769,29 @@
     $("skillAttachmentsButton").addEventListener("click", () => {
         if (!skillBrowser.open()) setStatus("Skills are unavailable or another retrieval is finishing.", "error");
     });
+    $("reminderViewerButton").addEventListener("click", () => {
+        const target = getDisplayedReminderTarget();
+        if (!target) return;
+
+        window.ReminderViewer.open(document, target, {
+            getTarget: getDisplayedReminderTarget,
+            setIncluded(id, included) {
+                const current = getDisplayedReminderTarget();
+                if (current?.id !== target.id || current.report !== target.report) return false;
+                const changed = window.RunHistory.setReminderIncluded(
+                    target.id, state.rawOutput, state.processedOutput, id, included);
+                if (changed) refreshReminderControl();
+                return changed;
+            }
+        });
+    });
     refreshSkillControl();
 
     copyButton.addEventListener("click", async () => {
         const transcript = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
         const attachments = getDisplayedSkillAttachments() ?? [];
-        const reminders = getDisplayedReminderReport();
+        const selection = getDisplayedReminderSelection();
+        const reminders = selection ? window.ReminderContext.select(selection.report, selection.excludedIds) : null;
         const text = window.ReminderContext.composeCopy(window.SkillAttachments.composeCopy(transcript, attachments), reminders);
 
         if (!text) {

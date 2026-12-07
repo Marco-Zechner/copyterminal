@@ -235,6 +235,46 @@ async function verifySkillAttachmentsWorkspace() {
     equal(history.getReminderReport(reminded.id, reminded.raw, reminded.processed).entries[0].content,
         "Use guarded file tools when appropriate.", "Historical guidance changed after retrieval.");
 
+    const viewer = get("reminderViewerButton");
+    assert(!viewer.hidden && !viewer.disabled, "Historical reminder viewer is unavailable.");
+    equal(viewer.textContent, "Reminders (1)", "Incorrect reminder count.");
+    viewer.click();
+    const reminderDialog = get("reminderViewer");
+    assert(reminderDialog?.open, "Reminder viewer did not open.");
+    assert(reminderDialog.textContent.includes("Invocation 1"), "Viewer omitted trigger identity.");
+    assert(reminderDialog.textContent.includes("Use guarded file tools when appropriate."), "Viewer omitted retained guidance.");
+    const checkbox = reminderDialog.querySelector('[data-reminder-include="prefer-guarded-file-tools"]');
+    assert(checkbox?.checked, "Reminder was not included by default.");
+    checkbox.click();
+    equal(viewer.textContent, "Reminders (0/1)", "Suppression count did not update.");
+    equal(history.getReminderSelection(reminded.id, reminded.raw, reminded.processed).excludedIds[0],
+        "prefer-guarded-file-tools", "History did not retain the suppression.");
+    equal(history.getReminderReport(reminded.id, reminded.raw, reminded.processed), retainedReport, "Suppression replaced the original observation.");
+    equal(history.setReminderIncluded(reminded.id, "wrong transcript", reminded.processed, "prefer-guarded-file-tools", true),
+        false, "Mismatched output changed reminder selection.");
+    equal(history.setReminderIncluded(reminded.id, reminded.raw, reminded.processed, "missing-reminder", false),
+        false, "Unknown reminder changed the selection.");
+    get("reminderViewerClose").click();
+    await until(() => !get("reminderViewer"), "Viewer did not close.");
+    equal(output.value, reminded.processed, "Suppression modified output.");
+    await copy("Output copied");
+    get("rawOutputMode").click();
+    await until(() => output.value === reminded.raw, "Suppression modified Raw output.");
+    await copy("Output copied");
+
+    await load(second);
+    assert(viewer.hidden && viewer.disabled, "Reminder viewer leaked into another History entry.");
+    await load(reminded);
+    equal(viewer.textContent, "Reminders (0/1)", "Historical suppression was lost.");
+    viewer.click();
+    const restored = get("reminderViewer").querySelector('[data-reminder-include="prefer-guarded-file-tools"]');
+    assert(!restored.checked, "Viewer did not restore suppression.");
+    restored.click();
+    equal(viewer.textContent, "Reminders (1)", "Reinclusion did not update count.");
+    get("reminderViewerClose").click();
+    await until(() => !get("reminderViewer"), "Viewer did not close after reinclusion.");
+    await copy("Output and contextual reminders copied");
+
     // Exercise the real authorized Menu IPC, not a renderer-only mock.
     const panel = get("extensionPanel");
     const wasOpen = panel.open;
@@ -372,7 +412,7 @@ async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory
     }
 
     assert.equal(results.length, 2);
-    assert.equal(copies.length, 8);
+    assert.equal(copies.length, 11);
     verifyCopy(copies[0], "PROCESSED_FIRST\n", original);
     verifyCopy(copies[1], "RAW_FIRST\n", original);
     assert.equal(copies[2], "PROCESSED_SECOND\n");
@@ -390,6 +430,9 @@ async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory
         assert.equal(payload.entries[0].trigger.ordinal, 1);
     }
     assert.equal(copies[7], "PROCESSED_SECOND\n");
+    assert.equal(copies[8], "PROCESSED_REMINDER\n");
+    assert.equal(copies[9], "RAW_REMINDER\n");
+    assert.equal(copies[10], copies[5], "Reinclusion did not restore the original copied context.");
     assert.equal(ipc.isBusy(), false);
 
     const policy = config.reminderPolicy.load();

@@ -1629,6 +1629,26 @@
         return entry?.reminderReport ?? null;
     }
 
+    function getReminderSelection(entryId, raw, processed) {
+        const entry = completedOutput(entryId, raw, processed);
+        if (!entry?.reminderReport) return null;
+        return Object.freeze({
+            report: entry.reminderReport,
+            excludedIds: entry.excludedReminderIds ?? Object.freeze([])
+        });
+    }
+
+    function setReminderIncluded(entryId, raw, processed, id, included) {
+        const entry = completedOutput(entryId, raw, processed);
+        if (typeof included !== "boolean" || !entry?.reminderReport?.entries.some(row => row.id === id)) return false;
+
+        const excluded = new Set(entry.excludedReminderIds ?? []);
+        if (included) excluded.delete(id);
+        else excluded.add(id);
+        entry.excludedReminderIds = Object.freeze(entry.reminderReport.entries.filter(row => excluded.has(row.id)).map(row => row.id));
+        return true;
+    }
+
     function getSkillAttachments(entryId, raw, processed) {
         const entry = completedOutput(entryId, raw, processed);
         return entry ? entry.skillAttachments ?? Object.freeze([]) : null;
@@ -1984,6 +2004,8 @@
         getFileRegistration,
         getSkillAttachments,
         getReminderReport,
+        getReminderSelection,
+        setReminderIncluded,
         setSkillAttachments,
         getOutputTarget,
         init(callback, navigationCallback = null) {
