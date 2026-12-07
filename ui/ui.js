@@ -1571,7 +1571,7 @@
             return;
         }
 
-        const { code, signal, gitTracking, testResults, interactionArchive, fileRegistration } = result;
+        const { code, signal, gitTracking, testResults, interactionArchive, fileRegistration, reminderReport } = result;
 
         finishShellRun({ code, signal, gitTracking });
 
@@ -1579,7 +1579,8 @@
         finishRunOutput();
         window.RunHistory.setFileRegistration(fileRegistration);
         window.RunHistory.finish({
-            code, signal: state.stopRequested ? "stopped" : signal, testResults, interactionArchive
+            code, signal: state.stopRequested ? "stopped" : signal, testResults, interactionArchive,
+            reminderReport: state.stopRequested ? undefined : reminderReport
         });
 
         // History finalizes partial Shell lines and execution states
@@ -2578,6 +2579,11 @@
         return window.RunHistory.getFileRegistration(state.displayedHistoryId);
     }
 
+    function getDisplayedReminderReport() {
+        if (state.isRunning || state.displayedHistoryId === null) return null;
+        return window.RunHistory.getReminderReport(state.displayedHistoryId, state.rawOutput, state.processedOutput);
+    }
+
     function getDisplayedSkillAttachments() {
         if (state.isRunning || state.displayedHistoryId === null) return null;
         return window.RunHistory.getSkillAttachments(state.displayedHistoryId, state.rawOutput, state.processedOutput);
@@ -2747,7 +2753,8 @@
     copyButton.addEventListener("click", async () => {
         const transcript = state.outputView === "raw" ? state.rawOutput : state.processedOutput;
         const attachments = getDisplayedSkillAttachments() ?? [];
-        const text = window.SkillAttachments.composeCopy(transcript, attachments);
+        const reminders = getDisplayedReminderReport();
+        const text = window.ReminderContext.composeCopy(window.SkillAttachments.composeCopy(transcript, attachments), reminders);
 
         if (!text) {
             setStatus("Output is empty");
@@ -2757,7 +2764,11 @@
         try {
             const result = await window.copyTerminal.copy(text);
             if (result?.ok === false) throw new Error(result.error || "Clipboard copy failed.");
-            setStatus(attachments.length ? "Output and attached skills copied" : "Output copied", "success");
+            const message = reminders?.entries.length
+                ? (attachments.length ? "Output, attached skills and contextual reminders copied"
+                    : "Output and contextual reminders copied")
+                : (attachments.length ? "Output and attached skills copied" : "Output copied");
+            setStatus(message, "success");
         } catch {
             setStatus("Copy failed", "error");
         }

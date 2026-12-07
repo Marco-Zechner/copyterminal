@@ -1624,6 +1624,11 @@
             && entry.rawOutput === raw && entry.processedOutput === processed ? entry : null;
     }
 
+    function getReminderReport(entryId, raw, processed) {
+        const entry = completedOutput(entryId, raw, processed);
+        return entry?.reminderReport ?? null;
+    }
+
     function getSkillAttachments(entryId, raw, processed) {
         const entry = completedOutput(entryId, raw, processed);
         return entry ? entry.skillAttachments ?? Object.freeze([]) : null;
@@ -1840,12 +1845,21 @@
         return { sessions, omittedSessions };
     }
 
-    function finish({ code, signal, testResults, interactionArchive, hotfixPublication }) {
+    function finish({ code, signal, testResults, interactionArchive, hotfixPublication, reminderReport }) {
         if (!current) return;
 
         const entry = current;
 
         entry.interactionArchive = retainInteractionArchive(entry, interactionArchive);
+
+        if (entry.mode === "agent" && reminderReport) {
+            try {
+                entry.reminderReport = window.ReminderContext.snapshot(reminderReport);
+            } catch {
+                // Malformed advisory context must not prevent History
+                // from finalizing an otherwise valid execution.
+            }
+        }
 
         entry.code = code;
         entry.signal = signal;
@@ -1969,6 +1983,7 @@
         setFileRegistration,
         getFileRegistration,
         getSkillAttachments,
+        getReminderReport,
         setSkillAttachments,
         getOutputTarget,
         init(callback, navigationCallback = null) {

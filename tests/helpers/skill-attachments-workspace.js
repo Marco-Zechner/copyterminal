@@ -36,7 +36,7 @@ async function verifySkillAttachmentsWorkspace() {
         }
     }
 
-    async function createHistory(label, raw, processed) {
+    async function createHistory(label, raw, processed, reminderReport) {
         const source = ["@agent-" + "start", `~~:echo ${label}`, "@agent-" + "end"].join("\n");
         const parsed = await api.parseAgentInput(source);
         assert(parsed.ok, parsed.error || "Fixture input did not parse.");
@@ -51,7 +51,7 @@ async function verifySkillAttachmentsWorkspace() {
         equal(history.getSkillAttachments(id, "", ""), null, "Running entry exposed attachments.");
 
         history.appendOutput(raw, "ui", processed);
-        history.finish({ code: 0, signal: null });
+        history.finish({ code: 0, signal: null, reminderReport });
 
         return { id, source, raw, processed };
     }
@@ -195,6 +195,46 @@ async function verifySkillAttachmentsWorkspace() {
 
     equal(output.value, first.processed, "Removing context changed original output.");
 
+    const report = {
+        entries: [{
+            id: "prefer-guarded-file-tools", detector: "native-file-tool",
+            priority: 50, cooldownRuns: 3,
+            content: "Use guarded file tools when appropriate.",
+            bytes: 40,
+            sha256: "e8ac3f7ea73dfcafca3e46510bc32c0083c28fd58b2ff6c9463ced5b422c8d0a",
+            trigger: {
+                ordinal: 1, tool: "bash", operation: "write-text",
+                suggestedTools: ["write", "replace"], reason: "A simple literal text write."
+            }
+        }],
+        diagnostics: [], limited: false
+    };
+
+    const reminded = await createHistory("REMINDER_CONTEXT", "RAW_REMINDER\n", "PROCESSED_REMINDER\n", report);
+    const retainedReport = history.getReminderReport(reminded.id, reminded.raw, reminded.processed);
+
+    equal(retainedReport.entries[0].content, report.entries[0].content, "History omitted contextual guidance.");
+    assert(Object.isFrozen(retainedReport.entries[0]), "Reminder History snapshot is mutable.");
+    equal(history.getReminderReport(reminded.id, "wrong transcript", reminded.processed), null,
+        "Mismatching output exposed contextual reminders.");
+
+    report.entries[0].content = "Modified later.";
+    await load(reminded);
+    await copy("Output and contextual reminders copied");
+
+    get("rawOutputMode").click();
+    await until(() => output.value === reminded.raw, "Reminder attachment changed Raw output.");
+    await copy("Output and contextual reminders copied");
+
+    await load(second);
+    equal(history.getReminderReport(second.id, second.raw, second.processed), null,
+        "Reminder context leaked into another History entry.");
+    await copy("Output copied");
+
+    await load(reminded);
+    equal(history.getReminderReport(reminded.id, reminded.raw, reminded.processed).entries[0].content,
+        "Use guarded file tools when appropriate.", "Historical guidance changed after retrieval.");
+
     results.push("History isolates skill attachments and preserves retained versions until explicit reattachment or removal");
 
     return results;
@@ -287,12 +327,24 @@ async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory
     }
 
     assert.equal(results.length, 2);
-    assert.equal(copies.length, 5);
+    assert.equal(copies.length, 8);
     verifyCopy(copies[0], "PROCESSED_FIRST\n", original);
     verifyCopy(copies[1], "RAW_FIRST\n", original);
     assert.equal(copies[2], "PROCESSED_SECOND\n");
     verifyCopy(copies[3], "PROCESSED_FIRST\n", updated);
     assert.equal(copies[4], "PROCESSED_FIRST\n");
+    const reminderModel = require("../../ui/reminder-context");
+    for (const [index, transcript] of [[5, "PROCESSED_REMINDER\n"], [6, "RAW_REMINDER\n"]]) {
+        const copied = copies[index];
+        assert.ok(copied.startsWith(transcript + reminderModel.BEGIN));
+        assert.ok(copied.endsWith(reminderModel.END));
+        const payload = JSON.parse(copied.slice(transcript.length + reminderModel.BEGIN.length, -reminderModel.END.length));
+        assert.equal(payload.kind, "contextual-reminders");
+        assert.equal(payload.entries.length, 1);
+        assert.equal(payload.entries[0].content, "Use guarded file tools when appropriate.");
+        assert.equal(payload.entries[0].trigger.ordinal, 1);
+    }
+    assert.equal(copies[7], "PROCESSED_SECOND\n");
     assert.equal(ipc.isBusy(), false);
 
     return results;

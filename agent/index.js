@@ -5,6 +5,7 @@ const { diagnoseAgent } = require("./diagnostics");
 const registry = require("./tools/registry");
 const { createToolExecutionAdapters } = require("../extensions/tool-execution");
 const { createToolHelpSnapshot } = require("../extensions/tool-help");
+const { createReminderEngine } = require("../extensions/reminder-engine");
 
 const tools = Object.freeze(Object.fromEntries(
     registry.toolNames.map(name => [name, require(`./tools/${name}`)])
@@ -37,7 +38,9 @@ function createService({ definitions = new Map(), selectedTools = tools } = {}) 
         return textProcessor.run({
             input: parsed.modules, cwd, tools: executionTools, appVersion, appStartedAt,
             runtimeInfo, onOutput, onExit, getGitTracking, rootAuthorization,
-            prepareGitTracking, onInputReady, onFileRegistered, nativeInteraction
+            prepareGitTracking, onInputReady, onFileRegistered, nativeInteraction,
+            evaluateReminders: extensionConfig ? (records, context) =>
+                createReminderEngine({ config: extensionConfig }).evaluate(records, context) : undefined
         });
     }
 

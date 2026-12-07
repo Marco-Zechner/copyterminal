@@ -15,6 +15,7 @@ const { getOutputLanguage } = require("../../output-language");
 const { enumerate } = require("../../execution-identity");
 const { createTestResultCapture } = require("../../../test-results/capture");
 const { toolCall, ensureNewline } = require("../../tools/file-utils");
+const { MAX_RECORDS: MAX_REMINDER_RECORDS } = require("../../../extensions/reminder-engine");
 
 
 let activeRun = null;
@@ -97,7 +98,7 @@ function yieldExecution() {
     return new Promise(resolve => setTimeout(resolve, 1));
 }
 
-function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", runtimeInfo, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, onFileRegistered, nativeInteraction = false }) {
+function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknown", runtimeInfo, onOutput, onExit, getGitTracking, rootAuthorization, prepareGitTracking, onInputReady, onFileRegistered, nativeInteraction = false, evaluateReminders }) {
     if (nativeInteraction && typeof onInputReady !== "function") {
         return { ok: false, error: "Native interactive execution requires an input handler." };
     }
@@ -814,6 +815,40 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
         return "done";
     }
 
+    async function collectReminders() {
+        if (typeof evaluateReminders !== "function" || state.stopped) return undefined;
+
+        const controller = new AbortController();
+        state.activeController = controller;
+
+        try {
+            const records = [];
+
+            // Retain at most one extra record so the evaluator can
+            // distinguish a complete observation from a limited one.
+            collect: for (const section of plan.sections) {
+                for (const item of section.items) {
+                    if (!item.id) continue;
+                    records.push({ ordinal: item.ordinal, status: item.status, module: item.module });
+                    if (records.length > MAX_REMINDER_RECORDS) break collect;
+                }
+            }
+
+            const result = await evaluateReminders(records, { signal: controller.signal });
+
+            if (!state.stopped && !controller.signal.aborted && result?.entries?.length) {
+                return result;
+            }
+        } catch {
+            // Advisory evaluation must never replace a settled execution
+            // result or emit a tool failure into the original transcript.
+        } finally {
+            if (state.activeController === controller) state.activeController = null;
+        }
+
+        return undefined;
+    }
+
     async function finish(code, signal, error = null) {
         if (state.finished) return;
         state.finished = true;
@@ -834,6 +869,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
             };
         }
 
+        const reminderReport = signal || state.stopped ? undefined : await collectReminders();
         const finishedAt = Date.now();
         const duration = ((finishedAt - startedAt) / 1000).toFixed(2);
 
@@ -884,7 +920,7 @@ function run({ input, cwd, tools, appVersion = "unknown", appStartedAt = "unknow
 
         if (activeRun === state) activeRun = null;
 
-        onExit({ code, signal });
+        onExit({ code, signal, ...(reminderReport ? { reminderReport } : {}) });
     }
 
     activeRun = state;
