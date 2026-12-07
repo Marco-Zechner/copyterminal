@@ -1,0 +1,13 @@
+{
+    "version": 1,
+    "kind": "tools",
+    "id": "github-repository-info",
+    "definition": {
+        "description": "Inspect the current local Git branch, commit and recognized GitHub origin without network access.",
+        "runtime": "node",
+        "entrypoint": "index.cjs",
+        "platforms": ["win32", "linux"],
+        "arguments": [],
+        "payload": "none"
+    }
+}

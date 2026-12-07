@@ -1,6 +1,6 @@
 # Extension infrastructure
 
-Development contract for Tasks 24A-24C. Explicitly approved dynamic tools are supported by the Agent. Skills and reminders currently have discovery and location management only.
+Development contract for Tasks 24A-24D. Explicitly approved standalone and skill-associated dynamic tools are supported by the Agent. Skills support progressive retrieval and manual context attachments. Reminders currently have shared discovery and location management only.
 
 ## Storage
 
@@ -87,7 +87,7 @@ Catalog construction does not grant trust, validate an executable tool definitio
 
 Catalog results are immutable observations of filesystem state, not immutable copies of the extension files. Further content verification is required before execution or retrieval.
 
-Tools bundled with skills will be integrated into the tools identity namespace during the corresponding implementation phase.
+Tools bundled beneath tools/ within eligible skills share the executable identity namespace with standalone tools. See examples/skills/README.md for a practical combined skill-and-tool example.
 
 ## Application management
 

@@ -1,0 +1,1 @@
+Local Git and GitHub repository workflows: establish repository identity, inspect the current branch and commit, prepare verified development checkpoints, and distinguish local changes from remote publication. Includes an optional read-only github-repository-info tool.
