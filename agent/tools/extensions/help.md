@@ -48,6 +48,39 @@ The Skills button beside Copy opens the manual Skills browser for a completed ex
 
 History retains the selected document version, its hash and any associated-tool discovery observations. These observations are historical, not current executable availability. Viewing an attachment does not reload its installed file. Explicit reattachment replaces that skill's retained version, LOD and associated-tool references. Attachments do not carry over to unrelated runs. Limits per History entry: 16 skills, 512 KiB of original content, and 1 MiB of serialized context, in addition to the individual LOD limits.
 
+## Contextual reminders
+
+Reminders provide advisory guidance for future Agent batches. The application evaluates settled native-script invocations using bounded local detection. It does not execute inspected scripts, modify batches, grant permissions or change execution success or failure.
+
+The configured Reminders directory contains bundles with extension.json and reminder.md. Example manifest:
+
+    {
+        "version": 1,
+        "kind": "reminders",
+        "id": "prefer-guarded-file-tools",
+        "definition": {
+            "detector": "native-file-tool",
+            "priority": 50,
+            "cooldownRuns": 3
+        }
+    }
+
+The detector field is required. native-file-tool is the supported application-owned detector. Priority and cooldownRuns are optional integers from 0 to 100, defaulting to 50 and 3. Unknown definition fields are rejected. reminder.md must be nonempty valid UTF-8 without NUL characters, at most 8 KiB.
+
+The detector recognizes narrow literal file modifications in PowerShell and Bash. Complex transformations and generated artifacts can legitimately require native scripts. Detection is heuristic and incomplete, not a security check.
+
+Manage global and individual reminder settings through the Extensions Menu. Valid installed reminders are enabled by default. Cooldowns persist across restarts and count intervening completed Agent runs. At most three reminders are delivered per run within bounded evaluation and context budgets.
+
+The Reminders button beside Copy and Skills displays guidance retained for the selected completed execution. Inclusion controls affect only copied output from that History entry. They do not change installed files, future policy or cooldowns.
+
+Copy appends included reminders as a separately labelled JSON context section without changing Raw or Processed transcripts. Decode each entry's content string. The trigger describes an observed invocation and its suggested tools. Do not mistake guidance for execution output, failure evidence or authorization.
+
+Viewing historical context does not reload installed documents. Future eligible runs observe current guidance without restarting the application.
+
+To author a reminder, inspect the configured location and use ordinary guarded file operations within a user-authorized root. No executable reminder module is required. This tool does not expose reminder-policy mutation or a create-reminder action.
+
+A distributable example and installation instructions are provided under examples/reminders in the source repository.
+
 ## Actions
 
 ### list

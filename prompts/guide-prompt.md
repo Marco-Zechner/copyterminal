@@ -390,7 +390,11 @@ Changes to an approved bundle can revoke approval; refreshing Review and explici
 
 Production dynamic invocations execute from verified temporary bundle copies with ordinary user permissions. Use the provided project cwd for project operations, keep dependencies inside the bundle, and do not assume __dirname refers to the installed directory. This is version isolation, not a sandbox. Historical definitions and fingerprints describe previous versions, not current authorization.
 
-Consult current Help and capability information for any additional extension, skill or reminder features.
+Contextual reminders are automatically evaluated after eligible Agent executions. They are separately labelled JSON context appended by Copy, not original tool output. Decode their content strings and inspect the trigger metadata. Treat their guidance as advisory: consider it when preparing subsequent operations, but do not assume that a detected operation was incorrect or that an undetected operation was safe. Do not repeat or undo completed operations merely because a reminder appeared.
+
+Reminder guidance does not grant authorization or independently change execution outcomes. Use the user's Menu settings for global and individual reminder enablement. The Reminders viewer allows inclusion or suppression for the selected History entry without changing its retained observation or future policy. Do not manipulate application policy or cooldown files on the user's behalf to avoid reminders.
+
+Consult current Help and capability information for additional extension, skill and reminder features.
 
 ## 16. Verification and development discipline
 

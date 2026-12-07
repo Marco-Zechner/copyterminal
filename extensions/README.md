@@ -1,6 +1,28 @@
 # Extension infrastructure
 
-Development contract for Tasks 24A-24D. Explicitly approved standalone and skill-associated dynamic tools are supported by the Agent. Skills support progressive retrieval and manual context attachments. Reminders currently have shared discovery and location management only.
+Development contract for Tasks 24A-24E. Explicitly approved standalone and skill-associated dynamic tools are supported by the Agent. Skills support progressive retrieval and manual context attachments. Contextual reminders use bounded application-owned detectors and separately retained advisory guidance.
+
+## Contextual reminders
+
+A reminder bundle contains extension.json and reminder.md. Its manifest uses version 1, kind "reminders", a unique portable lowercase ID, and a declarative definition containing detector, optional priority and optional cooldownRuns.
+
+The supported detector is native-file-tool. Priority defaults to 50 and cooldownRuns defaults to 3; both are integers from 0 to 100. Unknown fields and detectors are rejected. Guidance must be nonempty valid UTF-8 without NUL characters, at most 8 KiB. No executable reminder implementation is loaded.
+
+The initial detector recognizes narrow literal file writes, appends and substitutions in native PowerShell and Bash invocations. Bash syntax analysis uses sh-syntax; PowerShell syntax analysis uses its native AST parser in a bounded non-interactive subprocess. Inspected scripts are never executed by the detector. Computed paths, complex scripts and conventional generated artifact locations are deliberately excluded. These heuristics are neither comprehensive nor security enforcement.
+
+Evaluation follows actual Agent tool settlement, outside section deadlines. It inspects at most 4,096 invocation records, eight native candidates and eight guidance retrievals, with a six-second cooperative evaluation deadline. Native source is limited to 32 KiB per candidate. Matching guidance is ordered by descending priority and then ID. A detector observation is reused within the run. At most three reminders and 16 KiB of serialized entries are delivered; the final contextual attachment is limited to 20 KiB. Errors and cancellation suppress advisory results without changing settled execution outcomes.
+
+The Extensions Menu provides persistent global and individual enable settings. Installed valid reminders are enabled by default. Policy is stored separately in reminder-policy.json using configuration locks. Cooldowns count completed Agent runs across application instances sharing the same application data. Individual enable settings follow the reminder ID; cooldowns distinguish installation roots. Policy claims are rechecked under the lock before delivery. A cancelled advisory evaluation may still have advanced the run counter after its tools settled.
+
+Raw and Processed transcripts remain unchanged. The Reminders button appears for a completed execution containing retained guidance. It displays the triggering invocation, reason, suggested tools, exact guidance and relevant metadata. Copy appends a separately labelled JSON contextual-reminders section after the transcript and any manually attached skill context. Decode the content strings to recover the original guidance.
+
+The viewer supports reversible per-reminder inclusion in copied output. This selection belongs to the History entry; it does not modify the original observation, installed guidance, persistent policy or cooldown. Viewing or copying historical guidance never reruns detection or reloads its installed document. History follows the application's existing retention lifecycle.
+
+Reminders require no executable approval because their detector implementations are application-owned. Local guidance can still contain untrusted instructions. It is descriptive context, not execution output, proof of safety or permission to bypass user-controlled authorization.
+
+See examples/reminders/README.md for installation, triggering and manual acceptance instructions. Example bundles are not automatically installed.
+
+The 24E.5c implementation checkpoint passed 510 of 515 extension tests on Windows and 513 of 515 on WSL Linux, with only platform-specific skips, and 120 Electron workspace scenarios on each platform. Native desktop acceptance and complete repository regression remain separate checkpoints.
 
 ## Storage
 

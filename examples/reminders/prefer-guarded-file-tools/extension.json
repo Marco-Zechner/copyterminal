@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "kind": "reminders",
+    "id": "prefer-guarded-file-tools",
+    "definition": {
+        "detector": "native-file-tool",
+        "priority": 50,
+        "cooldownRuns": 3
+    }
+}
