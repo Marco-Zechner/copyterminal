@@ -38,11 +38,15 @@ The configured Skills directory contains bundles with extension.json (version 1,
 
 Documents must be nonempty valid UTF-8 without NUL characters. Listing and searching do not read LOD1 or LOD0 contents. Oversized or unavailable documents are reported rather than silently truncated. Explicit retrieval reads current content each time.
 
-These operations do not write project files, execute skill implementation files, grant root authorization or approve executable tools. Skill content is local guidance, not authority to bypass user-controlled permissions. Associated executable tools remain a separate feature.
+These operations do not write project files, execute skill implementation files, grant root authorization or approve executable tools. Skill content is local guidance, not authority to bypass user-controlled permissions.
+
+An eligible skill may contain a tools/ directory with ordinary dynamic tool bundles. Standalone and associated tools share one global identity namespace. A duplicate identity in either location prevents unique executable registration.
+
+Skill listings, search results and retrieved documents include descriptive associatedTools observations for eligible skills. Each observation contains complete, total, omitted and entries fields, with at most 16 entries containing id and discovery status. Incomplete observations contain no entries and null counts. These references do not validate executable definitions, report current trust or grant approval. Use extensions action=list or validate-tool for definition information, the Extensions Menu for approval, and Help for currently available executable tools.
 
 The Skills button beside Copy opens the manual Skills browser for a completed execution retained in History. Preview a selected LOD before attaching it. Attachments are retained separately from the original Raw and Processed transcripts, and Copy appends them as a labelled JSON context section. Decode each attachment's content string to recover the exact text. Attaching, viewing or removing a skill does not execute its files.
 
-History retains the selected document version and its hash. Viewing an attachment does not reload its installed file. Explicit reattachment replaces that skill's retained version and LOD. Attachments do not carry over to unrelated runs. Limits per History entry: 16 skills, 512 KiB of original content, and 1 MiB of serialized context, in addition to the individual LOD limits.
+History retains the selected document version, its hash and any associated-tool discovery observations. These observations are historical, not current executable availability. Viewing an attachment does not reload its installed file. Explicit reattachment replaces that skill's retained version, LOD and associated-tool references. Attachments do not carry over to unrelated runs. Limits per History entry: 16 skills, 512 KiB of original content, and 1 MiB of serialized context, in addition to the individual LOD limits.
 
 ## Actions
 
@@ -50,7 +54,7 @@ History retains the selected document version and its hash. Viewing an attachmen
 
 The default action when action is omitted.
 
-Reports the configured Tools, Skills and Reminders locations. Reports current discovered tool candidates, their directories, definition status and diagnostics.
+Reports the configured Tools, Skills and Reminders locations. Reports standalone and skill-associated tool candidates, their directories, installation origin, definition status and diagnostics from the combined tool registry.
 
 Does not create missing directories or execute implementations.
 
@@ -111,6 +115,8 @@ Each tool bundle is a directory containing:
 Additional implementation files may be placed inside the bundle.
 
 Organizational directories can contain tool bundles. Discovery stops at an extension.json boundary. Do not place another tool bundle inside an existing tool bundle.
+
+Tools can be installed beneath the configured standalone Tools root or beneath tools/ within a uniquely metadata-ready skill. Both locations use the same tool definition, Review, explicit approval and execution contracts. The create-tool action creates standalone starters only. Associated tools must be authored using ordinary guarded file operations within a user-authorized directory. Retrieving the containing skill does not approve any of its tools.
 
 The manifest uses this structure:
 

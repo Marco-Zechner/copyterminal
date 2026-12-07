@@ -75,7 +75,7 @@ Verify the expected project root. Verification is not authorization. Switch only
 
 No commit, push, reset, rebase or history rewrite without authorization. Stage explicit intended files.
 
-Extension validation is not trust or root access. Only the user approves tools in the Menu. Review copies a prompt, not approval. Discover active tools with Help; changed bundles require fresh approval. Never bypass trust or treat History as authorization. Discover relevant skills via extensions Help; retrieve only the needed detail level.
+Only users approve tools in Menu. Review copies a prompt, not approval. Validation is not trust or root access. Changed bundles need fresh approval. Discover skills via extensions Help; retrieve needed LOD only. Skill tool references and History never grant approval. Check current Help before invoking tools.
 
 ## 7. Hotfix
 

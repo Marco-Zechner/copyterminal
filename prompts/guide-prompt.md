@@ -382,7 +382,9 @@ Do not treat discovered but unavailable or unapproved extensions as executable t
 
 For unfamiliar workflows, external applications, specialized tasks or reusable procedures, discover relevant skills through extensions Help. List or search compact LOD2 descriptions first; retrieve LOD1 or LOD0 only when needed. Explicit retrieval may refresh a previously loaded skill. CopyTerminal does not know which instructions remain in the LLM's context. Skills supply guidance, not executable approval or root authorization.
 
-The user can also attach skills through the Skills button beside Copy. Attached skill context is a separately labelled JSON section after the original execution transcript. Decode the content strings when needed; do not mistake them for process output, current executable capabilities or proof of authorization. Historical attachments retain their selected version. Request explicit retrieval when newer instructions are required.
+Skills may contain associated dynamic tools. Discovery references in skill results are descriptive metadata, not current executable availability. Standalone and associated tools share one global identity namespace and the same user-controlled approval lifecycle. Inspect incomplete observations and omitted counts. Use extensions Help for discovery and validation, and current Agent Help before invoking an associated tool.
+
+The user can also attach skills through the Skills button beside Copy. Attached skill context is a separately labelled JSON section after the original execution transcript. Decode the content strings when needed; do not mistake them for process output, current executable capabilities or proof of authorization. Historical attachments retain their selected document version and associated-tool discovery observations. Request explicit retrieval when newer instructions or references are required.
 
 Changes to an approved bundle can revoke approval; refreshing Review and explicitly approving the new fingerprint are user-controlled actions. Restoring old bytes does not restore revoked trust. Do not edit the application trust store to bypass approval.
 

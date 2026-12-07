@@ -13,6 +13,7 @@ function createToolApprovalConfirmation({ getOwner, showMessageBox, assertCanCha
             throw new Error("No current tool installation is available for confirmation.");
         }
 
+        const origin = observation.candidate.entry?.origin;
         const options = {
             type: "warning",
             title: "Approve dynamic tool",
@@ -20,6 +21,9 @@ function createToolApprovalConfirmation({ getOwner, showMessageBox, assertCanCha
             detail: [
                 `Tool directory: ${approval.directory}`,
                 `Configured root: ${approval.root}`,
+                ...(origin?.kind === "skill" ? [
+                    `Installation: Skill ${origin.skillId}`, `Containing skill: ${origin.skillDirectory}`
+                ] : origin?.kind === "standalone" ? ["Installation: Standalone Tools"] : []),
                 `Bundle SHA-256: ${approval.fingerprint}`,
                 "",
                 "Dynamic tools execute with your ordinary user permissions. They may access files, launch processes or communicate with external services.",

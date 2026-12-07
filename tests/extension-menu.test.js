@@ -332,6 +332,36 @@ function setToolRow(f, state, selectionId = "current-selection") {
     };
 }
 
+test("Menu identifies both installation origins and links Skills to the shared Tools list", async () => {
+    const f = fixture();
+    setToolRow(f, "untrusted");
+    const standalone = f.current.toolMenu.rows[0];
+    standalone.origin = { kind: "standalone" };
+    const skillDirectory = "/app/extensions/skills/github";
+    f.current.catalogs.skills = {
+        status: "ready", complete: true, diagnostics: [],
+        entries: [{ manifest: { id: "github" }, directory: skillDirectory, relativePath: "github",
+            status: "metadata-ready", diagnostics: [] }]
+    };
+    f.current.toolMenu.rows.push({ ...standalone, id: "repo-info", selectionId: "associated-selection",
+        directory: `${skillDirectory}/tools/repo-info`, relativePath: "github/tools/repo-info",
+        origin: { kind: "skill", skillId: "github", skillDirectory } });
+
+    await f.menu.refresh();
+    assert.match(texts(f.section("tools")), /Source: Standalone Tools/);
+    assert.match(texts(f.section("tools")), /Source: Skill github/);
+    assert.match(texts(f.section("skills")), /Associated tools: 1/);
+    assert.equal(descendants(f.section("skills")).some(node =>
+        node.tagName === "button" && ["Review", "Enable", "Disable"].includes(node.textContent)), false);
+
+    f.current.toolMenu.rows.shift();
+    f.current.catalogs.tools.status = "missing";
+    await f.menu.refresh();
+    assert.match(texts(f.section("tools")), /Standalone Tools folder does not exist/);
+    assert.equal(f.button("tools", "Create folder").disabled, false);
+    assert.match(texts(f.section("skills")), /Associated tools: 1/);
+});
+
 test("Tool approval controls use opaque selections and refresh authoritative state", async () => {
     const f = fixture();
 

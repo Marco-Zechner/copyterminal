@@ -116,7 +116,11 @@ async function verifySkillAttachmentsWorkspace() {
     await until(() => dialog.querySelectorAll("[data-skill-id]").length === 1,
         "Literal Skills search did not filter the catalog.");
 
+    assert(dialog.querySelector('[data-skill-id="github"]').textContent.includes("skill-reference-probe (metadata-ready)"),
+        "Skills listing omitted its associated tool.");
     await preview(0, "Original full instructions.\r\nGrüße 世界\r");
+    assert(get("skillBrowserPreviewTools").textContent.includes("skill-reference-probe (metadata-ready)"),
+        "Skill preview omitted its associated tool.");
 
     equal(skills.textContent, "Skills", "Preview implicitly attached the skill.");
 
@@ -128,6 +132,7 @@ async function verifySkillAttachmentsWorkspace() {
 
     equal(retained.length, 1, "Missing History attachment.");
     equal(retained[0].content, "Original full instructions.\r\nGrüße 世界\r", "History normalized the document.");
+    equal(retained[0].associatedTools.entries[0].id, "skill-reference-probe", "History omitted associated references.");
 
     equal(history.getSkillAttachments(first.id, "wrong transcript", first.processed), null,
         "A mismatching transcript exposed attachments.");
@@ -160,8 +165,11 @@ async function verifySkillAttachmentsWorkspace() {
     equal(get("skillBrowserPreviewText").value, "Original full instructions.\nGrüße 世界\n",
         "Viewing a retained attachment silently loaded newer disk contents.");
     equal(get("skillBrowserAttach").hidden, true, "Viewing retained content exposed an implicit replacement.");
+    assert(get("skillBrowserPreviewTools").textContent.includes("Recorded at retrieval: Associated tools: skill-reference-probe"),
+        "Historical reference was not clearly retained as historical.");
 
     await preview(0, "Updated full instructions.");
+    equal(get("skillBrowserPreviewTools").textContent, "", "Fresh preview retained a removed tool.");
 
     get("skillBrowserAttach").click();
 
@@ -169,6 +177,9 @@ async function verifySkillAttachmentsWorkspace() {
         === "Updated full instructions.", "Explicit reattachment did not replace the version.");
 
     equal(retained[0].content, "Original full instructions.\r\nGrüße 世界\r", "Reattachment mutated an older snapshot.");
+    equal(retained[0].associatedTools.total, 1, "Reattachment mutated retained tool references.");
+    equal(history.getSkillAttachments(first.id, first.raw, first.processed)[0].associatedTools.total, 0,
+        "Reattachment did not refresh associated-tool references.");
 
     await close();
     await copy("Output and attached skills copied");
@@ -211,6 +222,15 @@ async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory
     const original = "Original full instructions.\r\nGrüße 世界\r";
     const updated = "Updated full instructions.";
     const github = bundle("github", "Git repository workflow.", original);
+    const associated = path.join(github, "tools", "skill-reference-probe");
+    fs.mkdirSync(associated, { recursive: true });
+    fs.writeFileSync(path.join(associated, "extension.json"), JSON.stringify({
+        version: 1, kind: "tools", id: "skill-reference-probe",
+        definition: { description: "Skill reference probe.", runtime: "node", entrypoint: "index.cjs",
+            platforms: ["win32", "linux"], arguments: [], payload: "none" }
+    }));
+    fs.writeFileSync(path.join(associated, "help.md"), "# Skill reference probe");
+    fs.writeFileSync(path.join(associated, "index.cjs"), 'throw new Error("UNEXPECTED_ASSOCIATED_EXECUTION");');
     bundle("testing", "Regression testing workflow.", "Testing instructions.");
 
     config.save({ skills });
@@ -235,7 +255,10 @@ async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory
 
         // Update the installed skill after the original snapshot is
         // attached. Viewing History must never silently fetch this text.
-        if (copies.length === 1) fs.writeFileSync(path.join(github, "LOD0.md"), updated);
+        if (copies.length === 1) {
+            fs.writeFileSync(path.join(github, "LOD0.md"), updated);
+            fs.rmSync(associated, { recursive: true });
+        }
 
         return { ok: true };
     });
@@ -259,6 +282,8 @@ async function runSkillAttachmentAcceptance({ ipcMain, window, config, directory
         assert.equal(attachment.content, content);
         assert.equal(attachment.bytes, Buffer.byteLength(content));
         assert.equal(attachment.sha256, createHash("sha256").update(content).digest("hex"));
+        const entries = content === original ? [{ id: "skill-reference-probe", status: "metadata-ready" }] : [];
+        assert.deepEqual(attachment.associatedTools, { complete: true, total: entries.length, omitted: 0, entries });
     }
 
     assert.equal(results.length, 2);

@@ -51,6 +51,7 @@
 
         const preview = element("section", "skillBrowserPreview");
         const previewTitle = element("h3", "skillBrowserPreviewTitle");
+        const previewTools = element("p", "skillBrowserPreviewTools");
         const previewText = element("textarea", "skillBrowserPreviewText");
         previewText.readOnly = true;
         previewText.spellcheck = false;
@@ -58,7 +59,7 @@
         previewText.setAttribute("aria-label", "Selected skill document");
 
         const attach = button("Attach", attachSelected, "skillBrowserAttach");
-        preview.append(previewTitle, previewText, attach);
+        preview.append(previewTitle, previewTools, previewText, attach);
         preview.hidden = true;
 
         const close = button("Close", () => dialog.close(), "skillBrowserClose");
@@ -87,11 +88,22 @@
             return target;
         }
 
+        function describeAssociatedTools(value) {
+            if (!value) return "";
+            if (!value.complete) return "Associated-tool discovery incomplete; check the Extensions Menu.";
+            if (!value.total) return "";
+
+            const labels = value.entries.map(entry => `${entry.id ?? "Invalid candidate"} (${entry.status})`);
+            if (value.omitted) labels.push(`${value.omitted} more`);
+            return `Associated tools: ${labels.join(", ")}. Discovery only; verify approval and availability separately.`;
+        }
+
         function clearPreview() {
             selected = null;
             preview.hidden = true;
             previewText.value = "";
             previewTitle.textContent = "";
+            previewTools.textContent = "";
         }
 
         function presentDocument(document, retained = false) {
@@ -100,6 +112,8 @@
             const replacing = target.attachments.some(item => item.id === selected.id);
 
             previewTitle.textContent = `${selected.id} · LOD${selected.lod}${retained ? " · Attached version" : ""}`;
+            const toolSummary = describeAssociatedTools(selected.associatedTools);
+            previewTools.textContent = (retained && toolSummary ? "Recorded at retrieval: " : "") + toolSummary;
             previewText.value = selected.content;
             previewText.setSelectionRange(0, 0);
             previewText.scrollTop = previewText.scrollLeft = 0;
@@ -211,6 +225,8 @@
                 label.dataset.state = entry.status;
                 const text = element("p", "", entry.description ?? entry.error ?? "");
                 card.append(name, label, text);
+                const toolSummary = describeAssociatedTools(entry.associatedTools);
+                if (toolSummary) card.append(element("p", "", toolSummary));
 
                 for (const diagnostic of entry.diagnostics ?? []) {
                     const warning = element("p", "", diagnostic.message);

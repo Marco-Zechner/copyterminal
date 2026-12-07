@@ -190,6 +190,7 @@ test("Application management composes the actual catalog, trust store, Review an
     assert.equal(dialog.options.defaultId, 0);
     assert.equal(dialog.options.cancelId, 0);
     assert.ok(dialog.options.detail.includes(f.directory));
+    assert.ok(dialog.options.detail.includes("Installation: Standalone Tools"));
     assert.ok(dialog.options.detail.includes(approved.fingerprint));
     assert.ok(dialog.options.detail.includes("ordinary user permissions"));
 
@@ -245,6 +246,34 @@ test("Native approval accepts only the explicit numeric Approve response", async
     response = { response: 1 };
 
     assert.equal(await confirmation(observation), true);
+});
+
+test("Native approval identifies the owning skill and binds the actual associated installation", async t => {
+    const f = fixture(t);
+    const skills = f.service.config.load().roots.skills;
+    const directory = path.join(skills, "github");
+    const container = path.join(directory, "tools");
+    const associated = path.join(container, ID);
+    fs.mkdirSync(container, { recursive: true });
+    fs.writeFileSync(path.join(directory, "extension.json"), JSON.stringify({
+        version: 1, kind: "skills", id: "github", definition: {}
+    }));
+    for (const lod of [0, 1, 2]) fs.writeFileSync(path.join(directory, `LOD${lod}.md`), "GitHub instructions.");
+    fs.renameSync(f.directory, associated);
+
+    const row = await f.row();
+    assert.equal(row.origin.kind, "skill");
+    assert.equal(row.origin.skillId, "github");
+    assert.equal(row.state, "untrusted");
+
+    f.setResponse(async () => ({ response: 1 }));
+    const approved = await f.enable();
+    const detail = f.dialogs.at(-1).options.detail;
+    assert.ok(detail.includes("Installation: Skill github"));
+    assert.ok(detail.includes(directory));
+    assert.ok(detail.includes(approved.fingerprint));
+    assert.equal(approved.directory, associated);
+    assert.equal(approved.root, skills);
 });
 
 test("Unknown windows and selections published for another window cannot request approval", async t => {

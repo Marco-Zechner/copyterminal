@@ -1,6 +1,7 @@
 const { createHash } = require("node:crypto");
 const { isDeepStrictEqual, TextDecoder } = require("node:util");
 const { buildExtensionCatalog } = require("./catalog");
+const { buildCombinedToolCatalog, captureToolSettings } = require("./tool-catalog");
 const { readVerifiedFile } = require("./file-reader");
 
 const SKILL_LOD_LIMITS = Object.freeze({ 0: 256 * 1024, 1: 16 * 1024, 2: 2 * 1024 });
@@ -8,6 +9,7 @@ const DEFAULT_SKILL_PAGE_SIZE = 20;
 const MAX_SKILL_PAGE_SIZE = 50;
 const MAX_SKILL_QUERY_LENGTH = 256;
 const MAX_DIAGNOSTICS = 20;
+const MAX_ASSOCIATED_TOOL_REFERENCES = 16;
 
 function validateId(id) {
     if (typeof id !== "string" || id.length > 64 || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id)) {
@@ -134,6 +136,65 @@ function createSkillService({ config }) {
         }
     }
 
+    async function describeAssociatedTools(observation, rows, check) {
+        const eligible = rows.filter(row => ["metadata-ready", "description-unavailable"].includes(row.status));
+
+        if (!eligible.length) {
+            await assertCurrent(observation, check);
+            return rows;
+        }
+
+        // Informational discovery only: never load implementation code,
+        // verify trust, or publish an executable registry from Skills.
+        const settings = captureToolSettings(config);
+        assertSettings(observation.settings);
+        const combined = await buildCombinedToolCatalog(settings, { checkpoint: check });
+
+        await assertCurrent(observation, check);
+
+        if (!isDeepStrictEqual(captureToolSettings(config), settings)) {
+            throw new Error("Tool locations changed during skill retrieval. Refresh and retry.");
+        }
+
+        if (combined.complete && combined.canonicalRoots.skills !== observation.catalog.canonicalRoot) {
+            throw new Error("Skills catalog location changed during associated-tool discovery.");
+        }
+
+        const bySkill = new Map();
+
+        if (combined.complete) {
+            for (const candidate of combined.entries) {
+                check();
+                if (candidate.origin?.kind !== "skill") continue;
+
+                const key = candidate.origin.skillRelativePath;
+                if (!bySkill.has(key)) bySkill.set(key, []);
+                bySkill.get(key).push(candidate);
+            }
+        }
+
+        return rows.map(row => {
+            if (!eligible.includes(row)) return row;
+
+            const matches = (bySkill.get(row.relativePath) ?? [])
+                .filter(candidate => candidate.origin.skillId === row.id);
+            const entries = matches.slice(0, MAX_ASSOCIATED_TOOL_REFERENCES).map(candidate => Object.freeze({
+                id: candidate.manifest?.id ?? null,
+                status: candidate.status
+            }));
+
+            return Object.freeze({
+                ...row,
+                associatedTools: Object.freeze({
+                    complete: combined.complete,
+                    total: combined.complete ? matches.length : null,
+                    omitted: combined.complete ? matches.length - entries.length : null,
+                    entries: Object.freeze(entries)
+                })
+            });
+        });
+    }
+
     function catalogDetails(catalog) {
         return {
             root: catalog.root,
@@ -206,9 +267,9 @@ function createSkillService({ config }) {
             entries.push(await summarize(entry, check));
         }
 
-        await assertCurrent(observation, check);
+        const described = await describeAssociatedTools(observation, entries, check);
 
-        return pageResult(catalog, page, entries, catalog.entries.length);
+        return pageResult(catalog, page, described, catalog.entries.length);
     }
 
     async function search(request, context = {}) {
@@ -251,9 +312,9 @@ function createSkillService({ config }) {
             total++;
         }
 
-        await assertCurrent(observation, check);
+        const described = await describeAssociatedTools(observation, entries, check);
 
-        return pageResult(catalog, page, entries, total, { query, unavailable });
+        return pageResult(catalog, page, described, total, { query, unavailable });
     }
 
     async function get(request, context = {}) {
@@ -276,13 +337,14 @@ function createSkillService({ config }) {
         const entry = matches[0];
         const document = await readLod(entry, request.lod, check);
 
-        await assertCurrent(observation, check);
+        const [details] = await describeAssociatedTools(observation, [entryDetails(entry)], check);
 
         return Object.freeze({
             id: request.id,
             root: catalog.canonicalRoot,
             directory: entry.directory,
             relativePath: entry.relativePath,
+            associatedTools: details.associatedTools,
             ...document
         });
     }

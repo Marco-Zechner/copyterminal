@@ -102,7 +102,7 @@ function createExtensionManagementTool({ config }) {
                 // string restores the exact retrieved document.
                 const output = render({
                     action, ...result,
-                    note: "Local skill guidance; not execution approval or filesystem-root authorization."
+                    note: "Local skill guidance; not execution approval or filesystem-root authorization. Associated-tool references describe discovery only, not definition validation or current approval. Use extensions action=list for tool definitions and Help for currently available executable tools."
                 });
                 if (result.complete === false) {
                     return failure("Skills discovery is incomplete.", output, undefined, { prefix: call });

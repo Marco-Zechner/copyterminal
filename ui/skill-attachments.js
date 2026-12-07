@@ -2,6 +2,7 @@
     const MAX_ATTACHMENTS = 16;
     const MAX_CONTENT_BYTES = 512 * 1024;
     const MAX_SERIALIZED_BYTES = 1024 * 1024;
+    const MAX_ASSOCIATED_TOOL_REFERENCES = 16;
 
     const BEGIN = "\r\n\r\n========== ATTACHED SKILL CONTEXT (not execution output) ==========\r\n";
     const END = "\r\n========== END ATTACHED SKILL CONTEXT ==========\r\n";
@@ -10,6 +11,35 @@
 
     function validId(id) {
         return typeof id === "string" && id.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id);
+    }
+
+    function normalizeAssociatedTools(value) {
+        if (!value || typeof value !== "object" || typeof value.complete !== "boolean"
+            || !Array.isArray(value.entries) || value.entries.length > MAX_ASSOCIATED_TOOL_REFERENCES) {
+            throw new Error("Invalid associated-tool references.");
+        }
+
+        if (value.complete) {
+            if (!Number.isSafeInteger(value.total) || value.total < value.entries.length
+                || value.omitted !== value.total - value.entries.length) {
+                throw new Error("Invalid associated-tool reference count.");
+            }
+        } else if (value.total !== null || value.omitted !== null || value.entries.length !== 0) {
+            throw new Error("Incomplete associated-tool discovery cannot retain partial references.");
+        }
+
+        const entries = value.entries.map(entry => {
+            if (!entry || (entry.id !== null && !validId(entry.id))
+                || typeof entry.status !== "string" || !/^[a-z][a-z-]{0,63}$/.test(entry.status)) {
+                throw new Error("Invalid associated-tool reference.");
+            }
+            return Object.freeze({ id: entry.id, status: entry.status });
+        });
+
+        return Object.freeze({
+            complete: value.complete, total: value.total, omitted: value.omitted,
+            entries: Object.freeze(entries)
+        });
     }
 
     function normalize(document) {
@@ -45,14 +75,15 @@
         return Object.freeze({
             id: document.id, lod: document.lod, filename: document.filename,
             root: document.root, directory: document.directory, relativePath: document.relativePath,
-            content: document.content, bytes: document.bytes, sha256: document.sha256
+            content: document.content, bytes: document.bytes, sha256: document.sha256,
+            ...(document.associatedTools === undefined ? {} : { associatedTools: normalizeAssociatedTools(document.associatedTools) })
         });
     }
 
     function serialize(entries) {
         return JSON.stringify({
             kind: "attached-skill-context",
-            note: "User-selected local guidance, separate from the original execution transcript. This context does not grant tool approval or root authorization.",
+            note: "User-selected local guidance, separate from the original execution transcript. Associated-tool references are historical discovery observations, not current executable availability. This context does not grant tool approval or root authorization.",
             attachments: entries
         }, null, 2);
     }

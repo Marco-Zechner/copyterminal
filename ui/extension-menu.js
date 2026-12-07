@@ -236,12 +236,26 @@
                     item.append(name, badges);
                     if (entry.relativePath !== name.textContent) item.append(element("div", entry.relativePath, "extension-relative-path"));
 
+                    if (kind === "skills" && entry.status === "metadata-ready") {
+                        const count = toolMenu.rows.filter(row => row.origin?.kind === "skill"
+                            && row.origin.skillDirectory === entry.directory
+                            && row.origin.skillId === entry.manifest?.id).length;
+                        const message = toolMenu.complete ? `Associated tools: ${count}${count ? " (manage under Tools)" : ""}`
+                            : "Associated-tool discovery incomplete.";
+                        item.append(element("div", message, "extension-relative-path"));
+                    }
+
                     if (isTool) {
                         if (entry.origin?.kind === "skill") {
+                            item.dataset.toolOrigin = "skill";
                             const ownerBadge = element("span", `Skill: ${entry.origin.skillId}`, "extension-badge");
                             ownerBadge.dataset.state = "metadata-ready";
                             ownerBadge.title = entry.origin.skillDirectory;
                             badges.append(ownerBadge);
+                            item.append(element("div", `Source: Skill ${entry.origin.skillId}`, "extension-relative-path"));
+                        } else if (entry.origin?.kind === "standalone") {
+                            item.dataset.toolOrigin = "standalone";
+                            item.append(element("div", "Source: Standalone Tools", "extension-relative-path"));
                         }
                         if (entry.id) item.dataset.toolId = entry.id;
                         item.dataset.trustState = entry.state;
