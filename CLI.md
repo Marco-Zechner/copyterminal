@@ -335,11 +335,69 @@ Interaction transcript search is not currently supported.
 
 ### Workspace layout
 
-The top toolbar contains execution controls, Find and Raw/Tools/Grid input selection. The bottom toolbar contains output character and line counts, Copy, Copy file, Show file, Processed/Raw output selection and Clear.
+The top toolbar contains execution controls, Find, Guide Prompt and Raw/Tools/Grid input selection. The bottom toolbar contains output character and line counts, Copy, Skills, contextual Reminders when available, Copy file, Show file, Processed/Raw output selection and Clear.
 
 Both bars wrap in narrow windows. The bottom bar occupies normal layout space and does not overlay the editors. Closing Find returns its occupied space to the workspace.
 
 Paste and ordinary Copy use matching blue styling. Copy file is highlighted in yellow and Show file in green when available. Both file actions use compact labels without filenames.
+
+## Extensions
+
+The ordinary copycli launcher starts a desktop instance using the shared application extension settings. No additional CLI arguments are required.
+
+Open Extensions in the Menu to inspect, choose, create or reset the independently configured Tools, Skills and Reminders storage directories. Changing a location does not move its files or authorize that directory as an Agent project root.
+
+Extension configuration, tool approval and reminder policy are shared between instances using the same application data. Execution History, active documents, temporary root permissions and context selections remain instance-local.
+
+### Dynamic tools
+
+Agent discovery and authoring use the extensions tool:
+
+    ~~:extensions action=list
+    ~~:extensions action=create-tool id="example-tool" expectedRoot="ABSOLUTE_TOOLS_ROOT"
+    ~~:extensions action=validate-tool id="example-tool"
+
+Replace the illustrative root with the exact configured Tools directory. Use current Help for the full argument contract.
+
+Definition validation does not grant executable approval. Review generates and copies a prompt containing an inventory for external inspection. Only the user can enable an executable tool through explicit native confirmation of its verified fingerprint.
+
+Approved standalone and skill-associated tools share one executable identity namespace. Use current Agent Help to discover available invocations and retrieve their individual documentation.
+
+Observed bundle changes invalidate approval. Restoring previous contents does not restore revoked trust. The application verifies authorization and stages a complete temporary bundle copy before each invocation. Workers retain ordinary user permissions; this is version isolation, not a security sandbox.
+
+The initial dynamic runtime is non-interactive Node.js on Windows and Linux.
+
+### Skills
+
+Discover reusable procedures through compact descriptions:
+
+    ~~:extensions action=list-skills
+    ~~:extensions action=search-skills query="github"
+    ~~:extensions action=get-skill id="github-repository-workflow" lod=1
+
+The illustrative skill ID must refer to an installed bundle. Retrieve only the detail level needed: LOD2 for discovery, LOD1 for intermediate context and LOD0 for complete instructions.
+
+The Skills button beside Copy also opens a manual browser for completed output. Preview and attach a document to retain its exact version and descriptive associated-tool references in that History entry.
+
+Attached skills are separately labelled JSON context in copied output, not original execution output. Viewing an attachment does not silently reload a newer installed version. Skill retrieval and associated-tool references never grant executable approval.
+
+### Contextual reminders
+
+Reminders are evaluated locally after eligible Agent executions. The initial native-file-tool detector identifies narrow literal PowerShell and Bash file modifications that may be better expressed through dedicated file tools.
+
+Detection is heuristic, bounded and advisory. It never executes inspected scripts or independently changes execution outcomes. Legitimate complex transformations can still require native scripts.
+
+Use Extensions in the Menu to control global and individual enable settings. Cooldowns persist across restarts and count intervening completed Agent runs. New and modified installed guidance is observed by future eligible executions without restarting.
+
+The Reminders button appears for completed output containing retained guidance. It displays the triggering invocation, reason and guidance. Individual inclusion controls affect only the selected History entry.
+
+Ordinary Copy appends included reminders as separately labelled JSON context after the original transcript and any attached skills. Raw and Processed output remain unchanged. Viewing, excluding or copying historical guidance does not reset a cooldown or alter the installed reminder.
+
+### Extension authoring and examples
+
+See [the extension infrastructure documentation](extensions/README.md) and built-in Help for extensions for the complete contracts and current limitations.
+
+Portable source examples are provided in [examples/skills](examples/skills/README.md) and [examples/reminders](examples/reminders/README.md). Install only the examples you intend to use. No example is automatically installed or approved.
 
 ## Uninstalling the global command
 

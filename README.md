@@ -38,6 +38,10 @@ CopyTerminal brings these operations into one desktop workspace while keeping th
 - Execution History with source and output restoration.
 - Explicit file registration for native clipboard transfer and file manager reveal.
 - Built-in tool documentation and a reusable AI agent SystemPrompt.
+- Extensible Agent registry with explicitly approved dynamic Node.js tools.
+- Progressive Skills discovery, retrieval and manual context attachments.
+- Skill-associated executable tools using the shared approval and execution lifecycle.
+- Contextual reminders with bounded local detection, persistent cooldowns and reversible per-output inclusion.
 - CLI launcher for opening independent project workspaces.
 
 ## Example Agent batch
@@ -49,13 +53,36 @@ CopyTerminal brings these operations into one desktop workspace while keeping th
 
 Agent batches are editable before execution. They run only when the user explicitly starts them.
 
-**Security:** CopyTerminal is not a security sandbox. Native commands execute with your user permissions. Inspect AI-generated instructions before running them.
+**Security:** CopyTerminal is not a security sandbox. Native commands and approved executable extensions execute with your user permissions. Inspect AI-generated instructions and extension implementations before running them.
+
+## Extensions
+
+Open Extensions in the application Menu to configure independent Tools, Skills and Reminders directories.
+
+Dynamic tools provide additional Agent invocations. Review generates an inventory and review prompt for inspection; only explicit user approval enables an executable bundle. Approval is bound to the verified installation and its fingerprint. Observed bundle changes invalidate approval. Executable availability can change without restarting CopyTerminal.
+
+Skills provide reusable instructions at three detail levels. Discover relevant skills through the extensions tool or preview and attach them through Skills beside Copy. A skill may contain associated dynamic tools, which require the same approval as standalone tools.
+
+Contextual reminders evaluate settled Agent operations using bounded local detection. They can suggest more appropriate tools without modifying the batch or its execution outcome. The Menu controls persistent enable settings and cooldowns. The Reminders viewer explains observations and allows individual guidance to be excluded from copied output.
+
+Attached Skills and included reminders appear as separately labelled context after the original execution transcript. Their contents do not grant executable approval or project-root authorization.
+
+For extension authoring, supported definitions and limitations, see [the extension infrastructure documentation](extensions/README.md) and built-in Help for extensions.
+
+Distributable examples:
+
+- [GitHub repository workflow skill and associated tool](examples/skills/README.md)
+- [Prefer guarded file tools reminder](examples/reminders/README.md)
+
+Examples are not automatically installed or approved.
 
 ## Project status
 
 CopyTerminal is under active development.
 
-The v1.0.1 implementation has passed complete automated regression testing on Windows and WSL Linux. Of 2022 tests, 1964 passed and 58 were skipped on Windows; 1912 passed and 110 were skipped on Linux. Neither platform reported failures.
+The v1.0.1 extension integration checkpoint at commit 3705732 passed complete automated regression testing on Windows and WSL Linux. Of 2,555 tests, 2,492 passed and 63 were skipped on Windows; 2,443 passed and 112 were skipped on Linux. Neither platform reported failures. Both platforms also passed all 120 Electron workspace scenarios.
+
+These results include dynamic extension execution, approval invalidation, Skills retrieval, contextual reminder evaluation, persistent configuration, History, cancellation and the existing application regression suites. Platform-specific and permission-dependent skips are not counted as passed tests. Automated Electron and WSL verification do not replace native desktop acceptance.
 
 Native Fedora testing has begun. File clipboard copying reportedly works, but pasting files into ChatGPT under Wayland was unsuccessful. Drag-and-drop from the native file manager works. Full Fedora acceptance remains pending. The application is currently distributed as source code and requires a local Node.js dependency installation.
 

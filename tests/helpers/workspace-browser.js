@@ -60,6 +60,18 @@ const fixtureRootSession = createRootSession({
     startupRoot: fixtureTemporaryRoot
 });
 
+ipcMain.handle("root:load", () => {
+    try {
+        return { ok: true, ...fixtureRootSession.load() };
+    } catch (error) {
+        return { ok: false, error: error.message };
+    }
+});
+
+// Workspace scenarios use isolated and sometimes synthetic project
+// directories. Real repository tracking is covered by dedicated tests.
+ipcMain.handle("git-tracking:get", () => ({ ok: true, tracking: null }));
+
 ipcMain.handle("root:save", (_event, directory) => {
     try {
         return { ok: true, path: fixtureRootSession.selectManual(directory) };
