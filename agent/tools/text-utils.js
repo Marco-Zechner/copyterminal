@@ -200,7 +200,7 @@ function ensureNewline(value) {
 
 module.exports = {
     sha256, validateExpectedHash, verifyExpectedHash,
-    splitTextLines, normalizeLineEndings, decodeSnapshot,
+    splitTextLines, normalizeLineEndings, decodeText, decodeSnapshot,
     assertEditableText, encodeText, preserveTextFormat,
     describeTextSnapshot, timestamp, toolCall, ensureNewline
 };

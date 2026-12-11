@@ -24,7 +24,7 @@ function resolveFile(filePath, cwd) {
 }
 
 // Check all existing path components without following symbolic links.
-function inspectFilePath(file) {
+function inspectFilePath(file, { bigint = false } = {}) {
     const absolute = path.resolve(file);
     const volume = path.parse(absolute).root;
     const parts = absolute.slice(volume.length).split(path.sep).filter(Boolean);
@@ -43,7 +43,7 @@ function inspectFilePath(file) {
         let stat;
 
         try {
-            stat = fs.lstatSync(current);
+            stat = fs.lstatSync(current, { bigint });
         } catch (error) {
             if (error.code === "ENOENT") return null;
             throw error;

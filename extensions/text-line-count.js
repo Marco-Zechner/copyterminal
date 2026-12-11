@@ -1,4 +1,5 @@
 const { TextDecoder } = require("node:util");
+const { countLogicalLines } = require("../agent/tools/logical-line-count");
 
 const MAX_REVIEW_LINE_BYTES = 1024 * 1024;
 const MAX_REVIEW_LINE_TOTAL_BYTES = 16 * 1024 * 1024;
@@ -26,21 +27,7 @@ function describeTextLines(bytes) {
         return { lineCount: null, lineCountStatus: "not-text" };
     }
 
-    if (!text.length) {
-        return { lineCount: 0, lineCountStatus: "text" };
-    }
-
-    let lineCount = 0;
-
-    // CRLF is one physical separator. A final separator terminates
-    // the last line without introducing an additional empty line.
-    for (const _match of text.matchAll(/\r\n|\r|\n/g)) {
-        lineCount++;
-    }
-
-    if (!/[\r\n]$/.test(text)) lineCount++;
-
-    return { lineCount, lineCountStatus: "text" };
+    return { lineCount: countLogicalLines(text), lineCountStatus: "text" };
 }
 
 module.exports = {

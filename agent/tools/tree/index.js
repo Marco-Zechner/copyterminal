@@ -3,6 +3,7 @@ const path = require("node:path");
 const { resolveFile, toolCall } = require("../file-utils");
 const { success } = require("../tool-result");
 const { walkDirectory, lstatTraversalRoot, parseBoolean } = require("../directory-utils");
+const { createTreeLineCounter } = require("./line-count");
 
 function formatSize(bytes) {
     if (bytes === null || bytes === undefined) return "?";
@@ -40,6 +41,13 @@ function run(args, context) {
         if (!Number.isInteger(maxEntries) || maxEntries < 1) throw new Error("maxEntries must be a positive integer.");
 
         const regex = regexSource ? new RegExp(regexSource) : null;
+        const countFile = createTreeLineCounter(checkpoint);
+
+        function describeFile(file, stat) {
+            const count = countFile(file, stat);
+            const lines = count === null ? "lines unavailable" : `${count} ${count === 1 ? "line" : "lines"}`;
+            return `${formatSize(stat ? Number(stat.size) : null)}, ${lines}`;
+        }
 
         function matchesRegex(value) {
             if (!regex) return true;
@@ -53,7 +61,7 @@ function run(args, context) {
         let rootStats;
 
         try {
-            rootStats = lstatTraversalRoot(root);
+            rootStats = lstatTraversalRoot(root, { bigint: true });
         } catch (error) {
             if (error.code === "ENOENT") throw new Error(`Path not found: ${args.path}`);
             throw error;
@@ -75,7 +83,7 @@ function run(args, context) {
                 });
             }
 
-            return success(`FILE ${JSON.stringify(path.basename(root))} (${formatSize(rootStats.size)})\r\n`, undefined, {
+            return success(`FILE ${JSON.stringify(path.basename(root))} (${describeFile(root, rootStats)})\r\n`, undefined, {
                 prefix: call + `ROOT ${JSON.stringify(displayRoot)}\r\n`
             });
         }
@@ -137,12 +145,12 @@ function run(args, context) {
                 let line;
 
                 if (entry.type === "file") {
-                    let size = null;
+                    let stat = null;
                     try {
-                        size = fs.lstatSync(entry.absolutePath).size;
+                        stat = fs.lstatSync(entry.absolutePath, { bigint: true });
                     } catch {}
 
-                    line = `FILE ${JSON.stringify(entry.name)} (${formatSize(size)})`;
+                    line = `FILE ${JSON.stringify(entry.name)} (${describeFile(entry.absolutePath, stat)})`;
                 } else if (entry.type === "link") {
                     line = `LINK ${JSON.stringify(entry.name)} [not followed]`;
                 } else {

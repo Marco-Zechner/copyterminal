@@ -127,19 +127,19 @@ function loadAncestorScopes(projectRoot, root, scopes, stats, checkpoint) {
 
 // Check every component before accessing the next one. A final symlink
 // may be reported by a tool, but intermediate symlinks must not be followed.
-function lstatTraversalRoot(target) {
+function lstatTraversalRoot(target, { bigint = false } = {}) {
     const absolute = path.resolve(target);
     const volume = path.parse(absolute).root;
     const parts = absolute.slice(volume.length).split(path.sep).filter(Boolean);
 
-    if (!parts.length) return fs.lstatSync(volume);
+    if (!parts.length) return fs.lstatSync(volume, { bigint });
 
     let current = volume;
 
     for (let i = 0; i < parts.length; i++) {
         current = path.join(current, parts[i]);
 
-        const stat = fs.lstatSync(current);
+        const stat = fs.lstatSync(current, { bigint });
 
         if (i === parts.length - 1) return stat;
 
