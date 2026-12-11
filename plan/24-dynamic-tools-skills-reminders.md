@@ -1,8 +1,79 @@
 # Task 24 - Dynamic tools, skills and contextual reminders
 
-Status: In progress (24A shared infrastructure foundations exist in the working tree; not yet committed).
+Status: Implementation complete. Automated Windows and WSL Linux regression and native Windows core extension acceptance passed. Remaining manual platform checks are recorded below.
 Recorded: 2026-12-04.
-Updated: 2026-12-05.
+Updated: 2026-12-11.
+
+## Final implementation and acceptance record
+
+The original requirements and design investigations below are retained as the historical development plan. This section records the actual verified implementation and remaining acceptance limitations rather than treating every historical planning checkbox as a completed test.
+
+### Implemented capabilities
+
+- Independently configurable Tools, Skills and Reminders roots, recursive discovery, manifest validation, collision detection and persistent shared configuration.
+- Dynamic Node.js tools with declarative invocation schemas, live registry discovery, rendered editors, authoritative Help, Review inventories, explicit user-controlled approval, fingerprint invalidation and verified temporary execution bundles.
+- Progressive Skills discovery and retrieval through LOD2, LOD1 and LOD0, manual context attachments, immutable historical document snapshots and descriptive associated-tool references.
+- Shared executable identity and authorization across standalone and skill-associated tools.
+- Contextual reminders using application-owned bounded detectors, persistent enable settings and cooldowns, delivery claims, trigger explanations and reversible per-History-entry clipboard inclusion.
+- Portable GitHub repository workflow skill and guarded-file-tool reminder examples.
+- Synchronized extension Help, infrastructure documentation, root README, CLI reference, Guide Prompt and SystemPrompt.
+
+### Verified automated checkpoints
+
+Complete repository regression at commit 3705732f5af4921c1301771a25ae4c681f32ed31:
+
+- Windows: 2,555 tests, 2,492 passed, 63 skipped, zero failures.
+- WSL Linux: 2,555 tests, 2,443 passed, 112 skipped, zero failures.
+- Electron workspace: 120 scenarios passed on both platforms.
+
+Extension regression at the same checkpoint:
+
+- Windows: 517 tests, 512 passed, five skipped, zero failures.
+- WSL Linux: 517 tests, 515 passed, two skipped, zero failures.
+
+Subsequent documentation and test-only checkpoints:
+
+- 0c6c7e8: Updated public documentation and corrected missing isolated workspace IPC handlers. All 120 workspace scenarios passed on both platforms with no missing-handler warnings.
+- 9bb9b30: Added deterministic late-Stop renderer acceptance. All 121 workspace scenarios and all eleven focused reminder delivery and policy integration tests passed on Windows and WSL Linux. Successful, failed, cancelled and already-published completion outcomes were covered.
+
+The complete repository regression predates these two documentation and test-only commits. Their affected suites were rerun successfully; the full repository suite was not repeated after them.
+
+### Native Windows acceptance
+
+The practical extension workflow was exercised in the running desktop application on 2026-12-11, using CopyTerminal 1.0.1 and PowerShell 7.6.11:
+
+- Installed both distributed examples without replacing an existing installation. All nine expected files matched the repository source.
+- Discovered the GitHub workflow skill and its associated tool without restarting the application.
+- Retrieved LOD2, LOD1 and LOD0 through the actual Agent interface.
+- Validated the associated tool while confirming that validation alone did not expose an executable invocation.
+- Generated the untrusted-tool security Review, including canonical installation identity, fingerprint and complete three-file inventory.
+- Inspected the actual associated implementation, explicitly approved it and executed it through the ordinary Agent registry.
+- Confirmed the reported branch and commit against independent built-in Git queries.
+- Modified the installed Help document and observed revocation of executable availability.
+- Restored the original reviewed bytes. Verified all three file hashes while the tool remained absent from executable Help.
+- Explicitly reapproved the restored bundle and successfully executed it again without restarting.
+- Generated an ordinary improvement Review for the enabled fingerprint.
+- Manually previewed and attached LOD1 to a completed execution. Returned the separate attached-skill-context JSON with matching document hash and associated-tool discovery metadata.
+- Deliberately executed a simple native PowerShell file write and received the installed contextual reminder in a separate JSON attachment after the completed execution transcript.
+- Verified the reminder's identity, triggering invocation, guidance hash, suggested tools and unchanged successful execution outcome.
+- Removed the disposable acceptance file using its verified SHA-256 and line-count guard.
+
+The practical GitHub example performs bounded local read-only Git queries. Neither approval nor successful execution establishes remote connectivity or authorization to publish changes.
+
+### Remaining limitations and follow-up checks
+
+- Full native Linux desktop acceptance remains pending. WSL and Electron fixture results do not establish native desktop integration.
+- Manual Windows interaction with reminder suppression and reinclusion has not been independently confirmed. Reversible selection, historical isolation and exact clipboard behavior passed automated Electron acceptance on both platforms.
+- Native reminder cooldown persistence, live guidance replacement, multi-instance policy coordination and cancellation have automated coverage; an exhaustive manual desktop exercise was not performed.
+- The initial native-file-tool detector deliberately recognizes a narrow subset of literal PowerShell and Bash file modifications. Additional candidate detectors remain optional future work.
+- Reminder evaluation is cooperatively bounded, not a hard real-time guarantee. Guidance remains advisory and may be incorrect or untrusted.
+- Executable tool isolation and bundle fingerprints are not a security sandbox. External dependencies and resources outside the bundle are not fingerprinted. Detached descendants and abrupt process termination have documented cleanup limitations.
+- The GitHub example inherits the process environment and resolves Git through PATH. External Git behavior was not independently audited. Repository-selection environment sanitization and an aggregate query deadline are possible future improvements.
+- Extension discovery is request-driven rather than dependent on a background filesystem watcher.
+- The SystemPrompt contains 7,971 of its allowed 8,000 LF-normalized characters. Future protocol additions should compact existing instructions where necessary.
+- Native execution output may be copied before settlement; such a copy is incomplete and does not establish final reminder availability. Copy the completed History entry for final acceptance evidence.
+
+The extension implementation is complete. Remaining manual platform checks are explicitly deferred rather than reported as passed. Development can proceed to Task 26 without expanding the initial extension feature scope.
 
 ## Motivation
 
