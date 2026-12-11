@@ -6164,6 +6164,17 @@ app.whenReady().then(async () => {
 
             results.push(...skillResults);
 
+            const { runLateStopAcceptance } = require("./late-stop-workspace");
+            const lateStopResults = await runLateStopAcceptance({
+                ipcMain, window, registryIpc, executeDynamicAcceptance
+            });
+
+            results.push(...lateStopResults);
+
+            for (const result of lateStopResults) {
+                fs.writeSync(1, `PASS: ${result}\n`);
+            }
+
             for (const result of skillResults) {
                 fs.writeSync(1, `PASS: ${result}\n`);
             }
