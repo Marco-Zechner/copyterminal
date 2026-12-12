@@ -157,6 +157,8 @@ At implementation commit 8886d30, both platforms completed the 2,572-test reposi
 
 Tasks 23 and 25 remain open for native Fedora desktop acceptance. Tasks 24, 26 and 27 are implemented within their recorded scope; outstanding manual acceptance is not represented as passed. No further mandatory feature task is currently listed after Task 27. Previously deferred design investigations require a concrete reason to reopen them.
 
+The remaining native platform checks are consolidated in [Native Fedora desktop acceptance](native-fedora-acceptance.md). The acceptance source archive was generated from commit f3763af. Its creation did not publish a release or change the application version.
+
 ## Task workflow
 
 1. Read the task and relevant sections of raw.txt.

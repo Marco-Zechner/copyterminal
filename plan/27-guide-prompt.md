@@ -116,11 +116,15 @@ The original requirements remain authoritative. The acceptance checklist below d
 - [x] Failure does not report success.
 - [x] Guide contains the correct running version and runtime capability information.
 - [x] Guide supports onboarding and recovery after behavioral drift; model adherence is not guaranteed.
-- [ ] Copying does not modify input, output, History, Find state or execution state.
-- [ ] Existing clipboard operations remain correctly serialized.
+- [ ] Complete manual verification of History and active execution preservation. Automated workspace tests already verify input, output-related workspace state, root, modes and Find preservation.
+- [x] Existing clipboard operations remain correctly serialized within the application instance.
 - [x] The compact SystemPrompt directs the LLM to Guide Prompt and authoritative Help.
 - [x] Examples are verified against the actual Agent and Hotfix protocols.
 - [ ] Complete native Linux desktop acceptance; Windows and WSL Linux automated verification passed.
 - [x] User is informed when the application must restart and the project SystemPrompt must be replaced.
 
-The remaining state-preservation and clipboard-serialization checklist entries require reconciliation against the existing workspace test evidence before being marked complete. They are not a claim that implementation is missing.
+Production Guide Prompt copying uses the same fileClipboard.copyText operation as ordinary text copying. Text copying, registered file copying and native file reveal share the per-instance operation lock. Existing clipboard regressions verify rejection of overlapping operations, lock release after failures and asynchronous settlement before reporting success.
+
+The workspace fixture verifies successful and failed Guide Prompt copies preserve workspace fields, root, editor modes and Find state. Its host assertions also verify that no additional Agent execution, Hotfix request or ordinary output-copy request occurs. The fixture does not independently exercise the entire History model or copying during an active execution.
+
+The remaining native checks are included in [Native Fedora desktop acceptance](native-fedora-acceptance.md). They are not evidence of missing implementation.
