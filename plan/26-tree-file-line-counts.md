@@ -1,7 +1,8 @@
 # Task 26 - Tree file line counts
 
-Status: Planned.
+Status: Completed. Automated Windows and WSL Linux regression and native Windows acceptance passed.
 Recorded: 2026-12-05.
+Updated: 2026-12-12.
 
 ## Motivation
 
@@ -41,14 +42,51 @@ Keep the output compact. Do not print file contents as part of tree.
 
 ## Acceptance
 
-- [ ] Add logical line counts to regular text file entries.
-- [ ] Preserve existing tree structure and metadata.
-- [ ] Verify empty files and files without a final newline.
-- [ ] Verify LF, CRLF and CR line endings.
-- [ ] Verify supported BOM and Unicode encodings.
-- [ ] Verify binary and invalid-encoding handling.
-- [ ] Verify large-file performance and bounded resource use.
-- [ ] Verify line counting does not change ignore or traversal behavior.
-- [ ] Verify Windows and Linux output consistency.
-- [ ] Reuse the implementation for dynamic tool review inventories where practical.
-- [ ] Update authoritative tree Help and examples.
+- [x] Add logical line counts to regular text file entries.
+- [x] Preserve existing tree structure and metadata.
+- [x] Verify empty files and files without a final newline.
+- [x] Verify LF, CRLF and CR line endings.
+- [x] Verify supported BOM and Unicode encodings.
+- [x] Verify binary and invalid-encoding handling.
+- [x] Verify large-file performance and bounded resource use.
+- [x] Verify line counting does not change ignore or traversal behavior.
+- [x] Verify Windows and Linux output consistency through automated regression.
+- [x] Reuse the implementation for dynamic tool review inventories where practical.
+- [x] Update authoritative tree Help and examples.
+
+## Implementation and verification record
+
+Implementation commit: 8886d30cf842442006505e7c867dcf6187bd7373.
+
+Tree counts only displayed regular files after existing traversal and filtering decisions. It preserves file sizes, ordering, directory structure, regex matching and traversal limits.
+
+The implementation shares the logical line counter with extension Review inventories and uses the existing strict text decoder. Tree supports UTF-8 with an optional BOM and BOM-marked UTF-16 LE/BE. Review retains its existing conservative UTF-8 classification policy and unchanged bundle fingerprint semantics.
+
+Counting limits per invocation:
+
+- 1 MiB maximum file content size.
+- 16 MiB aggregate reserved content-reading budget, including an additional EOF/growth-check byte per attempted file.
+- 4,096 eligible file inspection attempts.
+- 64 KiB maximum individual read request.
+
+Windows diagnostics exposed a device-identifier discrepancy between path and descriptor statistics and precision loss in ordinary numeric inode representations. Tree now uses BigInt filesystem metadata and permits the specific missing Windows path device identifier only when comparing a named path with its opened handle. Other identity comparisons remain strict.
+
+Complete automated regression at the implementation commit:
+
+- Windows: 2,572 tests, 2,508 passed, 64 skipped, zero failures or cancellations.
+- WSL Linux: 2,572 tests, 2,460 passed, 112 skipped, zero failures or cancellations.
+- Both platforms passed all 121 Electron workspace scenarios.
+- Focused Windows line-count regression: 16 passed, one platform-specific skip.
+- Focused Linux line-count and filesystem regression: all 21 passed.
+
+Native Windows acceptance on 2026-12-12 confirmed that the restarted application loaded the new implementation. All 18 Agent operations succeeded. Tree and read agreed on 151 lines for tree/line-count.js, 33 for logical-line-count.js and 215 for tree/index.js. Directory listings, regex filtering, depth and entry limits, explicit-file filtering and authoritative Help behaved as expected.
+
+## Limitations
+
+Binary-like, unreadable, changing, oversized and budget-excluded files retain their entries but may report unavailable line counts. Text classification is conservative and does not identify every possible binary format.
+
+The filesystem checks detect ordinary observed identity and metadata changes but do not constitute an atomic filesystem snapshot or security sandbox. Synchronous filesystem calls remain subject to operating-system delays.
+
+Native Linux desktop acceptance remains separate from the successful WSL Linux automated regression.
+
+Task 26 implementation and acceptance are complete.

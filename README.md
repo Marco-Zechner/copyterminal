@@ -80,7 +80,7 @@ Examples are not automatically installed or approved.
 
 CopyTerminal is under active development.
 
-The v1.0.1 extension integration checkpoint at commit 3705732 passed complete automated regression testing on Windows and WSL Linux. Of 2,555 tests, 2,492 passed and 63 were skipped on Windows; 2,443 passed and 112 were skipped on Linux. Neither platform reported failures. Both platforms also passed all 120 Electron workspace scenarios.
+The v1.0.1 Tree line-count checkpoint at commit 8886d30 passed complete automated regression testing on Windows and WSL Linux. Of 2,572 tests, 2,508 passed and 64 were skipped on Windows; 2,460 passed and 112 were skipped on Linux. Neither platform reported failures or cancellations. Both platforms also passed all 121 Electron workspace scenarios.
 
 These results include dynamic extension execution, approval invalidation, Skills retrieval, contextual reminder evaluation, persistent configuration, History, cancellation and the existing application regression suites. Platform-specific and permission-dependent skips are not counted as passed tests. Automated Electron and WSL verification do not replace native desktop acceptance.
 
