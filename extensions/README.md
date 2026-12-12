@@ -1,14 +1,29 @@
 # Extension infrastructure
 
-Development contract for Tasks 24A-24E. Explicitly approved standalone and skill-associated dynamic tools are supported by the Agent. Skills support progressive retrieval and manual context attachments. Contextual reminders use bounded application-owned detectors and separately retained advisory guidance.
+Development contract for Tasks 24 and 28. Explicitly approved standalone and skill-associated dynamic tools are supported by the Agent. Skills support progressive retrieval and manual context attachments. Contextual reminders use bounded application-owned detectors and separately retained advisory guidance.
+
+## Shipped default extensions
+
+- tool-creation: A Skill for creating, validating, reviewing and testing dynamic tools.
+- extension-authoring: A Skill for authoring Skills and contextual reminders.
+- prefer-guarded-file-tools: Advisory guidance for narrow native file modifications.
+- recover-before-retrying: Advisory guidance following a completed dedicated edit and later failed invocation.
+
+Startup provisions missing, not previously considered defaults at application-managed storage locations. Installed bundles are editable copies; the GitHub workflow example remains opt-in.
+
+Provisioning decisions are stored in default-extensions.json. Existing identities (including nested installations) and occupied destinations are preserved. Previously considered defaults are not automatically reinstalled after deletion. New default identities can be installed on later startups. Custom roots are not populated automatically.
+
+Restore defaults in Menu installs missing bundles for the selected default Skills or Reminders location without overwriting existing files, changing reminder policy or granting permissions. Invalid catalogs, overlapping roots and occupied destinations may prevent restoration. An interrupted installation may retain a partial directory; inspect it before repairing. Configuration locks coordinate cooperating instances but do not provide an atomic transaction against external filesystem changes.
 
 ## Contextual reminders
 
 A reminder bundle contains extension.json and reminder.md. Its manifest uses version 1, kind "reminders", a unique portable lowercase ID, and a declarative definition containing detector, optional priority and optional cooldownRuns.
 
-The supported detector is native-file-tool. Priority defaults to 50 and cooldownRuns defaults to 3; both are integers from 0 to 100. Unknown fields and detectors are rejected. Guidance must be nonempty valid UTF-8 without NUL characters, at most 8 KiB. No executable reminder implementation is loaded.
+Supported detectors are native-file-tool and partial-batch-failure. Priority defaults to 50 and cooldownRuns defaults to 3; both are integers from 0 to 100. Unknown fields and detectors are rejected. Guidance must be nonempty valid UTF-8 without NUL characters, at most 8 KiB. No executable reminder implementation is loaded.
 
-The initial detector recognizes narrow literal file writes, appends and substitutions in native PowerShell and Bash invocations. Bash syntax analysis uses sh-syntax; PowerShell syntax analysis uses its native AST parser in a bounded non-interactive subprocess. Inspected scripts are never executed by the detector. Computed paths, complex scripts and conventional generated artifact locations are deliberately excluded. These heuristics are neither comprehensive nor security enforcement.
+The native-file-tool detector recognizes narrow literal file writes, appends and substitutions in native PowerShell and Bash invocations. Bash syntax analysis uses sh-syntax; PowerShell syntax analysis uses its native AST parser in a bounded non-interactive subprocess. Inspected scripts are never executed by the detector. Computed paths, complex scripts and conventional generated artifact locations are deliberately excluded. These heuristics are neither comprehensive nor security enforcement.
+
+The partial-batch-failure detector observes a successful built-in write, replace, overwrite-lines, patch or delete invocation preceding a failed invocation. Dry runs are excluded. The observation establishes invocation ordering, not a filesystem diff or proof of retained modifications. The shipped recovery reminder has priority 80 and a cooldown of two intervening completed Agent runs.
 
 Evaluation follows actual Agent tool settlement, outside section deadlines. It inspects at most 4,096 invocation records, eight native candidates and eight guidance retrievals, with a six-second cooperative evaluation deadline. Native source is limited to 32 KiB per candidate. Matching guidance is ordered by descending priority and then ID. A detector observation is reused within the run. At most three reminders and 16 KiB of serialized entries are delivered; the final contextual attachment is limited to 20 KiB. Errors and cancellation suppress advisory results without changing settled execution outcomes.
 
@@ -20,7 +35,7 @@ The viewer supports reversible per-reminder inclusion in copied output. This sel
 
 Reminders require no executable approval because their detector implementations are application-owned. Local guidance can still contain untrusted instructions. It is descriptive context, not execution output, proof of safety or permission to bypass user-controlled authorization.
 
-See examples/reminders/README.md for installation, triggering and manual acceptance instructions. Example bundles are not automatically installed.
+See examples/reminders/README.md for triggering and manual acceptance instructions for the guarded-file reminder, which also serves as a shipped default resource.
 
 The 24E.5c implementation checkpoint passed 510 of 515 extension tests on Windows and 513 of 515 on WSL Linux, with only platform-specific skips, and 120 Electron workspace scenarios on each platform. Native desktop acceptance and complete repository regression remain separate checkpoints.
 
@@ -120,6 +135,7 @@ The service is exposed through dedicated Electron IPC handlers and the preload b
 - Independent directory selection for tools, skills and reminders.
 - Explicit creation of a missing configured directory.
 - Resetting a configured location to its default.
+- Restoring missing shipped Skills and Reminders at their default storage locations.
 - Display of discovered extensions and validation diagnostics.
 - Refresh on opening, after location operations and through a manual refresh button.
 

@@ -1,6 +1,6 @@
 # Example CopyTerminal reminders
 
-These are distributable source examples, not automatically installed extensions.
+The guarded-file reminder is both a distributable source example and a shipped default extension. CopyTerminal provisions missing defaults at the application-managed Reminders location without overwriting existing bundles. The manual installation instructions below remain useful for custom locations. Check whether the identity is already installed before copying it. Use Restore defaults in Menu to restore a missing shipped reminder at the default location.
 
 ## Prefer guarded file tools
 

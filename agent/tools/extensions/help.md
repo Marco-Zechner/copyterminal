@@ -15,6 +15,18 @@ This tool does not activate extensions, grant filesystem permissions, execute ex
 
 Arguments use the ordinary Agent key/value syntax. No fenced payload is accepted.
 
+## Shipped default extensions
+
+CopyTerminal provisions the tool-creation and extension-authoring Skills and the prefer-guarded-file-tools and recover-before-retrying reminders at their application-managed default storage locations.
+
+Discover tool-creation when creating or modifying a dynamic tool. Discover extension-authoring when creating reusable Skills or contextual reminders. Retrieve the necessary LOD rather than loading every available guide.
+
+Installed defaults are editable copies. Existing identities and occupied destinations are preserved. Startup does not automatically reinstall a previously considered default that was removed. Newly introduced default identities can be installed on subsequent startups.
+
+The user can restore missing defaults through Restore defaults in the Skills and Reminders sections of Menu. Custom storage locations are not populated automatically. Restoration does not overwrite existing bundles, repair partial installations, grant root authorization, change reminder enable settings or approve executable tools.
+
+Provisioning and restoration can report deferred or failed installations. Inspect their outcomes and retained files rather than assuming that a missing default was installed successfully. There is no Agent action for changing provisioning decisions.
+
 ## Skills discovery and retrieval
 
 Use skills for reusable instructions, knowledge and specialized workflows. Discover relevant skills before loading complete prompts.

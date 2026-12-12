@@ -121,7 +121,8 @@ test("Restoration IPC installs only the selected declarative kind and refreshes 
     const reminders = await f.invoke("reminders");
 
     assert.equal(status(reminders, "prefer-guarded-file-tools"), "installed");
-    assert.equal(reminders.defaultProvisioning.entries.length, 1);
+    assert.equal(status(reminders, "recover-before-retrying"), "installed");
+    assert.equal(reminders.defaultProvisioning.entries.length, 2);
 });
 
 test("Startup and explicit restoration share one lifecycle without replacing customized files", async t => {

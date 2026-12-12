@@ -29,7 +29,8 @@ function resource(kind, id, relativeSource) {
 const DEFAULT_EXTENSIONS = Object.freeze([
     resource("skills", "tool-creation", "bundled-extensions/skills/tool-creation"),
     resource("skills", "extension-authoring", "bundled-extensions/skills/extension-authoring"),
-    resource("reminders", "prefer-guarded-file-tools", "examples/reminders/prefer-guarded-file-tools")
+    resource("reminders", "prefer-guarded-file-tools", "examples/reminders/prefer-guarded-file-tools"),
+    resource("reminders", "recover-before-retrying", "bundled-extensions/reminders/recover-before-retrying")
 ]);
 
 const DOCUMENT_LIMITS = Object.freeze({

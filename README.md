@@ -63,7 +63,7 @@ Dynamic tools provide additional Agent invocations. Review generates an inventor
 
 Skills provide reusable instructions at three detail levels. Discover relevant skills through the extensions tool or preview and attach them through Skills beside Copy. A skill may contain associated dynamic tools, which require the same approval as standalone tools.
 
-Contextual reminders evaluate settled Agent operations using bounded local detection. They can suggest more appropriate tools without modifying the batch or its execution outcome. The Menu controls persistent enable settings and cooldowns. The Reminders viewer explains observations and allows individual guidance to be excluded from copied output.
+Contextual reminders evaluate settled Agent operations using bounded local detection. They can suggest more appropriate tools or recovery procedures without modifying the batch or its execution outcome. The Menu controls persistent enable settings; cooldowns are configured in reminder manifests. The Reminders viewer explains observations and allows individual guidance to be excluded from copied output.
 
 Attached Skills and included reminders appear as separately labelled context after the original execution transcript. Their contents do not grant executable approval or project-root authorization.
 
@@ -74,7 +74,13 @@ Distributable examples:
 - [GitHub repository workflow skill and associated tool](examples/skills/README.md)
 - [Prefer guarded file tools reminder](examples/reminders/README.md)
 
-Examples are not automatically installed or approved.
+The GitHub workflow example remains opt-in. The guarded-file reminder is also a shipped default.
+
+### Shipped defaults
+
+CopyTerminal provisions two Skills (tool-creation and extension-authoring) and two reminders (prefer-guarded-file-tools and recover-before-retrying) at their default storage locations. Installed bundles are editable. Existing installations are preserved, previously considered defaults are not automatically reinstalled after deletion, and custom roots are not automatically populated.
+
+Use Restore defaults in the Skills or Reminders section of Menu to restore missing defaults explicitly. Restoration never overwrites existing files, changes reminder enable settings or approves executable tools.
 
 ## Project status
 

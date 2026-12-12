@@ -14,6 +14,7 @@ const {
 
 const IDS = ["extension-authoring", "tool-creation"];
 const REMINDER = "prefer-guarded-file-tools";
+const RECOVERY = "recover-before-retrying";
 
 function fixture(t) {
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "copyterminal-provisioning-"));
@@ -69,7 +70,7 @@ test("A new installation provisions the exact shipped declarative resources", as
 
     const report = await f.provisioner.provision();
 
-    assert.equal(report.entries.length, 3);
+    assert.equal(report.entries.length, 4);
     assert.ok(report.entries.every(entry => entry.status === "installed"));
 
     for (const entry of DEFAULT_EXTENSIONS) {
@@ -89,6 +90,7 @@ test("A new installation provisions the exact shipped declarative resources", as
 
     assert.deepEqual(f.considered(), [
         "reminders:prefer-guarded-file-tools",
+        "reminders:recover-before-retrying",
         "skills:extension-authoring",
         "skills:tool-creation"
     ]);
@@ -106,9 +108,40 @@ test("A new installation provisions the exact shipped declarative resources", as
     assert.ok(skills.entries.every(entry => entry.associatedTools.total === 0));
 
     assert.equal(reminders.complete, true);
-    assert.equal(reminders.entries.length, 1);
-    assert.equal(reminders.entries[0].id, REMINDER);
-    assert.equal(reminders.entries[0].status, "definition-ready");
+    assert.deepEqual(reminders.entries.map(entry => entry.id).sort(), [REMINDER, RECOVERY]);
+    assert.ok(reminders.entries.every(entry => entry.status === "definition-ready"));
+});
+
+test("Adding a shipped identity to a previously provisioned collection respects deletion and customization", async t => {
+    const f = fixture(t);
+    const existing = f.installSkill("tool-creation");
+    const document = path.join(existing, "LOD1.md");
+    fs.appendFileSync(document, "\nExisting user customization.");
+    const before = fs.readFileSync(document);
+
+    const earlier = ["reminders:prefer-guarded-file-tools", "skills:extension-authoring", "skills:tool-creation"];
+    fs.writeFileSync(f.stateFile, JSON.stringify({ version: 1, considered: earlier }));
+    f.config.reminderPolicy.setReminderEnabled(RECOVERY, false);
+    const policyFile = path.join(f.data, "reminder-policy.json");
+    const policy = fs.readFileSync(policyFile);
+
+    const report = await f.reopen().provision();
+
+    assert.equal(status(report, RECOVERY), "installed");
+    assert.equal(status(report, REMINDER), "already-considered");
+    assert.equal(status(report, "tool-creation"), "already-considered");
+    assert.equal(status(report, "extension-authoring"), "already-considered");
+    assert.deepEqual(f.considered(), [...earlier, `reminders:${RECOVERY}`].sort());
+    assert.deepEqual(fs.readFileSync(document), before);
+    assert.deepEqual(fs.readFileSync(policyFile), policy);
+    assert.equal(fs.existsSync(path.join(f.roots.skills, "extension-authoring")), false);
+    assert.equal(fs.existsSync(path.join(f.roots.reminders, REMINDER)), false);
+
+    const shipped = DEFAULT_EXTENSIONS.find(entry => entry.id === RECOVERY);
+    for (const filename of ["extension.json", "reminder.md"]) {
+        assert.deepEqual(fs.readFileSync(path.join(f.roots.reminders, RECOVERY, filename)),
+            fs.readFileSync(path.join(shipped.directory, filename)));
+    }
 });
 
 test("Subsequent startups preserve customizations and intentional removal", async t => {
@@ -184,7 +217,8 @@ test("Unidentified invalid bundles defer missing defaults rather than introduce 
     assert.equal(status(report, "extension-authoring"), "deferred");
     assert.equal(status(report, REMINDER), "installed");
 
-    assert.deepEqual(f.considered(), [`reminders:${REMINDER}`]);
+    assert.equal(status(report, RECOVERY), "installed");
+    assert.deepEqual(f.considered(), [`reminders:${REMINDER}`, `reminders:${RECOVERY}`]);
     assert.equal(fs.readFileSync(path.join(broken, "extension.json"), "utf8"), "{broken");
 
     fs.rmSync(broken, { recursive: true });
@@ -208,7 +242,8 @@ test("Custom extension roots are skipped without recording their defaults", asyn
     assert.equal(status(report, "extension-authoring"), "custom-root");
     assert.equal(status(report, REMINDER), "installed");
     assert.deepEqual(fs.readdirSync(custom), []);
-    assert.deepEqual(f.considered(), [`reminders:${REMINDER}`]);
+    assert.equal(status(report, RECOVERY), "installed");
+    assert.deepEqual(f.considered(), [`reminders:${REMINDER}`, `reminders:${RECOVERY}`]);
     assert.equal(fs.existsSync(f.roots.skills), false);
 
     f.config.save({ skills: null });
@@ -252,12 +287,14 @@ test("Explicit restoration recreates missing defaults but preserves existing fil
     const policy = fs.readFileSync(policyFile);
 
     fs.rmSync(path.join(f.roots.reminders, REMINDER), { recursive: true });
+    fs.rmSync(path.join(f.roots.reminders, RECOVERY), { recursive: true });
 
     const report = await f.reopen().provision({ restore: true });
 
     assert.equal(status(report, "extension-authoring"), "installed");
     assert.equal(status(report, "tool-creation"), "existing-identity");
     assert.equal(status(report, REMINDER), "installed");
+    assert.equal(status(report, RECOVERY), "installed");
     assert.deepEqual(fs.readFileSync(existing), original);
     assert.deepEqual(fs.readFileSync(policyFile), policy);
 
