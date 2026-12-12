@@ -68,7 +68,7 @@ Existing Raw and Processed transcripts, History snapshots and execution outcomes
 ## Implementation stages
 
 - [ ] 28A - Provisioning state, collision handling and startup integration.
-- [ ] 28B - Shipped Tool Creation and Extension Authoring Skills.
+- [x] 28B - Shipped Tool Creation and Extension Authoring Skills (e3f57ef; 27 passing focused tests and one platform-specific skip).
 - [ ] 28C - Review additional useful collaboration Skills.
 - [ ] 28D - Default reminders and additional deterministic detectors.
 - [ ] 28E - Restore defaults, documentation and integration acceptance.

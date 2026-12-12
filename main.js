@@ -739,12 +739,34 @@ app.on("before-quit", event => {
     }
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
     rootSession = createRootSession({
         rootConfig: createRootConfig(path.join(sharedUserDataDirectory, "root-settings.json")),
         authorization: rootAuthorization,
         startupRoot: process.env.COPYTERMINAL_START_ROOT
     });
+
+    try {
+        const { createDefaultProvisioner } = require("./extensions/default-provisioning");
+        const provisioner = createDefaultProvisioner({
+            sharedDataDirectory: sharedUserDataDirectory,
+            config: extensionConfig
+        });
+
+        const report = await provisioner.provision();
+
+        for (const entry of report.entries) {
+            if (entry.status === "failed" || entry.status === "deferred") {
+                console.warn(`Default extension ${entry.id}: ${entry.status}: ${entry.message}`);
+            }
+        }
+    } catch (error) {
+        // Provisioning is optional startup maintenance, not a prerequisite
+        // for opening the application or using existing extensions.
+        console.warn(`Default extension provisioning unavailable: ${error.message}`);
+    }
+
+    if (shutdown.isClosing()) return;
 
     // Profile recovery is independent of window creation and startup.
     void sweepAbandonedProfiles(instanceProfile.root).then(results => {
