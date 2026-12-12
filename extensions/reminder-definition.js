@@ -1,4 +1,4 @@
-const DETECTORS = Object.freeze(["native-file-tool"]);
+const DETECTORS = Object.freeze(["native-file-tool", "partial-batch-failure"]);
 
 const DEFAULT_PRIORITY = 50;
 const DEFAULT_COOLDOWN_RUNS = 3;

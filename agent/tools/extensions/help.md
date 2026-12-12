@@ -50,7 +50,7 @@ History retains the selected document version, its hash and any associated-tool 
 
 ## Contextual reminders
 
-Reminders provide advisory guidance for future Agent batches. The application evaluates settled native-script invocations using bounded local detection. It does not execute inspected scripts, modify batches, grant permissions or change execution success or failure.
+Reminders provide advisory guidance for future Agent batches. The application evaluates settled invocation records using bounded local detection. It does not execute inspected scripts, modify batches, grant permissions or change execution success or failure.
 
 The configured Reminders directory contains bundles with extension.json and reminder.md. Example manifest:
 
@@ -65,9 +65,14 @@ The configured Reminders directory contains bundles with extension.json and remi
         }
     }
 
-The detector field is required. native-file-tool is the supported application-owned detector. Priority and cooldownRuns are optional integers from 0 to 100, defaulting to 50 and 3. Unknown definition fields are rejected. reminder.md must be nonempty valid UTF-8 without NUL characters, at most 8 KiB.
+The detector field is required. Priority and cooldownRuns are optional integers from 0 to 100, defaulting to 50 and 3. Unknown definition fields are rejected. reminder.md must be nonempty valid UTF-8 without NUL characters, at most 8 KiB.
 
-The detector recognizes narrow literal file modifications in PowerShell and Bash. Complex transformations and generated artifacts can legitimately require native scripts. Detection is heuristic and incomplete, not a security check.
+Supported application-owned detectors:
+
+- native-file-tool: Recognizes narrow literal file modifications in PowerShell and Bash. Complex transformations and generated artifacts can legitimately require native scripts.
+- partial-batch-failure: Observes a completed built-in write, replace, overwrite-lines, patch or delete invocation preceding a later failed invocation. Dry-run edits do not qualify. The trigger identifies the earlier completed invocation and recommends inspecting actual state before retrying.
+
+Detection is heuristic and incomplete, not a security check. The recovery observation does not prove that files changed, identify every retained side effect or imply that earlier operations should be rolled back.
 
 Manage global and individual reminder settings through the Extensions Menu. Valid installed reminders are enabled by default. Cooldowns persist across restarts and count intervening completed Agent runs. At most three reminders are delivered per run within bounded evaluation and context budgets.
 

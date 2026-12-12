@@ -3,6 +3,7 @@ const { isDeepStrictEqual } = require("node:util");
 
 const { createReminderService } = require("./reminder-service");
 const { detectNativeFileTool } = require("./reminder-native-file-tool");
+const { detectPartialBatchFailure } = require("./reminder-recovery");
 const { isEligible } = require("./reminder-policy");
 
 const MAX_RECORDS = 4096;
@@ -161,7 +162,10 @@ function createReminderEngine({
             const observedPolicy = policy?.beginRun();
             check();
 
-            if (observedPolicy?.enabled === false || !selected.candidates.length) return report();
+            if (observedPolicy?.enabled === false) return report();
+
+            const recoveryTrigger = detectPartialBatchFailure(records.slice(0, MAX_RECORDS));
+            if (!selected.candidates.length && !recoveryTrigger) return report();
 
             let catalog;
 
@@ -181,7 +185,8 @@ function createReminderEngine({
 
             const matching = catalog.entries
                 .filter(row => row.status === "definition-ready"
-                    && row.definition?.detector === "native-file-tool"
+                    && ((row.definition?.detector === "native-file-tool" && selected.candidates.length)
+                        || (row.definition?.detector === "partial-batch-failure" && recoveryTrigger))
                     && isReminderId(row.id)
                     && (!policy || isEligible(observedPolicy, catalog.canonicalRoot, row.id, row.definition.cooldownRuns)))
                 .sort((first, second) => second.definition.priority - first.definition.priority
@@ -192,9 +197,10 @@ function createReminderEngine({
             // Evaluate this detector once across the candidate set.
             // Several installed guidance bundles may use the same
             // observation, without starting more parser processes.
-            let trigger = null;
+            let nativeTrigger = null;
+            const needsNative = matching.some(row => row.definition.detector === "native-file-tool");
 
-            for (const record of selected.candidates) {
+            for (const record of needsNative ? selected.candidates : []) {
                 check();
 
                 try {
@@ -203,7 +209,7 @@ function createReminderEngine({
                     check();
 
                     if (observation !== null) {
-                        trigger = normalizeTrigger(observation, record);
+                        nativeTrigger = normalizeTrigger(observation, record);
                         break;
                     }
                 } catch {
@@ -212,13 +218,16 @@ function createReminderEngine({
                 }
             }
 
-            if (!trigger) return report();
+            if (!nativeTrigger && !recoveryTrigger) return report();
 
             let guidanceReads = 0;
             const visited = new Set();
 
             for (const candidate of matching) {
                 check();
+
+                const trigger = candidate.definition.detector === "native-file-tool" ? nativeTrigger : recoveryTrigger;
+                if (!trigger) continue;
 
                 if (visited.has(candidate.id)) continue;
                 visited.add(candidate.id);

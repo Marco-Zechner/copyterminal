@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "kind": "reminders",
+    "id": "recover-before-retrying",
+    "definition": {
+        "detector": "partial-batch-failure",
+        "priority": 80,
+        "cooldownRuns": 2
+    }
+}

@@ -12,6 +12,8 @@
     const tools = new Set(["pwsh", "bash"]);
     const operations = new Set(["write-text", "append-text", "replace-text"]);
     const suggestions = new Set(["write", "replace", "overwrite-lines"]);
+    const recoveryTools = new Set(["write", "replace", "overwrite-lines", "patch", "delete"]);
+    const recoverySuggestions = new Set(["read", "git", "verify-root"]);
 
     const diagnosticCodes = new Set([
         "DISCOVERY_FAILED", "DISCOVERY_INCOMPLETE", "DETECTOR_FAILED",
@@ -36,12 +38,14 @@
         return encoder.encode(value).length;
     }
 
-    function normalizeTrigger(trigger) {
+    function normalizeTrigger(trigger, detector) {
+        const recovery = detector === "partial-batch-failure";
         if (!isRecord(trigger) || !validInteger(trigger.ordinal, 1, Number.MAX_SAFE_INTEGER)
-            || !tools.has(trigger.tool) || !operations.has(trigger.operation)
+            || !(recovery ? recoveryTools : tools).has(trigger.tool)
+            || (recovery ? trigger.operation !== "recover-partial-batch" : !operations.has(trigger.operation))
             || !Array.isArray(trigger.suggestedTools) || !trigger.suggestedTools.length
             || trigger.suggestedTools.length > 3
-            || !trigger.suggestedTools.every(name => suggestions.has(name))
+            || !trigger.suggestedTools.every(name => (recovery ? recoverySuggestions : suggestions).has(name))
             || new Set(trigger.suggestedTools).size !== trigger.suggestedTools.length
             || typeof trigger.reason !== "string" || !trigger.reason.trim()
             || trigger.reason.length > 512 || trigger.reason.includes("\0")) {
@@ -55,7 +59,7 @@
     }
 
     function normalizeEntry(entry) {
-        if (!isRecord(entry) || !validId(entry.id) || entry.detector !== "native-file-tool"
+        if (!isRecord(entry) || !validId(entry.id) || !["native-file-tool", "partial-batch-failure"].includes(entry.detector)
             || !validInteger(entry.priority, 0, 100) || !validInteger(entry.cooldownRuns, 0, 100)
             || typeof entry.content !== "string" || !entry.content.trim() || entry.content.includes("\0")
             || !validInteger(entry.bytes, 1, MAX_CONTENT_BYTES) || byteLength(entry.content) !== entry.bytes
@@ -66,7 +70,7 @@
         return Object.freeze({
             id: entry.id, detector: entry.detector, priority: entry.priority, cooldownRuns: entry.cooldownRuns,
             content: entry.content, bytes: entry.bytes, sha256: entry.sha256,
-            trigger: normalizeTrigger(entry.trigger)
+            trigger: normalizeTrigger(entry.trigger, entry.detector)
         });
     }
 
