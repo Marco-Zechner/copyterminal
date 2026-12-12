@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("copyTerminal", {
     chooseExtensionRoot: kind => ipcRenderer.invoke("extensions:choose-root", kind),
     resetExtensionRoot: kind => ipcRenderer.invoke("extensions:reset-root", kind),
     createExtensionRoot: kind => ipcRenderer.invoke("extensions:create-root", kind),
+    restoreExtensionDefaults: kind => ipcRenderer.invoke("extensions:restore-defaults", kind),
     reviewExtensionTool: selectionId => ipcRenderer.invoke("extensions:review-tool", selectionId),
     enableExtensionTool: selectionId => ipcRenderer.invoke("extensions:enable-tool", selectionId),
     disableExtensionTool: selectionId => ipcRenderer.invoke("extensions:disable-tool", selectionId),

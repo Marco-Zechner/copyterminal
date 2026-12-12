@@ -198,6 +198,18 @@
                     button("Create folder", catalogs[kind].status === "missing", () => change(kind, "createExtensionRoot")),
                     button("Reset", settings.overrides[kind] !== null, () => change(kind, "resetExtensionRoot"))
                 );
+                if (kind === "skills" || kind === "reminders") {
+                    const restore = button("Restore defaults", settings.overrides[kind] === null,
+                        () => run(async () => {
+                            const result = check(await api.restoreExtensionDefaults(kind));
+                            if (!Array.isArray(result.defaultProvisioning?.entries) || !result.defaultProvisioning.entries.length) {
+                                throw new Error("Missing default restoration outcomes.");
+                            }
+                            return result;
+                        }, "Restoring missing defaults..."));
+                    restore.title = "Install missing shipped defaults without replacing existing extensions. Available for the default storage location.";
+                    locationActions.append(restore);
+                }
                 section.append(locationActions);
                 if (kind === "reminders") {
                     const policy = reminderMenu?.policy;
@@ -353,8 +365,37 @@
 
                 const incomplete = !result.toolMenu.complete || KINDS.some(kind => !result.catalogs[kind].complete);
                 let prefix = "";
+                let restorationIncomplete = false;
 
-                if (outcome?.cancelled) {
+                if (outcome?.defaultProvisioning) {
+                    const entries = outcome.defaultProvisioning.entries;
+                    const installed = entries.filter(entry => entry.status === "installed");
+                    const preserved = entries.filter(entry => entry.status === "existing-identity");
+                    const unresolved = entries.filter(entry => !["installed", "existing-identity"].includes(entry.status));
+
+                    restorationIncomplete = unresolved.length > 0;
+                    prefix = `Default restoration: ${installed.length} installed, ${preserved.length} existing preserved. `;
+
+                    if (installed.length) {
+                        prefix += `Installed: ${installed.map(entry => entry.id).join(", ")}. `;
+                    }
+
+                    if (unresolved.length) {
+                        const labels = {
+                            occupied: "destination occupied; existing files preserved",
+                            deferred: "deferred",
+                            failed: "installation failed; retained files may remain",
+                            "custom-root": "custom storage location"
+                        };
+
+                        const details = unresolved.map(entry => {
+                            const label = Object.hasOwn(labels, entry.status) ? labels[entry.status] : "unresolved outcome";
+                            return `${entry.id}: ${label}${entry.message ? ` (${entry.message})` : ""}`;
+                        });
+
+                        prefix += `Not restored: ${details.join("; ")}. `;
+                    }
+                } else if (outcome?.cancelled) {
                     prefix = outcome.id ? "Approval cancelled. " : "Selection cancelled. ";
                 } else if (outcome?.copied) {
                     prefix = `Tool Review prompt copied (${outcome.mode}). `;
@@ -367,7 +408,7 @@
                 setStatus(prefix + (incomplete
                     ? "Discovery incomplete. Inspect the reported diagnostics."
                     : "Discovery and trust status updated."),
-                    incomplete ? "error" : "success");
+                    incomplete || restorationIncomplete ? "error" : "success");
             } catch (error) {
                 // Do not continue presenting old paths or candidates as current
                 // after a failed settings operation or discovery refresh.

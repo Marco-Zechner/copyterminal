@@ -41,6 +41,106 @@ test("Reminder controls reflect persisted policy without exposing executable app
     assert.match(texts(f.section("reminders")), /Reminder settings unavailable/);
 });
 
+test("Default restoration is available only for default Skills and Reminders locations", async () => {
+    const f = fixture();
+
+    f.current.settings.overrides.reminders = "/custom/reminders";
+    f.current.settings.roots.reminders = "/custom/reminders";
+
+    f.api.restoreExtensionDefaults = async kind => {
+        f.calls.push(["restore", kind]);
+        return { ok: true, defaultProvisioning: { entries: [
+            { id: "tool-creation", status: "installed" },
+            { id: "extension-authoring", status: "existing-identity" }
+        ] } };
+    };
+
+    await f.menu.refresh();
+
+    assert.equal(descendants(f.section("tools")).some(node =>
+        node.tagName === "button" && node.textContent === "Restore defaults"), false);
+
+    assert.equal(f.button("skills", "Restore defaults").disabled, false);
+    assert.equal(f.button("reminders", "Restore defaults").disabled, true);
+
+    await f.button("reminders", "Restore defaults").fire("click");
+    assert.deepEqual(f.calls, [["load"]]);
+
+    await f.button("skills", "Restore defaults").fire("click");
+
+    assert.deepEqual(f.calls, [["load"], ["restore", "skills"], ["load"]]);
+    assert.match(f.status.textContent, /1 installed, 1 existing preserved/);
+    assert.match(f.status.textContent, /Installed: tool-creation/);
+    assert.equal(f.status.dataset.state, "success");
+
+    await f.button("reminders", "Reset").fire("click");
+    assert.equal(f.button("reminders", "Restore defaults").disabled, false);
+});
+
+test("Restoration locks management controls and reports partial outcomes without hiding catalogs", async () => {
+    const f = fixture();
+    let finish;
+
+    f.api.restoreExtensionDefaults = kind => {
+        f.calls.push(["restore", kind]);
+        return new Promise(resolve => { finish = resolve; });
+    };
+
+    await f.menu.refresh();
+
+    const pending = f.button("skills", "Restore defaults").fire("click");
+
+    assert.equal(f.refresh.disabled, true);
+    assert.equal(f.button("skills", "Restore defaults").disabled, true);
+    assert.equal(f.button("reminders", "Restore defaults").disabled, true);
+    assert.equal(f.button("tools", "Choose folder...").disabled, true);
+    assert.equal(f.status.dataset.state, "loading");
+
+    await f.menu.refresh();
+    assert.deepEqual(f.calls, [["load"], ["restore", "skills"]]);
+
+    finish({ ok: true, defaultProvisioning: { entries: [
+        { id: "tool-creation", status: "installed" },
+        { id: "extension-authoring", status: "deferred", message: "Invalid existing manifest." }
+    ] } });
+
+    await pending;
+
+    assert.equal(f.refresh.disabled, false);
+    assert.equal(f.button("skills", "Restore defaults").disabled, false);
+    assert.equal(f.groups.children.length, 3);
+    assert.match(f.status.textContent, /1 installed, 0 existing preserved/);
+    assert.match(f.status.textContent, /extension-authoring: deferred/);
+    assert.match(f.status.textContent, /Invalid existing manifest/);
+    assert.equal(f.status.dataset.state, "error");
+    assert.deepEqual(f.calls, [["load"], ["restore", "skills"], ["load"]]);
+});
+
+test("Restoration never reports a missing outcome or occupied destination as successful installation", async () => {
+    const f = fixture();
+
+    f.api.restoreExtensionDefaults = async () => ({ ok: true });
+
+    await f.menu.refresh();
+    await f.button("skills", "Restore defaults").fire("click");
+
+    assert.match(f.status.textContent, /Missing default restoration outcomes/);
+    assert.equal(f.status.dataset.state, "error");
+
+    f.api.restoreExtensionDefaults = async () => ({ ok: true, defaultProvisioning: { entries: [
+        { id: "tool-creation", status: "occupied" },
+        { id: "extension-authoring", status: "existing-identity" }
+    ] } });
+
+    await f.menu.refresh();
+    await f.button("skills", "Restore defaults").fire("click");
+
+    assert.match(f.status.textContent, /0 installed, 1 existing preserved/);
+    assert.match(f.status.textContent, /destination occupied; existing files preserved/);
+    assert.equal(f.status.dataset.state, "error");
+    assert.equal(f.groups.children.length, 3);
+});
+
 const KINDS = ["tools", "skills", "reminders"];
 
 class Element {

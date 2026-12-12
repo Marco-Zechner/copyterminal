@@ -5972,6 +5972,39 @@ app.whenReady().then(async () => {
                 fs.writeSync(1, `PASS: ${result}\n`);
             }
 
+            const { verifyDefaultRestorationWorkspace } = require("./default-restoration-workspace");
+            const restorationRoot = management.config.save({ skills: null }).roots.skills;
+
+            for (const id of ["tool-creation", "extension-authoring"]) {
+                assert.equal(fs.existsSync(menuPath.join(restorationRoot, id)), false);
+            }
+
+            const restorationResults = await executeDynamicAcceptance(
+                "Default extension restoration acceptance", verifyDefaultRestorationWorkspace
+            );
+
+            assert.equal(restorationResults.length, 1);
+
+            for (const id of ["tool-creation", "extension-authoring"]) {
+                const installed = menuPath.join(restorationRoot, id);
+                const shipped = menuPath.resolve(__dirname, "../../bundled-extensions/skills", id);
+
+                for (const file of ["extension.json", "LOD0.md", "LOD1.md", "LOD2.md"]) {
+                    assert.deepEqual(fs.readFileSync(menuPath.join(installed, file)),
+                        fs.readFileSync(menuPath.join(shipped, file)));
+                }
+            }
+
+            assert.equal(confirmations.length, 2);
+            assert.equal(management.isBusy(), false);
+            assert.equal(runs.length, runCount);
+            assert.equal(hotfixRequests.length, hotfixCount);
+
+            results.push(...restorationResults);
+            for (const result of restorationResults) {
+                fs.writeSync(1, `PASS: ${result}\n`);
+            }
+
             // The earlier Menu fixture deliberately does not execute
             // extensions. Replace its handlers for a separate acceptance
             // scenario using the real authorized Agent registry.
@@ -5980,6 +6013,7 @@ app.whenReady().then(async () => {
                 "extensions:reset-root", "extensions:create-root",
                 "extensions:review-tool", "extensions:enable-tool",
                 "extensions:disable-tool", "extensions:set-reminder-policy",
+                "extensions:restore-defaults",
                 "agent:parse",
                 "agent:prepare", "diagnostics:agent", "terminal:start"
             ]) {

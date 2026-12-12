@@ -32,7 +32,8 @@ test("actual workspace preserves source across highlighting and execution prepar
         if (result.error) assert.fail(`${result.error.message}\n${output}`);
 
         assert.equal(result.status, 0, output);
-        assert.match(output, /WORKSPACE_BROWSER_TESTS_PASSED=121\b/, output);
+        assert.match(output, /WORKSPACE_BROWSER_TESTS_PASSED=122\b/, output);
+        assert.match(output, /PASS: Default extension restoration uses actual IPC, installs missing Skills and preserves existing bundles/, output);
         assert.match(output, /PASS: Agent late Stop preserves authoritative settlement and historical advisory context/, output);
 
         console.log(output.trim());
