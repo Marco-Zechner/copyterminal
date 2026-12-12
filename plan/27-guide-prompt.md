@@ -1,5 +1,8 @@
 # Task 27 - Guide Prompt and compact project instructions
 
+Status: Implementation complete. Windows and WSL Linux automated verification and earlier native Windows Guide Prompt acceptance passed. Native Linux desktop acceptance remains pending.
+Updated: 2026-12-12.
+
 ## Motivation
 
 The persistent project SystemPrompt is constrained to 8000 characters and has become increasingly difficult to extend.
@@ -89,23 +92,35 @@ The current working directory must still be verified through actual run metadata
 - [x] 27A - Guide resource and prompt-generation contract.
 - [x] 27B - Clipboard integration and Guide Prompt toolbar button.
 - [x] 27C - Compact SystemPrompt rewrite and documentation.
-- [ ] 27D - Selected automated Windows/WSL Linux regressions passed, including 100 workspace browser scenarios on each platform. Native Windows clipboard acceptance, application restart and updated project prompt installation confirmed. Native Linux desktop acceptance remains pending.
-- [ ] 27E - Integrate future dynamic tools, skills and reminders into guidance discovery.
+- [ ] 27D - Automated Windows/WSL Linux regression and native Windows acceptance passed; remaining native Linux desktop acceptance is open.
+- [x] 27E - Integrate dynamic tools, skills and reminders into guidance discovery.
 
-Implement 27A through 27D after the current management-tool integration and before continuing Task 24B.5.
+## Implementation and verification record
 
-Revisit 27E during final extension integration.
+The original 27D checkpoint passed selected Windows/WSL Linux regression, including 100 workspace browser scenarios per platform. Native Windows clipboard acceptance, application restart and installation of the then-current SystemPrompt were confirmed.
+
+Task 24 extended the bundled Guide Prompt, SystemPrompt and authoritative Help with extension discovery, user-controlled approval, progressive Skills retrieval, associated-tool references and separate contextual reminders. Commit 3705732 finalized the reminder guidance.
+
+The 25 focused Help, Guide Prompt and clipboard-copy tests passed on Windows and WSL Linux at that checkpoint. These cover exact guide copying, clipboard success and failure handling, platform-specific capability metadata, onboarding and recovery guidance, and parser validation of Agent and Hotfix examples.
+
+The latest complete repository regression at 8886d30 passed 2,508 tests on Windows and 2,460 on WSL Linux, with 64 and 112 platform-dependent skips respectively, zero failures or cancellations, and 121 Electron workspace scenarios on both platforms.
+
+The current committed SystemPrompt was verified at 7,971 LF-normalized characters, within the 8,000-character limit. Installation of this latest revision into the user's ChatGPT project instructions has not been separately confirmed. A Guide Prompt cannot guarantee model adherence.
+
+The original requirements remain authoritative. The acceptance checklist below distinguishes verified behavior from remaining manual checks and evidence review.
 
 ## Acceptance
 
-- [ ] One click copies the complete guide.
-- [ ] Success is reported only after clipboard copying succeeds.
-- [ ] Failure does not report success.
-- [ ] Guide contains the correct running version and runtime capability information.
-- [ ] Guide is usable at the beginning of a conversation and after behavioral drift.
+- [x] One click copies the complete guide.
+- [x] Success is reported only after clipboard copying succeeds.
+- [x] Failure does not report success.
+- [x] Guide contains the correct running version and runtime capability information.
+- [x] Guide supports onboarding and recovery after behavioral drift; model adherence is not guaranteed.
 - [ ] Copying does not modify input, output, History, Find state or execution state.
 - [ ] Existing clipboard operations remain correctly serialized.
-- [ ] The compact SystemPrompt directs the LLM to Guide Prompt and authoritative Help.
-- [ ] Examples are verified against the actual Agent and Hotfix protocols.
-- [ ] The application works on Windows and Linux.
-- [ ] User is informed when the application must restart and the project SystemPrompt must be replaced.
+- [x] The compact SystemPrompt directs the LLM to Guide Prompt and authoritative Help.
+- [x] Examples are verified against the actual Agent and Hotfix protocols.
+- [ ] Complete native Linux desktop acceptance; Windows and WSL Linux automated verification passed.
+- [x] User is informed when the application must restart and the project SystemPrompt must be replaced.
+
+The remaining state-preservation and clipboard-serialization checklist entries require reconciliation against the existing workspace test evidence before being marked complete. They are not a claim that implementation is missing.

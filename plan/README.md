@@ -111,49 +111,51 @@ Task 23 implementation and automated Windows/WSL Linux verification are complete
 
 ## Phase 10 - Extensibility and adaptive LLM guidance
 
-- [ ] 24 - [Dynamic tools, skills and contextual reminders](24-dynamic-tools-skills-reminders.md)
-  - [ ] 24A - Shared extension infrastructure
-  - [ ] 24B - Dynamic tools and authoring
-  - [ ] 24C - Tool review, trust and activation
-  - [ ] 24D - Skills and progressive LOD retrieval
-  - [ ] 24E - Contextual reminders and detection
-  - [ ] 24F - Integration and verification
+- [x] 24 - [Dynamic tools, skills and contextual reminders](24-dynamic-tools-skills-reminders.md) (implementation complete)
+  - [x] 24A - Shared extension infrastructure
+  - [x] 24B - Dynamic tools and authoring
+  - [x] 24C - Tool review, trust and activation
+  - [x] 24D - Skills and progressive LOD retrieval
+  - [x] 24E - Contextual reminders and detection
+  - [x] 24F - Integration and verification (automated and native Windows core workflow)
 
 Allow reusable executable tools, progressively retrieved skills and contextual reminders to be discovered and updated without restarting CopyTerminal.
 
 Extension storage remains independent of the selected project root by default. Dynamic tools require explicit user trust, content fingerprinting and reviewable source inventories. Skills and reminders use the shared discovery infrastructure without automatically activating executable code.
 
-Task 24A shared extension infrastructure is implemented in the working tree. Configuration, discovery, metadata validation, document reading, catalogs, management IPC and extension-root Menu controls are available.
-
-Windows and WSL Linux each passed 101 extension tests and 96 workspace browser scenarios. Eight Windows manual extension Menu checks passed.
-
-Proceed with 24B. Keep 24A open until its remaining execution-time lifecycle and native Linux acceptance requirements are verified during subsequent phases. Dynamic execution, trust fingerprints and tool Review actions are not yet implemented.
+Task 24 implementation is complete. The acceptance record at 7ccd245 documents complete cross-platform regression, 121 Electron workspace scenarios on both platforms, and native Windows core extension acceptance. Remaining native Linux and manual reminder checks are explicitly recorded there.
 
 ## Phase 11 - Native file transfer usability
 
-- [ ] 25 - [Show registered file in native file manager](25-show-registered-file.md)
+- [ ] 25 - [Show registered file in native file manager](25-show-registered-file.md) (implementation complete; native Fedora acceptance pending)
 
 Provide a file manager reveal action beside Copy file as an alternative drag-and-drop workflow.
 
 Native Fedora testing reportedly confirmed Linux file clipboard functionality, but pasting into ChatGPT under Wayland was unsuccessful. Drag-and-drop works. The cause of the receiving application's clipboard behavior remains unconfirmed.
 
-Task 25 is implemented and has passed complete Windows and WSL Linux regression testing. The implementation is prepared for v1.0.1. Native Fedora Show file acceptance remains pending.
+Task 25 is implemented and has passed complete Windows and WSL Linux regression testing. Native Fedora Show file acceptance remains pending.
 
 ## Phase 12 - Inspection and review ergonomics
 
-- [ ] 26 - [Tree file line counts](26-tree-file-line-counts.md)
+- [x] 26 - [Tree file line counts](26-tree-file-line-counts.md)
 
 Extend tree output to show logical line counts for text files. This also supports compact, useful source inventories for dynamic tool reviews.
 
-Task 26 is planned and has not been implemented.
+Task 26 is implemented at 8886d30. The acceptance record at 48f7331 confirms complete Windows/WSL regression and native Windows Tree acceptance.
 
 ## Phase 13 - Reusable LLM guidance
 
-- [ ] 27 - [Guide Prompt and compact project instructions](27-guide-prompt.md)
+- [x] 27 - [Guide Prompt and compact project instructions](27-guide-prompt.md) (implementation complete; native Linux desktop acceptance pending)
 
 Add a Guide Prompt button beside Find that copies a detailed reusable collaboration guide directly to the clipboard. Keep SystemPrompt concise and Help authoritative.
 
-Prioritize Task 27A through 27D after completing the current management-tool integration and before continuing Task 24B.5. Complete extension-specific guidance integration alongside Task 24.
+Task 27A through 27C are implemented. Automated and native Windows verification are recorded in Task 27. Extension-specific guidance was integrated during Task 24, including commit 3705732. Remaining native Linux checks are recorded separately.
+
+## Current integration checkpoint
+
+At implementation commit 8886d30, both platforms completed the 2,572-test repository regression: Windows passed 2,508 and skipped 64; WSL Linux passed 2,460 and skipped 112. Neither reported failures or cancellations. Both passed all 121 Electron workspace scenarios.
+
+Tasks 23 and 25 remain open for native Fedora desktop acceptance. Tasks 24, 26 and 27 are implemented within their recorded scope; outstanding manual acceptance is not represented as passed. No further mandatory feature task is currently listed after Task 27. Previously deferred design investigations require a concrete reason to reopen them.
 
 ## Task workflow
 
