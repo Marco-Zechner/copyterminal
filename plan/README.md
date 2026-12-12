@@ -151,13 +151,21 @@ Add a Guide Prompt button beside Find that copies a detailed reusable collaborat
 
 Task 27A through 27C are implemented. Automated and native Windows verification are recorded in Task 27. Extension-specific guidance was integrated during Task 24, including commit 3705732. Remaining native Linux checks are recorded separately.
 
+## Phase 14 - Shipped default extensions
+
+- [x] 28 - [Default Skills and contextual reminders](28-default-extensions.md) (implementation complete; native Fedora desktop acceptance pending)
+
+Ship Tool Creation and Extension Authoring Skills, the guarded-file reminder and the partial-batch recovery reminder. Provision editable defaults without replacing existing extensions or recreating previously removed defaults automatically. Provide explicit non-destructive restoration through Menu.
+
+Task 28 is implemented at 5829c8b. Complete Windows and WSL regression and native Windows provisioning, discovery and recovery reminder delivery are recorded in the task document.
+
 ## Current integration checkpoint
 
-At implementation commit 8886d30, both platforms completed the 2,572-test repository regression: Windows passed 2,508 and skipped 64; WSL Linux passed 2,460 and skipped 112. Neither reported failures or cancellations. Both passed all 121 Electron workspace scenarios.
+At implementation commit 5829c8b, both platforms completed the 2,613-test repository regression: Windows passed 2,549 and skipped 64; WSL Linux passed 2,501 and skipped 112. Neither reported failures or cancellations. Both passed all 122 Electron workspace scenarios. The reused Linux dependency installation matched the locked dependency versions.
 
-Tasks 23 and 25 remain open for native Fedora desktop acceptance. Tasks 24, 26 and 27 are implemented within their recorded scope; outstanding manual acceptance is not represented as passed. No further mandatory feature task is currently listed after Task 27. Previously deferred design investigations require a concrete reason to reopen them.
+Tasks 23 and 25 remain open for native Fedora desktop acceptance. Tasks 24, 26, 27 and 28 are implemented within their recorded scope; outstanding manual acceptance is not represented as passed. No further mandatory feature task is currently listed after Task 28. Previously deferred design investigations require a concrete reason to reopen them.
 
-The remaining native platform checks are consolidated in [Native Fedora desktop acceptance](native-fedora-acceptance.md). The acceptance source archive was generated from commit f3763af. Its creation did not publish a release or change the application version.
+The remaining native platform checks are consolidated in [Native Fedora desktop acceptance](native-fedora-acceptance.md), supplemented by the Task 28 native Fedora checks. The existing acceptance source archive was generated from commit f3763af and predates the tracked dependency lockfile and Task 28. Generate a current archive before distributing the latest implementation. Its previous creation did not publish a release or change the application version.
 
 ## Task workflow
 

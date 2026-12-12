@@ -86,7 +86,9 @@ Use Restore defaults in the Skills or Reminders section of Menu to restore missi
 
 CopyTerminal is under active development.
 
-The v1.0.1 Tree line-count checkpoint at commit 8886d30 passed complete automated regression testing on Windows and WSL Linux. Of 2,572 tests, 2,508 passed and 64 were skipped on Windows; 2,460 passed and 112 were skipped on Linux. Neither platform reported failures or cancellations. Both platforms also passed all 121 Electron workspace scenarios.
+The v1.0.1 default extension checkpoint at commit 5829c8b passed complete automated regression testing on Windows and WSL Linux. Of 2,613 tests, 2,549 passed and 64 were skipped on Windows; 2,501 passed and 112 were skipped on Linux. Neither platform reported failures or cancellations. Both platforms also passed all 122 Electron workspace scenarios.
+
+Native Windows startup provisioning, default Skill discovery and recovery reminder delivery were verified. See [Task 28](plan/28-default-extensions.md) for the implementation and acceptance record.
 
 These results include dynamic extension execution, approval invalidation, Skills retrieval, contextual reminder evaluation, persistent configuration, History, cancellation and the existing application regression suites. Platform-specific and permission-dependent skips are not counted as passed tests. Automated Electron and WSL verification do not replace native desktop acceptance.
 
