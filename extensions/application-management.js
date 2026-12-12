@@ -19,6 +19,8 @@ function createApplicationExtensionManagement({
 
     const config = createExtensionConfig(sharedDataDirectory);
     const store = createToolTrustStore(sharedDataDirectory);
+    const { createDefaultProvisioner } = require("./default-provisioning");
+    const provisioner = createDefaultProvisioner({ sharedDataDirectory, config });
 
     let ipc;
 
@@ -60,7 +62,7 @@ function createApplicationExtensionManagement({
     });
 
     const actions = createExtensionActions({
-        config, assertCanChange,
+        config, assertCanChange, provisionDefaults: provisioner.provision,
         async chooseDirectory(kind, currentRoot) {
             const result = await showOpenDialog(getOwner().window, {
                 title: `Select ${kind} extension folder`,
@@ -76,6 +78,7 @@ function createApplicationExtensionManagement({
 
     return Object.freeze({
         config, store, trust,
+        provisionDefaults: provisioner.provision,
         isBusy: ipc.isBusy
     });
 }

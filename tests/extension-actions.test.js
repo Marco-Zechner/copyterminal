@@ -393,7 +393,8 @@ test("Extension IPC exposes only the intended management operations and reports 
         "extensions:review-tool",
         "extensions:enable-tool",
         "extensions:disable-tool",
-        "extensions:set-reminder-policy"
+        "extensions:set-reminder-policy",
+        "extensions:restore-defaults"
     ]);
 
     const loaded = await handlers.get("extensions:load")({});

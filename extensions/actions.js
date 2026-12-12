@@ -9,7 +9,7 @@ function assertKind(kind) {
     }
 }
 
-function createExtensionActions({ config, chooseDirectory, assertCanChange = () => {}, buildCatalog = buildExtensionCatalog }) {
+function createExtensionActions({ config, chooseDirectory, assertCanChange = () => {}, buildCatalog = buildExtensionCatalog, provisionDefaults }) {
     let changing = false;
 
     async function load() {
@@ -140,7 +140,21 @@ function createExtensionActions({ config, chooseDirectory, assertCanChange = () 
         });
     }
 
-    return Object.freeze({ load, chooseRoot, resetRoot, createRoot, setReminderPolicy });
+    async function restoreDefaults(kind) {
+        if (!["skills", "reminders"].includes(kind)) {
+            throw new Error("Defaults can only be restored for Skills or Reminders.");
+        }
+
+        return withChange(kind, async () => {
+            if (typeof provisionDefaults !== "function") {
+                throw new Error("Default extension provisioning is unavailable.");
+            }
+
+            return { defaultProvisioning: await provisionDefaults({ restore: true, kind }, { checkpoint: assertCanChange }) };
+        });
+    }
+
+    return Object.freeze({ load, chooseRoot, resetRoot, createRoot, setReminderPolicy, restoreDefaults });
 }
 
 function registerExtensionIpc(ipcMain, actions, { toolMenu, authorizeSender, onRegistryChanged = () => {} } = {}) {
@@ -206,7 +220,8 @@ function registerExtensionIpc(ipcMain, actions, { toolMenu, authorizeSender, onR
         "extensions:review-tool": id => manageTool(toolMenu.review, id),
         "extensions:enable-tool": id => manageTool(toolMenu.enable, id),
         "extensions:disable-tool": id => manageTool(toolMenu.disable, id),
-        "extensions:set-reminder-policy": request => actions.setReminderPolicy(request)
+        "extensions:set-reminder-policy": request => actions.setReminderPolicy(request),
+        "extensions:restore-defaults": kind => changeLocation(actions.restoreDefaults, kind)
     };
 
     for (const [channel, action] of Object.entries(handlers)) {

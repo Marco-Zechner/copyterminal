@@ -747,13 +747,7 @@ app.whenReady().then(async () => {
     });
 
     try {
-        const { createDefaultProvisioner } = require("./extensions/default-provisioning");
-        const provisioner = createDefaultProvisioner({
-            sharedDataDirectory: sharedUserDataDirectory,
-            config: extensionConfig
-        });
-
-        const report = await provisioner.provision();
+        const report = await extensionManagement.provisionDefaults();
 
         for (const entry of report.entries) {
             if (entry.status === "failed" || entry.status === "deferred") {

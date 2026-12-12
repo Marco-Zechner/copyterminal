@@ -195,11 +195,12 @@ function createDefaultProvisioner({ sharedDataDirectory, config }) {
     const settingsFile = path.join(data, "extension-settings.json");
     const extensionDirectory = path.join(data, "extensions");
 
-    async function provision({ restore = false, kind } = {}) {
+    async function provision({ restore = false, kind } = {}, { checkpoint = () => {} } = {}) {
         if (typeof restore !== "boolean" || (kind !== undefined && !KINDS.includes(kind))) {
             throw new Error("Invalid default extension provisioning request.");
         }
 
+        checkpoint();
         ensureOrdinaryDirectory(data);
 
         // Hold both locks throughout asynchronous discovery. Ordinary root
@@ -256,6 +257,7 @@ function createDefaultProvisioner({ sharedDataDirectory, config }) {
                 }
 
                 function assertCurrentRoot(selectedKind, root) {
+                    checkpoint();
                     const current = config.load();
 
                     if (current.overrides[selectedKind] !== null
