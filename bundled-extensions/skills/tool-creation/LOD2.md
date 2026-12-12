@@ -1,0 +1,1 @@
+Create, design, implement, modify, debug and test custom dynamic CopyTerminal tools. Covers starter bundle creation, manifests, typed arguments, fenced payloads, Node.js implementations, Help, validation, security review, explicit user approval and safe execution.

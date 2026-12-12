@@ -1,0 +1,1 @@
+Create, author, organize, modify and distribute reusable CopyTerminal skills and contextual reminders. Covers progressive LOD documents, manifest structure, supported application-owned reminder detectors, cooldowns, installation, validation and safe extension maintenance.
